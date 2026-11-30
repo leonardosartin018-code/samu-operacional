@@ -123,6 +123,10 @@ export function buildSamuCompleteReport(model, displayDestination) {
     record.internal.filter(m=>normalized(m.status)==='ATIVO').map(m=>[
       empty(m.codigo_posicao),empty(m.funcao),memberName(m),empty(m.tipo_alteracao)
     ]));
+  if(model.shift?.observacao)add('07 — ANOTAÇÕES DO RÁDIO',['Anotação'],[[model.shift.observacao]]);
+  const changes=(record.members||[]).filter(m=>String(m.observacao||'').includes('REORGANIZAÇÃO por '));
+  if(changes.length)add('08 — ALTERAÇÕES DA EQUIPE DURANTE O PLANTÃO',['Profissional','Função atual / final','Alterações registradas'],
+    changes.map(m=>[memberName(m),empty(m.funcao),m.observacao.split('\n').filter(line=>line.includes('REORGANIZAÇÃO por ')).join('\n')]));
   const counts = {
     total:events.length,
     finalizadas:completed.length,

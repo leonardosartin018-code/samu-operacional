@@ -244,6 +244,7 @@ export const OFFLINE_SCHEMA = {
   },
   "viaturas": {
     "columns": [
+      "nome_substituta",
       "id",
       "legacy_id",
       "codigo",

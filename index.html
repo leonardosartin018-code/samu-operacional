@@ -5,36 +5,29 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261126-offline-31">
-  <link rel="stylesheet" href="./offline.css?v=20261126-offline-31">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261126-offline-31">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-32">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-32">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-32">
 </head>
 <body>
 
-<section id="auth" class="auth">
-  <div class="auth-card">
-    <div class="auth-brand">
-      <div class="auth-logo">S</div>
-      <div>
-        <h1>SAMU Operacional</h1>
-        <p>Central Operacional • novo banco Supabase</p>
-      </div>
-    </div>
-    <div class="auth-tabs">
-      <button class="auth-tab on" data-auth="login">Entrar</button>
-      <button class="auth-tab" data-auth="signup">Criar acesso</button>
-    </div>
+<section id="auth" class="device-access">
+  <div class="device-access-card">
+    <h1>Central Operacional SAMU</h1>
+    <p id="deviceAccessHint" role="status">Reabrindo a central neste computador…</p>
+    <button id="authorizeDeviceBtn" class="btn primary hidden" type="button">Autorizar este computador</button>
+    <button id="retryDeviceSessionBtn" class="btn hidden" type="button">Tentar reabrir</button>
+  </div>
+</section>
+<div id="deviceAuthorizationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="deviceAuthorizationTitle">
+  <div class="dialog device-authorization-dialog">
+    <div class="dialog-head"><h2 id="deviceAuthorizationTitle">Liberação inicial do computador</h2><button class="icon-close" type="button" data-close-modal="deviceAuthorizationModal" aria-label="Fechar">×</button></div>
+    <p class="device-access-note">Use um acesso autorizado para liberar este navegador. Nas próximas aberturas, a central usa a sessão salva automaticamente.</p>
     <form id="loginForm" class="auth-form">
       <label>E-mail<input id="loginEmail" type="email" autocomplete="username" required></label>
       <label>Senha<input id="loginPass" type="password" autocomplete="current-password" required></label>
-      <button class="btn primary" type="submit">Entrar</button>
+      <button class="btn primary" type="submit">Autorizar computador</button>
       <button id="forgotPasswordBtn" class="auth-recover-link" type="button">Esqueci minha senha</button>
-    </form>
-    <form id="signupForm" class="auth-form hidden">
-      <label>Nome<input id="signupName" required></label>
-      <label>E-mail<input id="signupEmail" type="email" required></label>
-      <label>Senha<input id="signupPass" type="password" minlength="8" required></label>
-      <button class="btn primary" type="submit">Criar conta</button>
     </form>
     <form id="passwordRecoveryForm" class="auth-form hidden">
       <p class="auth-recovery-help">Recuperação de acesso: escolha uma nova senha.</p>
@@ -44,7 +37,7 @@
     </form>
     <div id="authMsg" class="auth-msg"></div>
   </div>
-</section>
+</div>
 
 <section id="offlineStatus" class="offline-status" hidden aria-live="polite">
   <div><strong id="offlineStatusText"></strong></div>
@@ -52,7 +45,7 @@
   <div id="syncStatus" class="sync-strip"><span class="sync-dot"></span><span>Conectando ao banco...</span></div>
     <p>As ações pendentes ficam neste navegador até o banco confirmar o recebimento.</p>
     <button id="offlineRetry" class="btn" type="button">Tentar sincronizar</button>
-    <button id="offlineLogin" class="btn" type="button">Entrar novamente</button>
+    <button id="offlineLogin" class="btn" type="button">Reautorizar computador</button>
     <button id="offlineExport" class="btn" type="button">Baixar cópia das pendências</button>
     <button id="offlineArchive" class="btn danger" type="button" hidden>Arquivar pendências e conferir servidor</button>
     <p>A cópia de pendências contém dados do plantão. Guarde-a em local restrito.</p>
@@ -77,7 +70,7 @@
       <span id="samuPdfExportStatus" class="samu-pdf-export-status hidden" role="status" aria-live="polite"></span>
 </div></details>
       <button id="endShiftBtn" class="btn danger">ENCERRAR PLANTÃO / ENVIAR LIVRO</button>
-      <button id="logoutBtn" class="btn">Sair</button>
+      <details id="deviceSessionMenu" class="device-session-menu hidden"><summary>Acesso do computador</summary><button id="logoutBtn" class="btn" type="button">Desautorizar este computador</button></details>
     </div>
   </header>
 
@@ -93,6 +86,11 @@
 
   <main>
     <section id="base" class="page active">
+      <section class="operator-notes-panel" aria-labelledby="operatorNotesTitle">
+        <div class="operator-notes-heading"><label id="operatorNotesTitle" for="operatorNotes">Anotações do rádio</label><button id="saveOperatorNotes" type="button" class="btn">Salvar agora</button></div>
+        <textarea id="operatorNotes" rows="2" maxlength="10000" placeholder="Anote avisos, pendências e informações para este plantão."></textarea>
+        <small id="operatorNotesStatus" role="status" aria-live="polite">Salvamento automático</small>
+      </section>
       <div id="summary" class="summary ops-summary"></div>
 
       <div class="ops-main-grid">
@@ -194,7 +192,7 @@
           </div>
           <div class="team-head-actions">
             <button class="btn" id="teamReloadBtn">ATUALIZAR</button>
-            <button class="btn bulk-rotation-main-btn" id="openBulkRotationBtn" type="button">⇄ FIXOS → REVEZAMENTO</button>
+            <button class="btn bulk-rotation-main-btn" id="openBulkRotationBtn" type="button">REORGANIZAR EQUIPE</button>
             <button class="btn confirm-scale-top" id="confirmExpressTopBtn">CONFIRMAR ESCALA</button>
           </div>
         </div>
@@ -222,13 +220,6 @@
             <p class="scale-reference-explainer">A seleção troca apenas os titulares usados como referência. O plantão operacional e seu LIVRO continuam vinculados à data, Ala e turno efetivos.</p>
           </div>
           <div id="expressStatus" class="express-status">Escala em carregamento...</div>
-          <details class="express-bulk-actions">
-            <summary>Ações para todos os condutores</summary>
-            <div class="express-driver-toolbar">
-              <button id="allDriversRotationBtn" class="mini-btn rotation">COLOCAR TODOS EM REVEZAMENTO</button>
-              <button id="restoreFixedDriversBtn" class="mini-btn primary">RESTAURAR TITULARES FIXOS</button>
-            </div>
-          </details>
 
           <div id="expressDriverGrid"></div>
 
@@ -624,6 +615,13 @@
         <div class="form-grid">
           <label>Bairro<input id="occBairro" placeholder="Ex.: Jundiaí, Jaiara, Centro"></label>
           <label class="full">Endereço / referência<input id="occEndereco" placeholder="Rua, número, ponto de referência"></label>
+          <section id="duplicateAddressWarning" class="duplicate-address-warning full hidden" aria-labelledby="duplicateAddressTitle">
+            <strong id="duplicateAddressTitle">Atenção: já há atendimento neste endereço ou em local semelhante</strong>
+            <div id="duplicateAddressMatches" aria-live="polite"></div>
+            <label class="duplicate-address-consent"><input id="duplicateAddressApproved" type="checkbox"> Conferi o atendimento e preciso enviar outra viatura para este local.</label>
+            <label>Motivo do envio adicional<input id="duplicateAddressReason" maxlength="300" placeholder="Ex.: apoio solicitado ou múltiplas vítimas"></label>
+          </section>
+          <small id="duplicateAddressScope" class="duplicate-address-scope full"></small>
           <label class="full">Destino informado na abertura (opcional)<input id="occDestino" placeholder="Se já for conhecido; poderá atualizar após o QTH"></label>
           <label class="full">Observação operacional<textarea id="occObs" placeholder="Informações complementares para o empenho"></textarea></label>
         </div>
@@ -637,6 +635,22 @@
   </div>
 </div>
 
+<div id="crewReorganizationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="crewReorganizationTitle">
+  <div class="dialog crew-reorganization-dialog">
+    <div class="dialog-head"><div><div class="dialog-kicker">AJUSTE DURANTE O PLANTÃO</div><h2 id="crewReorganizationTitle">Reorganizar equipe</h2></div><button type="button" class="icon-close" data-close-modal="crewReorganizationModal" aria-label="Fechar">×</button></div>
+    <p class="crew-reorganization-note">A enfermagem permanece na viatura conferida. Ocorrências, permutas e contagem de cada pessoa são preservadas.</p>
+    <div class="form-grid">
+      <label>Viaturas<select id="crewReorganizationType"><option value="USB">USB — Anápolis</option><option value="USA">USA — Anápolis</option></select></label>
+      <label>O que mudou?<select id="crewReorganizationMode"><option value="ROTATE">Colocar condutores em revezamento</option><option value="FIX">Fixar condutores nas viaturas</option><option value="CLINICAL">Trazer enfermagem da motolância / revezamento</option><option value="LEAVE">Enfermagem saiu do plantão</option></select></label>
+    </div>
+    <p id="crewReorganizationSummary" class="crew-reorganization-summary"></p>
+    <div id="crewReorganizationList" class="crew-reorganization-list"></div>
+    <label class="bulk-rotation-check hidden" id="crewReorganizationRotateWrap"><input id="crewReorganizationRotate" type="checkbox" checked> Manter a enfermagem nas viaturas e passar os condutores deste grupo para revezamento.</label>
+    <div class="form-grid"><label class="full">Motivo / observação<input id="crewReorganizationReason" maxlength="300" placeholder="Opcional; obrigatório quando alguém sai do plantão"></label></div>
+    <p id="crewReorganizationError" class="warn" role="status"></p>
+    <div class="modal-actions"><button type="button" class="btn" id="crewReorganizationAdvanced">Outras funções</button><button type="button" class="btn" data-close-modal="crewReorganizationModal">Cancelar</button><button type="button" class="btn primary" id="crewReorganizationApply">Confirmar alterações</button></div>
+  </div>
+</div>
 <div id="bulkRotationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="bulkRotationTitle">
   <div class="dialog bulk-rotation-dialog">
     <div class="dialog-head">
@@ -972,9 +986,19 @@
 </div>
 
 <script src="./vendor/supabase-2.119.2.js"></script>
+<div id="vehicleSubstitutionModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="vehicleSubstitutionTitle">
+  <div class="dialog vehicle-substitution-dialog">
+    <div class="dialog-head"><h2 id="vehicleSubstitutionTitle">Viatura substituta</h2><button type="button" class="icon-close" data-close-modal="vehicleSubstitutionModal" aria-label="Fechar">×</button></div>
+    <div class="form-grid"><label class="full">Nome original — preservado<input id="vehicleOriginalName" readonly></label>
+    <label class="full">Nome da viatura substituta<input id="vehicleSubstituteName" maxlength="60" autocomplete="off" placeholder="Ex.: RT05"></label></div>
+    <p class="vehicle-name-preview" id="vehicleSubstitutePreview"></p>
+    <p class="sub">Para voltar ao nome original, deixe a substituta em branco.</p>
+    <div class="modal-actions"><button type="button" class="btn" data-close-modal="vehicleSubstitutionModal">Cancelar</button><button id="saveVehicleSubstitute" type="button" class="btn primary">Salvar nome</button></div>
+  </div>
+</div>
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261126-offline-31"></script>
+<script type="module" src="./app.js?v=20261130-offline-32"></script>
 </body>
 </html>

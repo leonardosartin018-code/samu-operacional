@@ -43,6 +43,16 @@ const model={
   toQth:()=>null,total:()=>18,averageQth:'Não calculável',averageReturn:'12min'
 };
 
+test('anotações manuais do rádio acompanham o relatório completo',()=>{
+  const {sections}=buildSamuCompleteReport({...model,shift:{observacao:'AVISO DO RÁDIO\nSegunda linha'}},v=>v);
+  assert.deepEqual(sections.find(s=>s.title.includes('ANOTAÇÕES DO RÁDIO')).rows,[['AVISO DO RÁDIO\nSegunda linha']]);
+});
+test('alterações da equipe incluem saída de integrante e preservam seus registros',()=>{
+  const note='[28/11/2026, 17:00:00 — Brasília] REORGANIZAÇÃO por RÁDIO: Saída da equipe de USB 01. Motivo: saída antecipada.';
+  const {sections}=buildSamuCompleteReport({...model,record:{...record,members:[{...m1,status:'INATIVO',observacao:note}]}},v=>v);
+  const rows=sections.find(s=>s.title.includes('ALTERAÇÕES DA EQUIPE')).rows;
+  assert.equal(rows[0][0],'PROFISSIONAL FIXO');assert.equal(rows[0][2],note);
+});
 test('a escala é a primeira parte, antes das situações e ocorrências',()=>{
   const result=buildSamuCompleteReport(model,v=>v||'NÃO INFORMADO');
   const headings=result.sections.map(x=>x.title);

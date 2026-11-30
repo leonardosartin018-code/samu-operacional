@@ -1,8 +1,12 @@
 import { renderFleetOverview } from './operator-panels.js';
+import { vehicleWithDisplayName, replacementName } from './vehicle-substitution.js';
+import { createOperatorNotes } from './operator-notes.js';
+import { findAddressConflicts } from './address-conflicts.js';
+import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261126-offline-31';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261126-offline-31';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-32';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-32';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -15,7 +19,8 @@ import { renderOfflineStatus } from './offline-ui.js';
 
 const remoteSupabase = window.supabase.createClient(
   'https://bcdxgfcmhedlaswiylud.supabase.co',
-  'sb_publishable_3rOX2Q23kZm_SyCh9k-VKA_9OxDg_AR'
+  'sb_publishable_3rOX2Q23kZm_SyCh9k-VKA_9OxDg_AR',
+  {auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}
 );
 
 const offline = createOfflineClient(remoteSupabase, {
@@ -69,6 +74,7 @@ let teamLoaded = false;
 let occurrences = [];
 let externalActiveOccurrences = [];
 let occurrenceTeam = [];
+let lastKnownBusyPeople = new Set();
 let rotation = [];
 let manualRotation = [];
 let manualRotationDraft = null;
@@ -134,6 +140,8 @@ let unsavedBook = false;
 let pendingShiftWarningKey = '';
 const modalDraftSnapshots = new Map();
 const TRACKED_DRAFT_MODALS = new Set([
+  'crewReorganizationModal',
+  'vehicleSubstitutionModal',
   'teamModal','occModal','occEditModal','occNumberCorrectModal','occCrewCorrectModal','victimDestinationModal','earlyExitModal','manualRotationModal','expressPermutaModal',
   'quickRegisterModal','assignModal','individualOccModal'
 ]);
@@ -305,12 +313,12 @@ function teamRoleKey(m){
 function roleLabel(k){
   return {driver:'CONDUTOR',tech:'TÉCNICO',nurse:'ENFERMEIRO',doctor:'MÉDICO',moto:'MOTOLÂNCIA'}[k] || 'PROFISSIONAL';
 }
-function vehicleType(v){ return norm(v?.tipo || v?.nome); }
+function vehicleType(v){ return norm(v?.tipo || v?.nome_original || v?.nome); }
 function isAnapolisVehicle(v){ return norm(v?.bases?.nome)==='ANAPOLIS'; }
 function vehicleById(id){ return vehicles.find(v=>v.id===id); }
 function vehicleByCode(code){
   const n=norm(code).replace(/\s/g,'');
-  return vehicles.find(v=>norm(v.codigo).replace(/\s/g,'')===n || norm(v.legacy_id).replace(/\s/g,'')===n || norm(v.nome).replace(/\s/g,'')===n);
+  return vehicles.find(v=>norm(v.codigo).replace(/\s/g,'')===n || norm(v.legacy_id).replace(/\s/g,'')===n || norm(v.nome_original||v.nome).replace(/\s/g,'')===n);
 }
 function activeTeamRows(){
   return team.filter(m=>norm(m.status || 'ATIVO')==='ATIVO');
@@ -318,7 +326,7 @@ function activeTeamRows(){
 function vehicleMembers(v){
   const list=activeTeamRows().filter(m=>
     !isRotationMember(m) &&
-    (m.viatura_id===v.id || (!m.viatura_id && norm(m.viatura_snapshot)===norm(v.nome)))
+    (m.viatura_id===v.id || (!m.viatura_id && [v.nome,v.nome_original].some(name=>name&&norm(m.viatura_snapshot)===norm(name))))
   );
   const order={driver:1,tech:2,nurse:3,doctor:4,moto:5,other:9};
   return list.sort((a,b)=>(order[teamRoleKey(a)]||9)-(order[teamRoleKey(b)]||9));
@@ -614,7 +622,7 @@ async function synchronizeCurrentOperationalShift(force=false){
       return;
     }
     if(!force&&clockKey===lastClockShiftKey&&plantaoShiftKey()===key)return;
-    if(key!==plantaoShiftKey()&&(unsavedOperationalScale||unsavedInternalScale||unsavedBook||anyDraftModalOpen())){
+    if(key!==plantaoShiftKey()&&(unsavedOperationalScale||unsavedInternalScale||unsavedBook||operatorNotes.pending()||anyDraftModalOpen())){
       if(pendingShiftWarningKey!==key){
         pendingShiftWarningKey=key;
         alert('TROCA DE PLANTÃO DETECTADA\n\nExistem alterações não salvas nesta tela. Salve ou confirme antes de trocar o plantão.');
@@ -808,9 +816,16 @@ async function loadAllContents(preferredDate=null,preferredTurno=null,skipAutoCr
   const isCurrentShift=autoFollowCurrentShift;
 
 
-  currentPlantao=null;
-  vehicles=[];team=[];teamLoaded=false;occurrences=[];externalActiveOccurrences=[];rotation=[];manualRotation=[];occurrenceTeam=[];
+  // During an ordinary refresh keep the last complete view until each read
+  // arrives. Emptying the arrays exposed idle people and stale action buttons.
+  const sameShift=previous?.data_plantao===date&&normalizeTurno(previous.turno)===turno;
+  if(!sameShift){
+    currentPlantao=null;
+    vehicles=[];team=[];occurrences=[];externalActiveOccurrences=[];rotation=[];manualRotation=[];occurrenceTeam=[];
+  }
+  teamLoaded=false;
   const warnings=[];
+  let participationReady=false;
 
   try{
     try{
@@ -833,7 +848,7 @@ async function loadAllContents(preferredDate=null,preferredTurno=null,skipAutoCr
     if(vr.error)throw vr.error;
     if(br.error)warnings.push('bases');
     const basesMap=new Map((br.data||[]).map(b=>[b.id,b]));
-    vehicles=(vr.data||[]).map(v=>({...v,bases:basesMap.get(v.base_id)||null}));
+    vehicles=(vr.data||[]).map(v=>vehicleWithDisplayName({...v,bases:basesMap.get(v.base_id)||null}));
 
     try{
       await ensureProfessionals();
@@ -901,10 +916,16 @@ async function loadAllContents(preferredDate=null,preferredTurno=null,skipAutoCr
         const ids=[...new Set([...occurrences,...externalActiveOccurrences].map(o=>o.id))];
         const et=await supabase.from('equipe_ocorrencia').select('*').in('ocorrencia_id',ids);
         if(et.error){console.warn(et.error);warnings.push('equipe das ocorrências')}
-        else occurrenceTeam=(et.data||[]).map(m=>({...m,profissionais:profMap.get(m.profissional_id)||null}));
+        else{occurrenceTeam=(et.data||[]).map(m=>({...m,profissionais:profMap.get(m.profissional_id)||null}));participationReady=true;}
+      }else if(!or.error){
+        participationReady=true;
       }
     }
 
+    if(participationReady){
+      const active=activeOccurrenceIdsSet();
+      lastKnownBusyPeople=new Set(occurrenceTeam.filter(m=>active.has(m.ocorrencia_id)).map(m=>m.profissional_id));
+    }
     syncRotationCriterionFromPlantao();
     renderAll();
     if(currentPlantao){
@@ -967,7 +988,63 @@ function renderScaleConfirmationStates(){
   }
 }
 
+const operatorNotes=createOperatorNotes({
+  input:$('#operatorNotes'),status:$('#operatorNotesStatus'),button:$('#saveOperatorNotes'),
+  storage:localStorage,getUserId:()=>session?.user?.id,
+  save:async({id,value,base})=>{
+    if(!isOperator()||currentPlantao?.id!==id||!isOpenShift(currentPlantao))throw new Error('O plantão mudou. Confira antes de salvar');
+    const result=await offline.userAction('Salvar anotações do rádio',async()=>{
+      let query=supabase.from('plantoes').update({observacao:value||null}).eq('id',id).eq('status','ABERTO');
+      query=base==null?query.is('observacao',null):query.eq('observacao',base);
+      const changed=await query.select('id').maybeSingle();
+      if(changed.error)throw changed.error;
+      if(!changed.data)throw new Error('A anotação foi alterada em outro computador. Confira antes de salvar');
+    });
+    if(result?.error)throw new Error(result.error.message);
+    if(currentPlantao?.id===id)currentPlantao={...currentPlantao,observacao:value||null};
+  }
+});
+let editingVehicleName=null;
+function openVehicleNameEditor(id){
+  if(!canEditOpenShift())return;
+  const vehicle=vehicleById(id);if(!vehicle)return;
+  editingVehicleName={id,original:vehicle.nome_original||vehicle.nome||vehicle.codigo,
+    previous:vehicle.nome_substituta??null,shiftId:currentPlantao.id};
+  $('#vehicleOriginalName').value=editingVehicleName.original;
+  $('#vehicleSubstituteName').value=vehicle.nome_substituta||'';
+  updateVehicleNamePreview();openModal('vehicleSubstitutionModal');$('#vehicleSubstituteName').focus();
+}
+function updateVehicleNamePreview(){
+  const original=editingVehicleName?.original||'';
+  $('#vehicleSubstitutePreview').textContent=original+($('#vehicleSubstituteName').value.trim()?' / '+$('#vehicleSubstituteName').value.trim():'');
+}
+async function saveVehicleName(){
+  const draft=editingVehicleName;if(!draft||!canEditOpenShift())return;
+  const button=$('#saveVehicleSubstitute');button.disabled=true;
+  try{
+    const value=replacementName($('#vehicleSubstituteName').value,draft.original)||null;
+    const result=await offline.userAction('Informar viatura substituta',async()=>{
+      if(currentPlantao?.id!==draft.shiftId)throw new Error('O plantão mudou. Reabra a edição.');
+      let query=supabase.from('viaturas').update({nome_substituta:value}).eq('id',draft.id).eq('ativo',true);
+      query=draft.previous==null?query.is('nome_substituta',null):query.eq('nome_substituta',draft.previous);
+      const changed=await query.select('id').maybeSingle();
+      if(changed.error)throw changed.error;
+      if(!changed.data)throw new Error('A substituta mudou em outro computador. Reabra a edição.');
+    });
+    if(result?.error)throw new Error(result.error.message);
+    closeModal('vehicleSubstitutionModal');editingVehicleName=null;
+    await loadAll(selectedDate(),currentPlantao?.turno,true);
+  }catch(error){window.alert('Não foi possível salvar a substituta: '+(error.message||error));}
+  finally{button.disabled=false;}
+}
+document.addEventListener('click',event=>{
+  const button=event.target.closest('[data-edit-vehicle-name]');
+  if(button)openVehicleNameEditor(button.dataset.editVehicleName);
+});
+$('#vehicleSubstituteName').addEventListener('input',updateVehicleNamePreview);
+$('#saveVehicleSubstitute').onclick=saveVehicleName;
 function renderSummary(){
+  operatorNotes.setShift(currentPlantao,isOperator()&&isOpenShift(currentPlantao));
   $('#closingReportBtn').disabled=!isOperator()||!currentPlantao||samuPdfExportInProgress;
   $('#exportBtn').disabled=!isOperator()||!currentPlantao||samuPdfExportInProgress;
   renderFleetOverview($('#summary'),vehicles,{isAnapolisVehicle,vehicleType,statusInfo,crewCompleteness,onJump:id=>{
@@ -1228,7 +1305,7 @@ function vehicleCardHtml(v,options={}){
     (st.key==='occurrence'
       ? '<div class="vehicle-giroflex" aria-hidden="true"><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span></div>'
       : '')+
-    '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+'</div><div class="vehicle-subhint">'+(rosterOnly?'CLIQUE PARA ESCALAR / EDITAR EQUIPE':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
+    '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&isOpenShift(currentPlantao)?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><div class="vehicle-subhint">'+(rosterOnly?'CLIQUE PARA ESCALAR / EDITAR EQUIPE':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
     (rosterOnly&&!crewRowsForCard(v).length?'<div class="roster-unassigned">NÃO ESCALADO</div>':'')+
     (!rosterOnly&&isOperator()&&(!o||o.plantao_id===currentPlantao?.id)?'<button type="button" class="crew-edit-pencil" data-summary-team-edit="'+esc(v.id)+'" title="Editar equipe" aria-label="Editar equipe '+esc(v.nome||v.codigo)+'">✎</button>':'')+
     crewGridHtml(v,{hideReadiness:rosterOnly})+
@@ -1330,6 +1407,7 @@ function activeOccurrenceIdsSet(){
 }
 function memberIsBusy(m){
   if(!m)return true;
+  if(lastKnownBusyPeople.has(m.profissional_id))return true;
   const activeIds=activeOccurrenceIdsSet();
   return occurrenceTeam.some(x=>x.profissional_id===m.profissional_id&&activeIds.has(x.ocorrencia_id));
 }
@@ -1509,7 +1587,9 @@ function bindEarlyExitButtons(root){
 }
 function memberEligibleForPriority(m,role,type){
   if(!m||norm(m.status||'ATIVO')!=='ATIVO')return false;
-  if(teamRoleKey(m)!==role||memberIsBusy(m))return false;
+  const clinicalUsb=role==='tech'&&type==='USB'&&teamRoleKey(m)==='nurse'&&
+    (norm(m.grupo_revezamento).includes('USB_TECNICO')||fixedVehicleForMemberType(m,'USB'));
+  if((teamRoleKey(m)!==role&&!clinicalUsb)||memberIsBusy(m))return false;
   if(isRotationMember(m)&&earlyExitStatus(m)?.cutoff)return false;
 
   const fixed=fixedVehicleForMemberType(m,type);
@@ -1545,15 +1625,19 @@ function vehicleBaseMinutes(v){
 }
 function personBaseMinutes(m,type){
   if(memberIsBusy(m))return -1;
+  const last=lastPersonCompleted(m);
+  const times=[m.ultimo_retorno_em,m.entrou_em,last?.retorno_base_em,last?.finalizado_em,currentPlantao?.iniciado_em].filter(Boolean).map(Date.parse).filter(Number.isFinite);
+  const personal=minutesSinceIso(times.length?new Date(Math.max(...times)).toISOString():null);
   const fixed=fixedVehicleForMemberType(m,type);
-  if(fixed)return vehicleBaseMinutes(fixed);
-  return minutesSinceIso(m.ultimo_retorno_em||m.entrou_em||currentPlantao?.iniciado_em);
+  if(fixed)return Math.min(vehicleBaseMinutes(fixed),personal);
+  return personal;
 }
 function personOccurrenceCount(m){
   const stored=Number(m?.ocorrencias_validas);
-  if(Number.isFinite(stored))return stored;
   const ids=new Set(occurrenceTeam.filter(x=>x.profissional_id===m?.profissional_id).map(x=>x.ocorrencia_id));
-  return occurrences.filter(o=>ids.has(o.id)&&!['QTA','CANCELADA'].includes(norm(o.status))).length;
+  const incoming=handoffIncomingIds(currentPlantao);
+  const completed=occurrences.filter(o=>ids.has(o.id)&&norm(o.status)==='FINALIZADA'&&(o.plantao_id===currentPlantao?.id||incoming.includes(o.id))).length;
+  return Math.max(Number.isFinite(stored)?stored:0,completed);
 }
 function vehicleOccurrenceCount(v){
   return occurrences.filter(o=>o.viatura_id===v.id&&!['QTA','CANCELADA'].includes(norm(o.status))).length;
@@ -1561,7 +1645,10 @@ function vehicleOccurrenceCount(v){
 /* Pontuação operacional distinta da contagem física de atendimentos. */
 function personWeightedCount(m){
   const stored=Number(m?.pontuacao_revezamento);
-  return Number.isFinite(stored)?stored:personOccurrenceCount(m);
+  const ids=new Set(occurrenceTeam.filter(x=>x.profissional_id===m?.profissional_id).map(x=>x.ocorrencia_id));
+  const incoming=handoffIncomingIds(currentPlantao);
+  const completed=occurrences.filter(o=>ids.has(o.id)&&norm(o.status)==='FINALIZADA'&&(o.plantao_id===currentPlantao?.id||incoming.includes(o.id)));
+  return Math.max(Number.isFinite(stored)?stored:0,weightedCompletedScore(completed),personOccurrenceCount(m));
 }
 function vehicleWeightedCount(v){
   const list=occurrences.filter(o=>o.viatura_id===v?.id&&!['QTA','CANCELADA'].includes(norm(o.status)));
@@ -3223,13 +3310,14 @@ async function openTeamModal(vId){
   if(!driverInput.readOnly)setTimeout(()=>driverInput.focus(),30);
 }
 async function deactivateTeamRow(m,now){
+  if(memberIsBusy(m))throw new Error('Este integrante está em atendimento. Aguarde o retorno ou use a correção da equipe da ocorrência.');
   const r=await supabase.from('equipe_plantao').update({status:'INATIVO',saiu_em:now}).eq('id',m.id);
   if(r.error)throw r.error;
-  const v=vehicleById(m.viatura_id),o=v?activeOccurrence(v):null;
-  if(o){
-    await supabase.from('equipe_ocorrencia').delete().eq('ocorrencia_id',o.id).eq('profissional_id',m.profissional_id);
-  }
   markOperationalDirty();
+}
+function preservePermutaMetadata(row,metadata){
+  if(norm(row?.tipo_alteracao_escala)!=='PERMUTA')return metadata||{};
+  return {...metadata,...Object.fromEntries(['titular_profissional_id','nome_titular_escala','tipo_alteracao_escala','ala_escala','turno_escala'].map(key=>[key,row[key]??null]))};
 }
 async function assignProfessionalToVehicle(proId,vId,funcao,source='EDICAO_RAPIDA',transferApproved=false,driverMetadata=null){
   if(!currentPlantao)await ensurePlantaoForBook();
@@ -3241,22 +3329,26 @@ async function assignProfessionalToVehicle(proId,vId,funcao,source='EDICAO_RAPID
     ?currentByRole(vId,'tech'):activeTeamRows().find(m=>m.viatura_id===vId&&norm(m.funcao)===norm(funcao));
   if(currentSameRole?.profissional_id===proId){
     if(driverMetadata){
-      const {error}=await supabase.from('equipe_plantao').update(driverMetadata).eq('id',currentSameRole.id);
+      const {error}=await supabase.from('equipe_plantao').update(preservePermutaMetadata(currentSameRole,driverMetadata)).eq('id',currentSameRole.id);
       if(error)throw error;
       markOperationalDirty();
     }
     return true;
   }
   const elsewhere=activeTeamRows().find(m=>m.profissional_id===proId && m.id!==currentSameRole?.id);
+  if(activeOccurrence(v))throw new Error('Para mudar a guarnição deste atendimento, use o lápis da equipe da ocorrência.');
   if(elsewhere){
+    if(memberIsBusy(elsewhere))throw new Error('Este profissional está em atendimento. Aguarde o retorno para transferir.');
     const oldV=vehicleById(elsewhere.viatura_id);
     if(!transferApproved&&!confirm(pro.nome_completo+' já está em '+(oldV?.nome||elsewhere.viatura_snapshot||'outra escala')+'.\n\nDeseja transferir para '+v.nome+'?'))return false;
-    await deactivateTeamRow(elsewhere,now);
   }
   if(currentSameRole)await deactivateTeamRow(currentSameRole,now);
-  const ins=await supabase.from('equipe_plantao').insert({
+  const placement={funcao,tipo_escala:'FIXO EM VIATURA',viatura_id:vId,viatura_snapshot:v.nome,
+    grupo_revezamento:null,revezamento_tipo_viatura:null,origem_escala:source,...preservePermutaMetadata(elsewhere,driverMetadata)};
+  const ins=elsewhere?await supabase.from('equipe_plantao').update(placement).eq('id',elsewhere.id).eq('status','ATIVO').select('id').single():
+    await supabase.from('equipe_plantao').insert({
     plantao_id:currentPlantao.id,profissional_id:proId,nome_snapshot:pro.nome_completo,funcao,tipo_escala:'FIXO EM VIATURA',
-    viatura_id:vId,viatura_snapshot:v.nome,status:'ATIVO',entrou_em:now,origem_escala:source,...driverMetadata
+    viatura_id:vId,viatura_snapshot:v.nome,status:'ATIVO',entrou_em:now,...placement
   }).select('id').single();
   if(ins.error)throw ins.error;
   const o=activeOccurrence(v);
@@ -3645,6 +3737,7 @@ function resetRegulationImport() {
   $('#occImportWarnings').textContent = '';
   $('#occImportStatus').className = '';
   $('#occImportStatus').textContent = 'Cole o texto para preencher automaticamente os dados.';
+  renderDuplicateAddressWarning();
 }
 function readRegulationImport() {
   if (!regulationImportLoaded) return null;
@@ -3663,6 +3756,7 @@ function syncRegulationAddress() {
     field.value = proposed;
     regulationAutoAddress = proposed;
   }
+  renderDuplicateAddressWarning();
 }
 function importRegulationText() {
   const raw = $('#occImportRaw').value;
@@ -3705,6 +3799,65 @@ function importRegulationText() {
   status.textContent = parsed.recognized + ' campos identificados. Confira os dados abaixo antes de acionar.';
   $('#occImportWarnings').textContent = parsed.warnings.length ? 'CONFERIR: ' + parsed.warnings.join(' ') : 'Endereço e informações médicas prontos para conferência.';
 }
+let duplicateAddressRows=null,duplicateAddressSignature='',duplicateAddressApproval='';
+let duplicateAddressLive=false,duplicateAddressRequest=0;
+function addressCheckTarget(){
+  return {endereco:$('#occEndereco').value,bairro:$('#occBairro').value,
+    municipio:readRegulationImport()?.municipio||''};
+}
+function currentAddressConflicts(){
+  const rows=duplicateAddressRows??[...occurrences,...externalActiveOccurrences];
+  return findAddressConflicts(addressCheckTarget(),rows);
+}
+function renderDuplicateAddressWarning(){
+  const matches=currentAddressConflicts(),target=addressCheckTarget();
+  const signature=JSON.stringify([target,$('#occVehicleSelect').value,matches.map(o=>[o.id,o.status,o.endereco,o.bairro]).sort()]);
+  if(signature!==duplicateAddressSignature){
+    duplicateAddressSignature=signature;duplicateAddressApproval='';
+    $('#duplicateAddressApproved').checked=false;$('#duplicateAddressReason').value='';
+  }
+  const active=!!$('#occVehicleSelect').value;
+  $('#duplicateAddressWarning').classList.toggle('hidden',!active||!matches.length);
+  $('#duplicateAddressMatches').innerHTML=matches.map(o=>
+    '<div class="duplicate-address-match"><b>'+esc(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'Viatura')+
+    ' · Nº '+esc(o.numero||'não informado')+'</b><span>'+esc(o.status==='RETORNANDO'?'Em retorno deste atendimento':'Em atendimento')+
+    ' · '+esc([o.endereco,o.bairro].filter(Boolean).join(' · '))+'</span>'+
+    (o.addressMatch==='possible'?'<small>Número ausente ou endereço incompleto: confira se é o mesmo local.</small>':'')+'</div>'
+  ).join('');
+  $('#duplicateAddressScope').textContent=!active||!target.endereco.trim()?'':duplicateAddressLive&&navigator.onLine&&offline.status().connected
+    ?'Endereços conferidos com os atendimentos ativos disponíveis. Confira também o município e o local.'
+    :'Conferência pelos dados deste computador. Sem conexão, acionamentos de outros computadores podem não aparecer.';
+}
+async function refreshDuplicateAddressCheck(){
+  const request=++duplicateAddressRequest;
+  duplicateAddressLive=false;
+  if(navigator.onLine&&offline.status().connected){
+    try{
+      const result=await remoteSupabase.from('ocorrencias')
+        .select('id,viatura_id,numero,status,endereco,bairro,observacao,viatura_snapshot')
+        .in('status',['EM OCORRENCIA','RETORNANDO']).abortSignal(AbortSignal.timeout(3500));
+      if(request!==duplicateAddressRequest)return;
+      if(result.error)throw result.error;
+      const pending=offline.status().pending?[...occurrences,...externalActiveOccurrences]:[];
+      duplicateAddressRows=[...new Map([...pending,...(result.data||[])].map(o=>[o.id,o])).values()];
+      duplicateAddressLive=true;
+    }catch{
+      if(request!==duplicateAddressRequest)return;
+      duplicateAddressRows=null;
+    }
+  }else duplicateAddressRows=null;
+  renderDuplicateAddressWarning();
+}
+for(const id of ['occEndereco','occBairro','occImportMunicipio']){
+  $('#'+id).addEventListener('input',renderDuplicateAddressWarning);
+}
+$('#occVehicleSelect').addEventListener('change',renderDuplicateAddressWarning);
+$('#duplicateAddressApproved').addEventListener('change',()=>{
+  duplicateAddressApproval=$('#duplicateAddressApproved').checked?duplicateAddressSignature:'';
+});
+window.addEventListener('offline',()=>{
+  if($('#occModal').classList.contains('show'))renderDuplicateAddressWarning();
+});
 function openOccurrenceModal(vId=null){
   if(!isOperator())return;
   if(!currentPlantao)return alert('Selecione um plantão antes de lançar ocorrência.');
@@ -3713,6 +3866,10 @@ function openOccurrenceModal(vId=null){
   $('#occModalTitle').textContent=vId?'Acionar '+(vehicleById(vId)?.nome||'viatura'):'Lançar ocorrência manual';
   $('#occNumber').value='';$('#occNature').value='';$('#occBairro').value='';$('#occDestino').value='';$('#occEndereco').value='';$('#occObs').value='';$('#occStart').value=datetimeLocal(new Date().toISOString());
   resetRegulationImport();
+  duplicateAddressRows=null;duplicateAddressSignature='';
+  $('#duplicateAddressApproved').checked=false;$('#duplicateAddressReason').value='';
+  renderDuplicateAddressWarning();
+  refreshDuplicateAddressCheck();
   renderDispatchCrewPanel();
   openModal('occModal');
 }
@@ -3756,6 +3913,16 @@ async function saveOccurrenceLocal(){
   const now=new Date(startInput).toISOString();
   if(Date.parse(now)>Date.now()+120000)return alert('A saída não pode estar no futuro. Confira a data e hora.');
   const crit=currentRotationCriterion();
+  if(v){
+    await refreshDuplicateAddressCheck();
+    const matches=currentAddressConflicts();
+    if(matches.length){
+      if(!$('#duplicateAddressApproved').checked||duplicateAddressApproval!==duplicateAddressSignature){
+        return alert('Já há atendimento com endereço correspondente ou semelhante. Confira o aviso e confirme um envio adicional somente se for necessário.');
+      }
+      if($('#duplicateAddressReason').value.trim().length<8)return alert('Informe o motivo do envio adicional, com pelo menos 8 caracteres.');
+    }
+  }
   const payload={
     plantao_id:currentPlantao.id,viatura_id:vId,numero:$('#occNumber').value.trim()||null,natureza:$('#occNature').value.trim()||null,
     bairro:$('#occBairro').value.trim()||null,destino:$('#occDestino').value.trim()||null,endereco:$('#occEndereco').value.trim()||null,
@@ -3766,6 +3933,11 @@ async function saveOccurrenceLocal(){
     motivo_prioridade:vId?(crit==='occurrences'?'Menor número de ocorrências; desempate pelo maior tempo na base.':'Maior tempo disponível na base; desempate pelo menor número de ocorrências.'):null,
     tempo_base_antes_min:vId?Math.max(0,vehicleBaseMinutes(v)):null
   };
+  const addressMatches=v?currentAddressConflicts():[];
+  if(addressMatches.length)payload.observacao=[payload.observacao,
+    'ENVIO ADICIONAL CONFIRMADO PELO RÁDIO: '+$('#duplicateAddressReason').value.trim()+
+    '\nAtendimentos relacionados: '+addressMatches.map(o=>'Nº '+(o.numero||'não informado')+' — '+(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'viatura')+' ['+o.id+']').join('; ')
+  ].filter(Boolean).join('\n\n');
   $('#saveOcc').disabled=true;
   try{
     if(v){
@@ -4535,6 +4707,11 @@ async function expressUseFixedLocal(rowId){
   try{
     const st=expressRowState(r);
     const now=new Date().toISOString();
+    if(st.current&&isRotationMember(st.current)&&expressMemberOwnsSeat(r,v,st.current)){
+      await assignProfessionalToVehicle(st.current.profissional_id,v.id,'Condutor','AJUSTE_FIXACAO',true,
+        preservePermutaMetadata(st.current,driverScaleMetadata({...r,...activeScaleReference()},'FIXO')));
+      markOperationalDirty();await loadAll(selectedDate());await loadExpressScale();await refreshBookProjection();return;
+    }
     const titularEmOutroPosto=activeTeamRows().find(m=>
       m.profissional_id===r.profissional_id && m.id!==st.current?.id);
     if(st.state!=='fixed'&&titularEmOutroPosto){
@@ -4743,70 +4920,25 @@ async function expressToggleRotation(...args){
 async function expressToggleRotationLocal(rowId){
   if(!canEditOpenShift())return;
   if(!currentPlantao)await ensurePlantaoForBook();
-  const r=scaleRows.find(x=>x.id===rowId),v=vehicleByCode(r?.codigo_viatura);
-  if(!r?.profissional_id||!v)return alert('Titular ou viatura não vinculado ao banco.');
+  const reference=scaleRows.find(row=>row.id===rowId),vehicle=vehicleByCode(reference?.codigo_viatura);
+  if(!reference?.profissional_id||!vehicle)return alert('Titular ou viatura não vinculado ao banco.');
   try{
-    const st=expressRowState(r);
-    const now=new Date().toISOString();
-    if(st.state!=='rotation'){
-      const titularEmOutroPosto=activeTeamRows().find(m=>
-        m.profissional_id===r.profissional_id&&m.id!==st.current?.id);
-      if(titularEmOutroPosto){
-        const other=vehicleById(titularEmOutroPosto.viatura_id);
-        throw new Error((r.nome_referencia||'O titular')+' já está escalado '+
-          (other?'na '+(other.nome||other.codigo):'em outra posição do revezamento/permuta')+
-          '. Não será retirado automaticamente para revezar nesta posição.');
-      }
-    }
-    if(st.current&&!expressMemberOwnsSeat(r,v,st.current))
-      throw new Error('A escala pertence a outra posição. Nenhuma alteração realizada.');
-
-    if(st.state==='rotation'&&st.current){
-      if(memberIsBusy(st.current))throw new Error('O condutor está empenhado. Aguarde o fim da ocorrência.');
-      const {error}=await supabase.from('equipe_plantao').update({
-        status:'INATIVO',saiu_em:now,tipo_alteracao_escala:'DESESCALADO'
-      }).eq('id',st.current.id);
-      if(error)throw error;
-    }else if(st.current?.profissional_id===r.profissional_id){
-      if(memberIsBusy(st.current))throw new Error('O condutor está empenhado. Aguarde o fim da ocorrência.');
-      const type=vehicleType(v).includes('USA')?'USA':'USB';
-      const {error}=await supabase.from('equipe_plantao').update({
-        tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,
-        grupo_revezamento:type+'_CONDUTOR',revezamento_tipo_viatura:type,
-        ...driverScaleMetadata({...r,...activeScaleReference()},'REVEZAMENTO')
-      }).eq('id',st.current.id).eq('status','ATIVO');
-      if(error)throw error;
+    const current=expressRowState(reference).current;
+    if(current&&!expressMemberOwnsSeat(reference,vehicle,current))throw new Error('A escala pertence a outra posição. Confira antes de alterar.');
+    if(current&&isRotationMember(current)){
+      if(memberIsBusy(current))throw new Error('O condutor está em atendimento. Aguarde o retorno.');
+      if(!confirm('Desescalar '+priorityPersonName(current)+' do revezamento?'))return;
+      await deactivateTeamRow(current,new Date().toISOString());
     }else{
-      if(st.current)await deactivateTeamRow(st.current,now);
-      const existing=activeTeamRows().find(m=>m.profissional_id===r.profissional_id);
-      if(existing)await deactivateTeamRow(existing,now);
-
-      const pro=professionals.find(p=>p.id===r.profissional_id);
-      const type=vehicleType(v).includes('USA')?'USA':'USB';
-      const {error}=await supabase.from('equipe_plantao').insert({
-        plantao_id:currentPlantao.id,
-        profissional_id:r.profissional_id,
-        nome_snapshot:pro?.nome_completo||r.nome_referencia,
-        funcao:'Condutor',
-        tipo_escala:'REVEZAMENTO',
-        viatura_id:null,
-        viatura_snapshot:null,
-        status:'ATIVO',
-        entrou_em:now,
-        origem_escala:'ESCALA_EXPRESSA',
-        grupo_revezamento:type+'_CONDUTOR',
-        revezamento_tipo_viatura:type,
-        titular_profissional_id:r.profissional_id,
-        nome_titular_escala:r.nome_referencia,
-        tipo_alteracao_escala:'REVEZAMENTO',
-        ala_escala:activeScaleReference().ala,
-        turno_escala:activeScaleReference().turno
-      });
-      if(error)throw error;
+      const professional=current?.profissionais||professionals.find(p=>p.id===reference.profissional_id);
+      if(!professional)throw new Error('Profissional não encontrado.');
+      if(!current&&activeTeamRows().some(m=>m.profissional_id===professional.id))throw new Error('Este titular já está em outra posição. Use Reorganizar equipe ou edite a origem.');
+      const type=vehicleType(vehicle).includes('USA')?'USA':'USB';
+      const metadata=current?preservePermutaMetadata(current,null):driverScaleMetadata({...reference,...activeScaleReference()},'REVEZAMENTO');
+      await putProfessionalInRotation(professional,type+'_CONDUTOR','Condutor',metadata);
     }
-    markOperationalDirty();
-    await loadAll(selectedDate());await loadExpressScale();
-  }catch(e){alert(e.message||e)}
+    markOperationalDirty();await loadAll(selectedDate());await loadExpressScale();await refreshBookProjection();
+  }catch(error){alert(error.message||error);}
 }
 async function expressAbsent(...args){
   return offline.userAction('Registrar ausência',()=>expressAbsentLocal(...args));
@@ -5010,13 +5142,10 @@ async function putProfessionalInRotation(pro,group,funcao,driverMetadata=null){
   const now=new Date().toISOString();
   const existing=activeTeamRows().find(m=>m.profissional_id===pro.id);
   if(existing){
-    if(existing.viatura_id)await deactivateTeamRow(existing,now);
-    else{
-      const {error}=await supabase.from('equipe_plantao').update({funcao,tipo_escala:'REVEZAMENTO',grupo_revezamento:group,viatura_id:null,viatura_snapshot:null,revezamento_tipo_viatura:group.startsWith('USA')?'USA':'USB',origem_escala:'ESCALA_EXPRESSA',...driverMetadata}).eq('id',existing.id);
+      const {error}=await supabase.from('equipe_plantao').update({funcao,tipo_escala:'REVEZAMENTO',grupo_revezamento:group,viatura_id:null,viatura_snapshot:null,revezamento_tipo_viatura:group.startsWith('USA')?'USA':'USB',origem_escala:'ESCALA_EXPRESSA',...preservePermutaMetadata(existing,driverMetadata)}).eq('id',existing.id).eq('status','ATIVO');
       if(error)throw error;
       markOperationalDirty();
       return;
-    }
   }
   const {error}=await supabase.from('equipe_plantao').insert({
     plantao_id:currentPlantao.id,profissional_id:pro.id,nome_snapshot:pro.nome_completo,funcao,tipo_escala:'REVEZAMENTO',status:'ATIVO',entrou_em:now,
@@ -5081,6 +5210,143 @@ async function confirmExpressLocal(){
   finally{confirmButtons.forEach(b=>{b.disabled=false;b.textContent='CONFIRMAR ESCALA'})}
 }
 
+/* ---------- Reorganização durante o plantão: preserva as pessoas e a ocorrência ---------- */
+let crewReorganizationSnapshot=new Map();
+function busyVehicleByPerson(rows=occurrenceTeam,events=[...occurrences,...externalActiveOccurrences]){
+  const active=new Map(events.filter(o=>['EM OCORRENCIA','RETORNANDO'].includes(norm(o.status))).map(o=>[o.id,o.viatura_id]));
+  return new Map(rows.filter(m=>active.has(m.ocorrencia_id)).map(m=>[m.profissional_id,active.get(m.ocorrencia_id)||'*']));
+}
+function crewPlacementSignature(m){
+  return JSON.stringify([m.profissional_id,m.viatura_id,m.funcao,m.tipo_escala,m.status,m.grupo_revezamento,m.observacao]);
+}
+async function openCrewReorganization(){
+  await Promise.all([...activeLoads]);
+  if(!canEditOpenShift())return;
+  if(expressTechSelected.size||expressNurseSelected.size)return window.alert('Confirme ou limpe os nomes que ainda estão na prévia antes de reorganizar.');
+  $('#crewReorganizationType').value='USB';$('#crewReorganizationMode').value='ROTATE';
+  $('#crewReorganizationReason').value='';$('#crewReorganizationRotate').checked=true;
+  renderCrewReorganization();openModal('crewReorganizationModal');
+}
+function renderCrewReorganization(){
+  const type=$('#crewReorganizationType').value,mode=$('#crewReorganizationMode').value;
+  const busy=busyVehicleByPerson(),active=activeTeamRows();
+  const sameGroup=m=>{
+    const v=vehicleById(m.viatura_id);
+    return v?isAnapolisVehicle(v)&&vehicleType(v)===type:
+      isRotationMember(m)&&['driver','tech','nurse'].includes(teamRoleKey(m))&&
+      (teamRoleKey(m)==='driver'?driverRotationAllowsMember(m,type):norm(m.grupo_revezamento).startsWith(type+'_'));
+  };
+  const clinical=m=>type==='USA'?teamRoleKey(m)==='nurse':['tech','nurse'].includes(teamRoleKey(m));
+  const groupVehicles=vehicles.filter(v=>isAnapolisVehicle(v)&&vehicleType(v)===type&&v.ativo!==false)
+    .sort((a,b)=>Number(a.ordem_exibicao||999)-Number(b.ordem_exibicao||999)||a.nome.localeCompare(b.nome,'pt-BR',{numeric:true}));
+  const candidates=active.filter(m=>{
+    if(mode==='ROTATE')return sameGroup(m)&&teamRoleKey(m)==='driver'&&!isRotationMember(m)&&!!m.viatura_id;
+    if(mode==='FIX')return sameGroup(m)&&teamRoleKey(m)==='driver'&&isRotationMember(m);
+    if(mode==='LEAVE')return sameGroup(m)&&clinical(m)&&!!m.viatura_id&&!isRotationMember(m);
+    const source=vehicleById(m.viatura_id),p=m.profissionais;
+    return (type==='USA'?allowedForField(p,'nurse'):allowedForField(p,'tech'))&&
+      ((source&&isAnapolisVehicle(source)&&vehicleType(source).includes('MOTO'))||
+        (!source&&isRotationMember(m)&&norm(m.grupo_revezamento).startsWith(type+'_')&&clinical(m)));
+  });
+  if(mode==='FIX'){
+    const ranks=new Map(priorityPeopleForRole('driver',type,{rotationOnly:true}).map((m,i)=>[m.id,i]));
+    candidates.sort((a,b)=>(ranks.get(a.id)??999)-(ranks.get(b.id)??999));
+  }
+  crewReorganizationSnapshot=new Map(candidates.map(m=>[m.id,crewPlacementSignature(m)]));
+  const claimed=new Set();
+  $('#crewReorganizationSummary').textContent=groupVehicles.filter(v=>vehicleMembers(v).some(clinical)).length+
+    ' '+type+' com enfermagem fixa · '+active.filter(m=>sameGroup(m)&&teamRoleKey(m)==='driver').length+' condutores escalados. Selecione as alterações abaixo.';
+  if(mode==='CLINICAL'){
+    const unqualified=active.filter(m=>{const v=vehicleById(m.viatura_id);return v&&isAnapolisVehicle(v)&&vehicleType(v).includes('MOTO')&&
+      !allowedForField(m.profissionais,type==='USA'?'nurse':'tech');}).length;
+    if(unqualified)$('#crewReorganizationSummary').textContent+=' '+unqualified+' integrante(s) da motolância não aparecem porque a habilitação de enfermagem não está confirmada no cadastro.';
+  }
+  $('#crewReorganizationList').innerHTML=candidates.map(m=>{
+    const source=vehicleById(m.viatura_id),isBusy=busy.has(m.profissional_id);
+    const options=groupVehicles.filter(v=>{
+      const members=vehicleMembers(v),sameCall=busy.get(m.profissional_id)===v.id;
+      return (['base','noCrew'].includes(statusInfo(v).key)||sameCall)&&
+        (mode==='FIX'?members.some(clinical)&&!members.some(x=>teamRoleKey(x)==='driver'):
+          !members.some(clinical));
+    });
+    const suggested=['FIX','CLINICAL'].includes(mode)&&!isBusy?options.find(v=>!claimed.has(v.id)):null;
+    if(suggested)claimed.add(suggested.id);
+    const blocked=isBusy&&['CLINICAL','LEAVE'].includes(mode);
+    const checked=!blocked&&(mode==='ROTATE'||!!suggested);
+    const destination=mode==='ROTATE'?'Revezamento '+type:mode==='LEAVE'?'Saída do plantão':
+      '<select data-reorg-target="'+esc(m.id)+'"><option value="">Escolha a viatura</option>'+options.map(v=>
+        '<option value="'+esc(v.id)+'"'+(suggested?.id===v.id?' selected':'')+'>'+esc(v.nome)+'</option>').join('')+'</select>';
+    return '<div class="crew-reorganization-row"><input type="checkbox" data-reorg-member="'+esc(m.id)+'"'+(checked?' checked':'')+(blocked?' disabled':'')+
+      ' aria-label="Alterar '+esc(priorityPersonName(m))+'"><div><strong>'+esc(priorityPersonName(m))+'</strong><small>'+
+      esc(m.funcao)+' · '+esc(source?.nome||'Revezamento '+type)+
+      (isBusy?' · EM ATENDIMENTO'+(mode==='ROTATE'?' — entra na fila após o retorno':' — aguarde o retorno'):'')+
+      ' · '+personOccurrenceCount(m)+' ocorrências</small></div><div class="crew-reorganization-destination">'+destination+'</div></div>';
+  }).join('')||'<p>Nenhum integrante precisa desta alteração no grupo selecionado.</p>';
+  $('#crewReorganizationRotateWrap').classList.toggle('hidden',mode!=='LEAVE');
+  $('#crewReorganizationError').textContent='';
+  $('#crewReorganizationList').querySelectorAll('[data-reorg-target]').forEach(select=>select.onchange=()=>{
+    const input=$('#crewReorganizationList [data-reorg-member="'+select.dataset.reorgTarget+'"]');input.checked=!!select.value;
+  });
+}
+async function applyCrewReorganization(){
+  const button=$('#crewReorganizationApply');button.disabled=true;
+  let recorded=false;
+  const type=$('#crewReorganizationType').value,mode=$('#crewReorganizationMode').value;
+  const choices=[...$('#crewReorganizationList').querySelectorAll('[data-reorg-member]:checked')].map(input=>({
+    id:input.dataset.reorgMember,kind:mode,vehicleId:$('#crewReorganizationList [data-reorg-target="'+input.dataset.reorgMember+'"]')?.value
+  }));
+  const reason=$('#crewReorganizationReason').value.trim();
+  try{
+    if(!choices.length)throw new Error('Selecione pelo menos um integrante.');
+    const result=await offline.userAction('Reorganizar equipe durante o plantão',async()=>{
+      if(!canEditOpenShift())throw new Error('O plantão não está aberto.');
+      const [rosterResult,vehicleResult,eventResult]=await Promise.all([
+        supabase.from('equipe_plantao').select('*').eq('plantao_id',currentPlantao.id).eq('status','ATIVO'),
+        supabase.from('viaturas').select('*').eq('ativo',true),
+        supabase.from('ocorrencias').select('id,status,viatura_id').in('status',['EM OCORRENCIA','RETORNANDO'])
+      ]);
+      if(rosterResult.error||vehicleResult.error||eventResult.error)throw rosterResult.error||vehicleResult.error||eventResult.error;
+      const people=(rosterResult.data||[]).map(m=>({...m,profissionais:professionals.find(p=>p.id===m.profissional_id)}));
+      const fleet=(vehicleResult.data||[]).map(v=>vehicleWithDisplayName({...v,bases:vehicleById(v.id)?.bases}));
+      const linkResult=(eventResult.data||[]).length?await supabase.from('equipe_ocorrencia').select('ocorrencia_id,profissional_id').in('ocorrencia_id',eventResult.data.map(o=>o.id)):{data:[]};
+      if(linkResult.error)throw linkResult.error;
+      const busy=busyVehicleByPerson(linkResult.data||[],eventResult.data||[]);
+      for(const choice of choices){
+        const row=people.find(m=>m.id===choice.id);
+        if(!row||crewReorganizationSnapshot.get(row.id)!==crewPlacementSignature(row))throw new Error('A equipe mudou. Feche e abra a reorganização para conferir.');
+      }
+      if(mode==='LEAVE'&&$('#crewReorganizationRotate').checked){
+        choices.push(...people.filter(m=>rosterRole(m)==='driver'&&m.viatura_id&&
+          fleet.some(v=>v.id===m.viatura_id&&isAnapolisVehicle(v)&&vehicleType(v)===type)&&!isRotationMember(m))
+          .map(m=>({id:m.id,kind:'ROTATE'})));
+      }
+      const now=new Date().toISOString();
+      const changes=buildCrewReorganization({members:people,vehicles:fleet,choices,type,busyByPerson:busy,reason,at:now,actor:profile?.nome||'OPERADOR'});
+      for(const change of changes){
+        const {data,error}=await supabase.from('equipe_plantao').update(change.patch).eq('id',change.id).eq('plantao_id',currentPlantao.id).eq('status','ATIVO').select('id').maybeSingle();
+        if(error||!data)throw error||new Error('A escala foi alterada por outro operador.');
+      }
+      const final=people.map(m=>({...m,...changes.find(c=>c.id===m.id)?.patch})).filter(m=>norm(m.status)==='ATIVO');
+      for(const v of fleet.filter(v=>statusInfo(v).key==='noCrew'&&changes.some(c=>c.patch.viatura_id===v.id))){
+        const nursing=final.some(m=>m.viatura_id===v.id&&!isRotationMember(m)&&(type==='USA'?rosterRole(m)==='nurse':['tech','nurse'].includes(rosterRole(m))));
+        const driver=final.some(m=>rosterRole(m)==='driver'&&!busy.has(m.profissional_id)&&
+          (m.viatura_id===v.id||(isRotationMember(m)&&driverRotationAllowsMember(m,type))));
+        if(nursing&&driver){const updated=await supabase.from('viaturas').update({status_atual:'BASE'}).eq('id',v.id).eq('status_atual',v.status_atual);if(updated.error)throw updated.error;}
+      }
+      const confirmed=await supabase.from('plantoes').update({escala_operacional_confirmada_em:now,escala_operacional_confirmada_por:profile?.nome||'OPERADOR'}).eq('id',currentPlantao.id).eq('status','ABERTO').select('id').maybeSingle();
+      if(confirmed.error||!confirmed.data)throw confirmed.error||new Error('O plantão foi encerrado em outro computador.');
+    });
+    if(result?.error)throw new Error(result.error.message);
+    recorded=true;
+    await loadAll(selectedDate(),currentPlantao?.turno,true);await loadExpressScale();await refreshBookProjection();
+    closeModal('crewReorganizationModal');
+    clearOperationalDirty();setSync('Equipe reorganizada · histórico individual e Livro preservados');
+  }catch(error){
+    if(recorded){closeModal('crewReorganizationModal');window.alert('As alterações foram salvas, mas a tela não terminou de atualizar. Atualize o painel; não é necessário confirmar novamente.');}
+    else $('#crewReorganizationError').textContent=error.message||String(error);
+  }
+  finally{button.disabled=false;}
+}
 /* ---------- Conversão coletiva de fixos para revezamento ---------- */
 const BULK_ROTATION_SCOPES={
   TODOS:'TODAS AS EQUIPES — USA + USB',
@@ -5120,10 +5386,7 @@ function bulkRotationCandidates(scope='TODOS'){
   });
 }
 function isCurrentOperationalPlantao(){
-  if(!currentPlantao||norm(currentPlantao.status)!=='ABERTO')return false;
-  const ctx=operationalShiftContext();
-  return currentPlantao.data_plantao===ctx.date &&
-    normalizeTurno(currentPlantao.turno)===normalizeTurno(ctx.turno);
+  return isOpenShift(currentPlantao);
 }
 function openBulkRotationModal(scope='TODOS'){
   if(!isOperator())return;
@@ -5316,30 +5579,9 @@ function openEditTeamMember(teamId){
   openModal('assignModal');
 }
 async function syncEditedMemberOccurrence(oldRow,newVehicle,funcao){
-  const oldVehicle=vehicleById(oldRow?.viatura_id);
-  const oldOccurrence=oldVehicle?activeOccurrence(oldVehicle):null;
-  if(oldOccurrence){
-    const del=await supabase.from('equipe_ocorrencia').delete()
-      .eq('ocorrencia_id',oldOccurrence.id)
-      .eq('profissional_id',oldRow.profissional_id);
-    if(del.error)throw del.error;
-  }
-  if(newVehicle){
-    const newOccurrence=activeOccurrence(newVehicle);
-    if(newOccurrence){
-      const p=selectedAssignProfessional;
-      const up=await supabase.from('equipe_ocorrencia').upsert({
-        ocorrencia_id:newOccurrence.id,
-        profissional_id:oldRow.profissional_id,
-        funcao,
-        nome_snapshot:p?.nome_completo||oldRow.nome_snapshot,
-        viatura_id:newVehicle.id,
-        viatura_snapshot:newVehicle.nome,
-        tipo_escala_no_momento:'FIXO EM VIATURA'
-      },{onConflict:'ocorrencia_id,profissional_id'});
-      if(up.error)throw up.error;
-    }
-  }
+  // Escala futura não reescreve quem efetivamente atendeu. Alterações na
+  // guarnição de uma ocorrência usam a correção específica daquela ocorrência.
+  return;
 }
 async function confirmAssign(...args){
   return offline.userAction('Editar escala individual',()=>confirmAssignLocal(...args));
@@ -5362,16 +5604,19 @@ async function confirmAssignLocal(){
         driverReference?.ala===editRow.ala_escala&&driverReference?.turno===editRow.turno_escala;
       const keepsPermuta=norm(editRow.tipo_alteracao_escala)==='PERMUTA'&&
         (sameSlot||(!sourceVehicle&&mode!=='FIXO'));
-      const driverMetadata=driverReference?driverScaleMetadata(driverReference,
+      const driverMetadata=role==='driver'?preservePermutaMetadata(editRow,driverReference?driverScaleMetadata(driverReference,
         keepsPermuta?'PERMUTA':editRow.profissional_id===driverReference.profissional_id?
-          (mode==='FIXO'?'FIXO':'REVEZAMENTO'):'TROCA_VIATURA'):null;
+          (mode==='FIXO'?'FIXO':'REVEZAMENTO'):'TROCA_VIATURA'):null):null;
 
       if(mode==='FIXO'){
         const v=vehicleById($('#assignVehicle').value);if(!v)return alert('Escolha uma viatura.');
         const invalid=validateFixedAssignment(role,v);if(invalid)return alert(invalid);
         const funcao=fixedFunctionForRole(role,p,v);
+        const busyAt=busyVehicleByPerson().get(editRow.profissional_id);
+        if((busyAt&&busyAt!==v.id)||(activeOccurrence(v)&&busyAt!==v.id))throw new Error('Aguarde o retorno para transferir. Para corrigir um atendimento, use o lápis da equipe da ocorrência.');
 
-        const occupied=activeTeamRows().find(m=>m.id!==editRow.id&&m.viatura_id===v.id&&teamRoleKey(m)===teamRoleKey({...editRow,funcao}));
+        const occupied=activeTeamRows().find(m=>m.id!==editRow.id&&m.viatura_id===v.id&&
+          (vehicleType(v)==='USB'&&['tech','nurse'].includes(role)?['tech','nurse'].includes(teamRoleKey(m)):teamRoleKey(m)===teamRoleKey({...editRow,funcao})));
         if(occupied){
           if(!confirm('Já existe '+roleLabel(teamRoleKey(occupied))+' em '+v.nome+'.\n\nDeseja substituir '+displayName(occupied.profissionais)+'?'))return;
           await deactivateTeamRow(occupied,now);
@@ -6238,6 +6483,7 @@ function activeShiftHandoffPreview(){
 function shiftClosingPending(){
   if(!isOpenShift(currentPlantao))return [];
   const pending=[];
+  if(operatorNotes.pending())pending.push({key:'notes',label:'Anotações do rádio aguardando salvar',page:'base',target:'saveOperatorNotes',action:'Ir para anotações'});
   for(const id of TRACKED_DRAFT_MODALS){
     if($('#'+id)?.classList.contains('show')&&modalHasUnsavedDraft(id)){
       const title=$('#'+id)?.querySelector('h2,h3')?.textContent?.trim()||'Formulário aberto';
@@ -6625,6 +6871,7 @@ function closingReportHtml(shift,records){
     '<h3>Serviço interno</h3>'+table(['Posição','Função','Profissional'],confirmedInternal.map(m=>[m.codigo_posicao,m.funcao,name(m)]))+
     '<h3>Permutas</h3>'+(permutas.size?table(['Função','Substituto','Titular'],[...permutas.values()]):'<p>Sem permutas registradas.</p>')+
     '<h3>Observações do Livro</h3><p>'+esc(book?.observacoes||'—')+'</p>'+
+    (shift.observacao?'<h3>Anotações do rádio</h3><p>'+esc(shift.observacao)+'</p>':'')+
     '<h2>2. Dados do plantão — Anápolis e bases descentralizadas</h2><p>'+esc(summary)+'</p>'+
     '<h2>Ocorrências por viatura</h2>'+table(['Base','Viatura','Finalizadas','Números'],[...perVehicle.values()].map(x=>[x.base,x.vehicle,x.items.length,numbers(x.items)]))+
     '<h2>Ocorrências por profissional</h2>'+table(['Profissional','Finalizadas com participação','Números'],[...names].map(([id,n])=>[n,(perPerson.get(id)||[]).length,numbers(perPerson.get(id)||[])]))+
@@ -6996,7 +7243,7 @@ function scheduleReload(){
  const refresh=async()=>{
   reloadTimer=null;
   if(!session||!remoteReloadPending)return;
-  if(shiftTransitionBusy||offline.status().busy||activeLoads.size||anyDraftModalOpen()||document.querySelector('dialog[open]')||unsavedOperationalScale||unsavedInternalScale||unsavedBook){reloadTimer=setTimeout(refresh,1000);return;}
+  if(shiftTransitionBusy||offline.status().busy||activeLoads.size||anyDraftModalOpen()||document.querySelector('dialog[open]')||unsavedOperationalScale||unsavedInternalScale||unsavedBook||operatorNotes.pending()){reloadTimer=setTimeout(refresh,1000);return;}
   remoteReloadPending=false;
   try{if(autoFollowCurrentShift)await synchronizeCurrentOperationalShift(true);else await loadAll(selectedDate(),currentPlantao?.turno,true);}
   catch(error){console.warn('Atualização remota adiada',error);}
@@ -7025,14 +7272,23 @@ function subscribeRealtime(){
 }
 
 /* ---------- session ---------- */
+function showDeviceAccess(message='Este computador ainda precisa de liberação inicial.'){
+  $('#auth').classList.remove('hidden');$('#app').classList.add('hidden');
+  $('#deviceAccessHint').textContent=message;
+  $('#authorizeDeviceBtn').classList.remove('hidden');$('#retryDeviceSessionBtn').classList.remove('hidden');
+}
+function openDeviceAuthorization(){
+  $('#loginForm').classList.remove('hidden');$('#passwordRecoveryForm').classList.add('hidden');
+  $('#authMsg').textContent='';
+  openModal('deviceAuthorizationModal');$('#loginEmail').focus();
+}
 function showPasswordRecovery(){
   $('#auth').classList.remove('hidden');
   $('#app').classList.add('hidden');
-  $('.auth-tabs').classList.add('hidden');
   $('#loginForm').classList.add('hidden');
-  $('#signupForm').classList.add('hidden');
   $('#passwordRecoveryForm').classList.remove('hidden');
   $('#authMsg').textContent='Digite uma nova senha de pelo menos 8 caracteres.';
+  openModal('deviceAuthorizationModal');
 }
 async function applySession(s){
   session=s;
@@ -7042,28 +7298,28 @@ async function applySession(s){
     return;
   }
   if(!s){
+    profile=null;
     await offline.clearIdentity();
     stopOperationalShiftMonitor();
     lastOperationalShiftKey='';
-    $('#auth').classList.remove('hidden');$('#app').classList.add('hidden');return;
+    showDeviceAccess();return false;
   }
   requestedLogout=false;
   await offline.setUser(s.user.id,{offline:!!s.offline});
   const {data:p,error:profileError}=await supabase.from('usuarios_perfis').select('*').eq('user_id',s.user.id).maybeSingle();
   if(profileError||!p?.ativo){
     $('#authMsg').textContent=profileError?.message||'Perfil não autorizado.';
-    $('#auth').classList.remove('hidden');$('#app').classList.add('hidden');
-    return;
+    showDeviceAccess('Este acesso ainda não está autorizado para usar a central.');return false;
   }
   profile=p;
   $('#roleBadge').textContent=p?.papel||'CONSULTA';
+  $('#deviceSessionMenu').classList.toggle('hidden',norm(p?.papel)!=='ADMIN');
   $('#auth').classList.add('hidden');$('#app').classList.remove('hidden');
   $('#endShiftBtn').disabled=!isOperator();$('#manualOccBtn').disabled=!isOperator();
   if(!s.offline)await offline.prepare();
   if(!offline.status().prepared){
     $('#authMsg').textContent='A preparação local não terminou. Mantenha a conexão e tente entrar novamente.';
-    $('#auth').classList.remove('hidden');$('#app').classList.add('hidden');
-    return;
+    showDeviceAccess('Não foi possível preparar os dados. Confira a conexão e tente reabrir.');return false;
   }
 
   // Segue automaticamente o plantão vigente. A virada 07:00/19:00
@@ -7076,14 +7332,21 @@ async function applySession(s){
   subscribeRealtime();
   startOperationalShiftMonitor();
   if(!s.offline)offline.synchronize();
+  closeModal('deviceAuthorizationModal');
+  return true;
 }
 
 /* ---------- events ---------- */
-$$('.auth-tab').forEach(b=>b.onclick=()=>{
-  $$('.auth-tab').forEach(x=>x.classList.remove('on'));b.classList.add('on');
-  $('#loginForm').classList.toggle('hidden',b.dataset.auth!=='login');
-  $('#signupForm').classList.toggle('hidden',b.dataset.auth!=='signup');
-});
+$('#authorizeDeviceBtn').onclick=openDeviceAuthorization;
+$('#retryDeviceSessionBtn').onclick=async()=>{
+  const button=$('#retryDeviceSessionBtn');button.disabled=true;
+  try{
+    const {data}=await supabase.auth.getSession();
+    const saved=data?.session||await offline.resumeIdentity();
+    await applySession(saved);
+  }catch(error){showDeviceAccess(error.message||'Não foi possível reabrir. Confira a conexão.');}
+  finally{button.disabled=false;}
+};
 $('#loginForm').onsubmit=async e=>{
   e.preventDefault();
   const msg=$('#authMsg');
@@ -7096,7 +7359,9 @@ $('#loginForm').onsubmit=async e=>{
       password:$('#loginPass').value
     });
     if(error)throw error;
-    if(data?.session)await applySession(data.session);
+    if(!data?.session)throw new Error('A autorização não foi concluída. Tente novamente.');
+    if(!await applySession(data.session))return;
+    $('#loginPass').value='';
     msg.textContent='';
   }catch(error){
     console.error('Falha no login',error);
@@ -7147,28 +7412,19 @@ $('#passwordRecoveryForm').onsubmit=async e=>{
     $('#recoveryPassword').value='';
     $('#recoveryPasswordConfirm').value='';
     $('#passwordRecoveryForm').classList.add('hidden');
-    $('.auth-tabs').classList.remove('hidden');
-    $$('.auth-tab').forEach(b=>b.classList.toggle('on',b.dataset.auth==='login'));
-    $('#signupForm').classList.add('hidden');
     $('#loginForm').classList.remove('hidden');
     $('#loginPass').value='';
     $('#auth').classList.remove('hidden');
     $('#app').classList.add('hidden');
     window.history.replaceState(null,'',window.location.pathname);
-    msg.textContent='Senha atualizada com sucesso. Entre usando sua nova senha.';
+    showDeviceAccess('Senha atualizada. Autorize este computador usando a nova senha.');
+    msg.textContent='Senha atualizada com sucesso. Autorize este computador com a nova senha.';
   }catch(error){
     msg.textContent='Não foi possível redefinir a senha: '+(error.message||error);
   }finally{btn.disabled=false}
 };
-$('#signupForm').onsubmit=async e=>{
-  e.preventDefault();
-  const {data,error}=await supabase.auth.signUp({
-    email:$('#signupEmail').value.trim(),password:$('#signupPass').value,
-    options:{data:{nome:$('#signupName').value.trim()},emailRedirectTo:'https://leonardosartin018-code.github.io/samu-operacional/'}
-  });
-  $('#authMsg').textContent=error?error.message:(data.session?'Conta criada.':'Conta criada. Confira seu e-mail para confirmar.');
-};
 $('#logoutBtn').onclick=()=>{
+  if(!window.confirm('Desautorizar este computador? Será necessária uma nova liberação para abrir a central aqui.'))return;
   if(offline.status().pending&&!confirm('Existem alterações ainda guardadas neste computador. Ao sair, elas continuarão pendentes nesta conta. Deseja sair?'))return;
   if(!confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'sair do sistema'}))return;
   if(anyDraftModalOpen()&&!confirm('Há uma janela com dados não salvos. Sair mesmo assim?'))return;
@@ -7179,9 +7435,8 @@ $('#logoutBtn').onclick=()=>{
 $('#offlineRetry').onclick=()=>offline.synchronize();
 $('#offlineExport').onclick=()=>offline.exportPending();
 $('#offlineLogin').onclick=()=>{
-  $('#app').classList.add('hidden');
-  $('#auth').classList.remove('hidden');
-  $('#authMsg').textContent='Entre na mesma conta para sincronizar as alterações deste computador.';
+  openDeviceAuthorization();
+  $('#authMsg').textContent='Use a mesma conta que autorizou este computador para sincronizar suas alterações.';
 };
 $('#offlineArchive').onclick=async()=>{
   if(!window.confirm('Arquivar TODAS as alterações pendentes deste computador e carregar os dados atuais do servidor? A cópia local será mantida no arquivo de pendências para conferência.'))return;
@@ -7261,8 +7516,11 @@ $('#applyScaleReferenceBtn').onclick=()=>applyManualScaleReference().catch(e=>al
     $('#expressStatus').textContent='Escolha preparada. Clique em APLICAR ESCALA para revisar o aviso e confirmar com CIENTE.';
   });
 });
-$('#allDriversRotationBtn').onclick=setAllDriversRotation;$('#restoreFixedDriversBtn').onclick=restoreFixedDrivers;
-$('#openBulkRotationBtn').onclick=()=>openBulkRotationModal('TODOS');
+$('#openBulkRotationBtn').onclick=openCrewReorganization;
+$('#crewReorganizationType').onchange=renderCrewReorganization;
+$('#crewReorganizationMode').onchange=renderCrewReorganization;
+$('#crewReorganizationApply').onclick=applyCrewReorganization;
+$('#crewReorganizationAdvanced').onclick=()=>{closeModal('crewReorganizationModal');openBulkRotationModal('TODOS');};
 $('#bulkRotationScope').onchange=renderBulkRotationPreview;
 $('#bulkRotationAcknowledge').onchange=()=>{
   $('#bulkRotationApplyBtn').disabled=!$('#bulkRotationAcknowledge').checked||!bulkRotationDraft?.ids.length;
@@ -7317,7 +7575,7 @@ window.addEventListener('beforeunload',e=>{
   const unconfirmedScalePage=page==='team'&&(
     activeTeamScope()==='operational' ? operationalNeedsConfirmation() : internalNeedsConfirmation()
   );
-  if(offline.status().busy||unsavedOperationalScale||unsavedInternalScale||unsavedBook||anyDraftModalOpen()||unconfirmedScalePage){
+  if(offline.status().busy||unsavedOperationalScale||unsavedInternalScale||unsavedBook||operatorNotes.pending()||anyDraftModalOpen()||unconfirmedScalePage){
     e.preventDefault();
     e.returnValue='';
   }
@@ -7362,8 +7620,7 @@ const initialAuth=await Promise.race([
 const initialSession=initialAuth.data?.session||await offline.resumeIdentity();
 await applySession(initialSession).catch(error=>{
   $('#authMsg').textContent='Não foi possível preparar os dados locais: '+error.message;
-  $('#auth').classList.remove('hidden');
-  $('#app').classList.add('hidden');
+  showDeviceAccess('Não foi possível reabrir os dados locais. Confira a conexão e tente novamente.');
 });
 
 $('#reviewNamesBtn').onclick=()=>openNamesReview({client:remoteSupabase,canEdit:isOperator(),isReady:()=>navigator.onLine&&!offline.status().pending&&!offline.status().busy,afterSave:async()=>{await offline.prepare(currentPlantao?.id);professionals=[];await loadAll(selectedDate());}});
