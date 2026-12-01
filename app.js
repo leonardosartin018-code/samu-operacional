@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-35';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-35';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-36';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-36';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -7287,7 +7287,10 @@ function scheduleReload(){
  reloadTimer=setTimeout(refresh,300);
 }
 let lastProfessionalRefresh=Date.now();
-setInterval(()=>{if(session&&navigator.onLine&&document.visibilityState==='visible'){if(Date.now()-lastProfessionalRefresh>=60000){professionals=[];lastProfessionalRefresh=Date.now();}scheduleReload();}},10000);
+// Com o tempo real ativo, as mudanças chegam na hora; a recarga periódica é só
+// rede de segurança (60 s). Sem tempo real, volta a cada 10 s. Banco pequeno (Nano).
+let realtimeLive=false,lastPeriodicReload=Date.now();
+setInterval(()=>{if(session&&navigator.onLine&&document.visibilityState==='visible'){const every=realtimeLive?60000:10000;if(Date.now()-lastPeriodicReload<every)return;lastPeriodicReload=Date.now();if(Date.now()-lastProfessionalRefresh>=600000){professionals=[];lastProfessionalRefresh=Date.now();}scheduleReload();}},10000);
 window.addEventListener('focus',()=>{if(session)scheduleReload();});
 window.addEventListener('online',()=>{if(session){offline.synchronize().then(scheduleReload);}});
 
@@ -7304,7 +7307,7 @@ function subscribeRealtime(){
     .on('postgres_changes',{event:'*',schema:'public',table:'livro_plantao'},scheduleReload)
     .on('postgres_changes',{event:'*',schema:'public',table:'escala_interna_plantao'},scheduleReload)
     .on('postgres_changes',{event:'*',schema:'public',table:'plantoes'},scheduleReload)
-    .subscribe(s=>{if(s==='SUBSCRIBED'){setSync('Banco conectado • atualização em tempo real ativa');scheduleReload();}else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(s)){setSync('Reconectando comunicação • atualização periódica ativa','warn');}});
+    .subscribe(s=>{if(s==='SUBSCRIBED'){realtimeLive=true;setSync('Banco conectado • atualização em tempo real ativa');scheduleReload();}else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(s)){realtimeLive=false;setSync('Reconectando comunicação • atualização periódica ativa','warn');}});
 }
 
 /* ---------- session ---------- */
