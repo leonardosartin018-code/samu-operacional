@@ -261,7 +261,29 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         if (!isCovered(spec)) throw new Error('Estes dados ainda não foram preparados neste computador. Conecte à internet.');
       }
     }
-    if (!isCovered(spec)) throw new Error('Consulta indisponível na cópia local. Conecte à internet para carregá-la.');
+    if (!isCovered(spec)) {
+      // Durante uma gravação com internet, buscar no banco o que falta na cópia
+      // local em vez de cancelar (computador novo ou cópia desatualizada).
+      if (action && navigator.onLine && !offlineIdentity) {
+        try {
+          const rows = await fetchRows(spec);
+          for (const row of rows) {
+            const key = rowKey(row);
+            for (const target of [action.start, draft, state.tables]) {
+              const table = target[spec.table] ||= {};
+              if (!(key in table)) table[key] = row;
+            }
+          }
+          if (!RETENTION_TABLES.has(spec.table)) rememberScope(spec);
+          guard(spec);
+          return queryResult(copy(queryRows(view(), spec)), spec.cardinality);
+        } catch (error) {
+          if (error.remote) throw error;
+        }
+      }
+      console.warn('Consulta fora da cópia local', spec.table, JSON.stringify(spec.filters));
+      throw new Error('Consulta indisponível na cópia local (' + spec.table + '). Conecte à internet para carregá-la.');
+    }
     guard(spec);
     return queryResult(copy(queryRows(view(), spec)), spec.cardinality);
   }
