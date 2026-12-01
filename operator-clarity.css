@@ -128,3 +128,13 @@
 body :is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card[class] .qth-not-informed-btn{background:#fff3c4!important;border:2px dashed #c99a06!important;color:#5c4300!important}
 body :is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card[class] .qth-not-informed-btn:disabled{background:#fff8de!important;border-style:solid!important;color:#7a6420!important;opacity:1}
 body :is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card[class] .qta-btn{background:#fff!important;border:2px solid #c0392b!important;color:#a3261b!important}
+
+/* Permuta de condutor (01/12): selo no card e janela de decisão. */
+.crew-permuta-badge{display:block;margin-top:3px;font-size:12px;font-weight:600;color:#7a4b00;background:#fff3c4;border-radius:4px;padding:1px 5px;text-align:left}
+.crew-permuta-badge.is-extra{color:#34566b;background:#e8f0f5}
+button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;background:#fff;cursor:pointer;width:100%}
+#qtDriverPermuta{display:none!important}
+.driver-permuta-options{display:grid;gap:8px;margin:10px 0}
+#driverPermutaOptions .driver-permuta-option{background:#fff3c4!important;border:2px solid #c99a06!important;color:#5c4300!important;text-align:left!important;font-weight:700!important}
+#driverPermutaOptions .driver-permuta-extra{background:#e8f0f5!important;border:2px solid #8fb0c4!important;color:#24485c!important;font-weight:700!important}
+.driver-permuta-empty{margin:0;color:#5b6b75}
