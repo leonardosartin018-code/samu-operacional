@@ -62,6 +62,10 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   let userActionInFlight = false;
   let viewCache = null;
   let lastPrune = 0;
+  // Depois de uma falha de rede, voltar a tentar o banco sozinho (sem ficar
+  // preso na cópia local enquanto o computador continua com internet).
+  let lastRemoteFailure = 0;
+  const REMOTE_RETRY_MS = 15000;
 
   // Revisão compartilhada entre abas: evita reler e regravar todo o banco local
   // a cada consulta. Na dúvida (sem marcação), relê do IndexedDB.
@@ -114,6 +118,9 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       return retentionCovers(spec.table, spec.filters, {...retentionSets(tables),
         hasRow: id => !!tables[spec.table]?.[id]});
     }
+    // O próprio perfil guardado (o mesmo que liberou a abertura offline).
+    if (spec.table === 'usuarios_perfis' && spec.filters.length === 1 && spec.filters[0].column === 'user_id' &&
+      spec.filters[0].operator === 'eq' && state.tables.usuarios_perfis?.[spec.filters[0].value]) return true;
     return (state.scopes[spec.table] || []).some(scope => scopeCovers(scope, spec.filters));
   }
   function rememberScope(spec) {
@@ -188,6 +195,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       if (result.error) {
         if (result.status >= 500 || !result.error.code || /fetch|network|abort|timeout/i.test(result.error.message)) {
           connected = false;
+          lastRemoteFailure = Date.now();
           throw new Error('Conexão indisponível.');
         }
         throw Object.assign(new Error(result.error.message), {remote: true});
@@ -210,7 +218,9 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     return !!left && JSON.stringify(left) === JSON.stringify(right);
   }
   async function read(spec) {
-    if (!action && navigator.onLine && connected && !offlineIdentity) {
+    const tryRemote = !action && navigator.onLine && !offlineIdentity &&
+      (connected || Date.now() - lastRemoteFailure > REMOTE_RETRY_MS);
+    if (tryRemote) {
       try {
         const rows = await fetchRows(spec);
         let outside = null;

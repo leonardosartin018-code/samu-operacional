@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-33';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-33';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-34';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-34';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -7344,8 +7344,13 @@ async function applySession(s){
   await offline.setUser(s.user.id,{offline:!!s.offline});
   const {data:p,error:profileError}=await supabase.from('usuarios_perfis').select('*').eq('user_id',s.user.id).maybeSingle();
   if(profileError||!p?.ativo){
-    $('#authMsg').textContent=profileError?.message||'Perfil não autorizado.';
-    showDeviceAccess('Este acesso ainda não está autorizado para usar a central.');return false;
+    // Mostrar o motivo real: rede/banco fora é diferente de conta não liberada.
+    const reason=profileError
+      ?'Não foi possível confirmar o acesso agora ('+(profileError.message||'banco não respondeu')+'). Confira a internet e clique em Tentar reabrir.'
+      :!p?'Esta conta ('+(s.user?.email||'sem e-mail')+') não tem perfil na central. Peça a liberação ao administrador.'
+      :'Esta conta ('+(s.user?.email||'sem e-mail')+') está desativada na central. Peça a liberação ao administrador.';
+    $('#authMsg').textContent=reason;
+    showDeviceAccess(reason);return false;
   }
   profile=p;
   $('#roleBadge').textContent=p?.papel||'CONSULTA';
