@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-37';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-37';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-38';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-38';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -30,7 +30,9 @@ const offline = createOfflineClient(remoteSupabase, {
     await Promise.all([...activeLoads]);
   },
   onStatus: renderOfflineStatus,
-  onChange: () => {
+  onChange: info => {
+    // Algo deste computador chegou ao banco: avisar os outros computadores.
+    if (info?.applied) announceChange();
     if (session && !anyDraftModalOpen() && !offline.status().busy) scheduleReload();
   },
   onRollback: async (message,{alreadyNotified,changed}={}) => {
@@ -7421,20 +7423,18 @@ setInterval(()=>{if(session&&navigator.onLine&&document.visibilityState==='visib
 window.addEventListener('focus',()=>{if(session)scheduleReload();});
 window.addEventListener('online',()=>{if(session){offline.synchronize().then(scheduleReload);}});
 
+// Aviso entre computadores SEM consultar o banco (broadcast). Antes, o tempo
+// real vigiava 10 tabelas (postgres_changes) e mantinha o processador do banco
+// Nano entre 75% e 93% o dia todo (01/12/2026). Quem grava avisa; quem recebe
+// recarrega. Se um aviso se perder, a recarga de segurança (60 s) corrige.
 function subscribeRealtime(){
   if(realtimeChannel)supabase.removeChannel(realtimeChannel);
-  realtimeChannel=supabase.channel('samu-operacional-live')
-    .on('postgres_changes',{event:'*',schema:'public',table:'viaturas'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'profissionais'},()=>{professionals=[];scheduleReload();})
-    .on('postgres_changes',{event:'*',schema:'public',table:'equipe_plantao'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'ocorrencias'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'equipe_ocorrencia'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'revezamento_plantao'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'prioridade_manual_revezamento'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'livro_plantao'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'escala_interna_plantao'},scheduleReload)
-    .on('postgres_changes',{event:'*',schema:'public',table:'plantoes'},scheduleReload)
-    .subscribe(s=>{if(s==='SUBSCRIBED'){realtimeLive=true;setSync('Banco conectado • atualização em tempo real ativa');scheduleReload();}else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(s)){realtimeLive=false;setSync('Reconectando comunicação • atualização periódica ativa','warn');}});
+  realtimeChannel=supabase.channel('samu-operacional-avisos',{config:{broadcast:{self:false}}})
+    .on('broadcast',{event:'mudou'},scheduleReload)
+    .subscribe(s=>{if(s==='SUBSCRIBED'){realtimeLive=true;setSync('Banco conectado • avisos entre computadores ativos');scheduleReload();}else if(['CHANNEL_ERROR','TIMED_OUT','CLOSED'].includes(s)){realtimeLive=false;setSync('Reconectando comunicação • atualização periódica ativa','warn');}});
+}
+function announceChange(){
+  try{realtimeChannel?.send({type:'broadcast',event:'mudou',payload:{em:Date.now()}});}catch{}
 }
 
 /* ---------- session ---------- */

@@ -587,7 +587,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       flushing = false;
       notify();
     }
-    if (applied || drained || (!wasConnected && connected)) onChange?.();
+    if (applied || drained || (!wasConnected && connected)) onChange?.({applied});
   }
   async function retryConflicts(id = null) {
     if (action) throw new Error('Aguarde a gravação atual.');
