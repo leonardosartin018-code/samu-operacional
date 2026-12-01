@@ -546,7 +546,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
           }
           if (item.waitingFor) item = await updateItem(item.id, {waitingFor: undefined});
           let response = await send(item);
-          if (response.error && !transient(response) && response.error.code === '40001') {
+          if (response.error && !transient(response) && ['40001', 'PT409'].includes(response.error.code)) {
             // Recusada por mudança no banco: tentar uma vez a fusão campo a campo.
             let rebased;
             try { rebased = await rebaseAction(item); }

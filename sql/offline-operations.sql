@@ -130,7 +130,7 @@ begin
     where user_id=actor and samu_acoes_offline.operation_id=v_operation_id;
   if found then
     if receipt.payload_hash<>fingerprint then
-      raise exception using errcode='40001',message='Identificador de sincronização reutilizado com outro conteúdo.';
+      raise exception using errcode='PT409',message='Identificador de sincronização reutilizado com outro conteúdo.';
     end if;
     return jsonb_build_object('id',v_operation_id,'appliedAt',receipt.applied_at,'repeated',true);
   end if;
@@ -148,7 +148,7 @@ begin
     select coalesce(array_agg(coalesce(x->>'id',x->>'user_id') order by coalesce(x->>'id',x->>'user_id')),array[]::text[])
       into actual_ids from jsonb_array_elements(actual_rows) x;
     if expected_ids is distinct from actual_ids then
-      raise exception using errcode='40001',message='A disponibilidade mudou em '||v_table_name||'. Confira o conflito.';
+      raise exception using errcode='PT409',message='A disponibilidade mudou em '||v_table_name||'. Confira o conflito.';
     end if;
     for expected in select value from jsonb_array_elements(guard->'rows')
     loop
@@ -161,7 +161,7 @@ begin
       for field_name,field_value in select key,value from jsonb_each(expected)
       loop
         if actual->field_name is distinct from normalized_expected->field_name then
-          raise exception using errcode='40001',message='Um dado consultado mudou em '||v_table_name||'. Confira o conflito.';
+          raise exception using errcode='PT409',message='Um dado consultado mudou em '||v_table_name||'. Confira o conflito.';
         end if;
       end loop;
     end loop;
@@ -189,16 +189,16 @@ begin
     end if;
     expected := change->'before';
     if expected='null'::jsonb then
-      if actual is not null then raise exception using errcode='40001',message='O registro já existe em '||v_table_name||'.'; end if;
+      if actual is not null then raise exception using errcode='PT409',message='O registro já existe em '||v_table_name||'.'; end if;
     else
-      if actual is null then raise exception using errcode='40001',message='O registro foi removido de '||v_table_name||'.'; end if;
+      if actual is null then raise exception using errcode='PT409',message='O registro foi removido de '||v_table_name||'.'; end if;
       execute format('select to_jsonb(jsonb_populate_record(null::public.%I,$1))',v_table_name)
         into normalized_expected using expected;
       for field_name,field_value in select key,value from jsonb_each(expected)
       loop
         if field_name in ('criado_em','atualizado_em','alterado_em') then continue; end if;
         if actual->field_name is distinct from normalized_expected->field_name then
-          raise exception using errcode='40001',message='Alteração concorrente em '||v_table_name||' ('||row_id::text||'). Confira antes de continuar.';
+          raise exception using errcode='PT409',message='Alteração concorrente em '||v_table_name||' ('||row_id::text||'). Confira antes de continuar.';
         end if;
       end loop;
     end if;
@@ -218,7 +218,7 @@ begin
     if v_shift_id is not null then
       select status='ABERTO' into eligible from public.plantoes where id=v_shift_id for update;
       if eligible is distinct from true then
-        raise exception using errcode='40001',message='O plantão foi encerrado ou não está disponível.';
+        raise exception using errcode='PT409',message='O plantão foi encerrado ou não está disponível.';
       end if;
     end if;
 
@@ -263,20 +263,20 @@ begin
             and o.viatura_id=relevant_occurrence.viatura_id and o.status in ('EM OCORRENCIA','RETORNANDO')
             and (o.plantao_id=relevant_occurrence.plantao_id or o.acionada_em>now()-interval '48 hours')
         ) then
-        raise exception using errcode='40001',message='A viatura já foi empenhada por outro operador.';
+        raise exception using errcode='PT409',message='A viatura já foi empenhada por outro operador.';
       end if;
     elsif change->>'table'='plantoes' and change->'before'='null'::jsonb then
       if exists (
         select 1 from public.plantoes p
         where p.data_plantao=(change->'after'->>'data_plantao')::date
           and p.turno=change->'after'->>'turno' and p.id<>(change->>'id')::uuid
-      ) then raise exception using errcode='40001',message='Este turno já foi aberto em outro computador.'; end if;
+      ) then raise exception using errcode='PT409',message='Este turno já foi aberto em outro computador.'; end if;
     elsif change->>'table'='equipe_ocorrencia' then
       select * into relevant_occurrence from public.ocorrencias
         where id=(change->'after'->>'ocorrencia_id')::uuid;
       v_professional_id := (change->'after'->>'profissional_id')::uuid;
       if not exists (select 1 from public.profissionais p where p.id=v_professional_id and p.ativo) then
-        raise exception using errcode='40001',message='O cadastro de um integrante não está ativo.';
+        raise exception using errcode='PT409',message='O cadastro de um integrante não está ativo.';
       end if;
       if relevant_occurrence.status in ('EM OCORRENCIA','RETORNANDO')
         and (change->'after'->>'tipo_escala_no_momento') is distinct from 'AVULSO_ACIONAMENTO'
@@ -292,23 +292,23 @@ begin
                 translate(upper(b.nome),'ÁÀÂÃÄÉÊÍÓÔÕÚÜÇ','AAAAAEEIOOOUUC')='ANAPOLIS'
               )
             )
-        ) then raise exception using errcode='40001',message='Um integrante saiu da escala ou pertence a outra base.'; end if;
+        ) then raise exception using errcode='PT409',message='Um integrante saiu da escala ou pertence a outra base.'; end if;
       if relevant_occurrence.status in ('EM OCORRENCIA','RETORNANDO') and exists (
         select 1 from public.equipe_ocorrencia e join public.ocorrencias o on o.id=e.ocorrencia_id
         where e.profissional_id=v_professional_id and o.id<>relevant_occurrence.id
           and o.status in ('EM OCORRENCIA','RETORNANDO')
           and (o.plantao_id=relevant_occurrence.plantao_id or o.acionada_em>now()-interval '48 hours')
-      ) then raise exception using errcode='40001',message='Um integrante já está empenhado em outra ocorrência.'; end if;
+      ) then raise exception using errcode='PT409',message='Um integrante já está empenhado em outra ocorrência.'; end if;
     elsif change->>'table'='equipe_plantao' then
       if change->'after'->>'status'='ATIVO' and not exists (
         select 1 from public.profissionais p where p.id=(change->'after'->>'profissional_id')::uuid and p.ativo
-      ) then raise exception using errcode='40001',message='O cadastro do profissional escalado não está ativo.'; end if;
+      ) then raise exception using errcode='PT409',message='O cadastro do profissional escalado não está ativo.'; end if;
       if change->'after'->>'status'='ATIVO' and exists (
         select 1 from public.equipe_plantao e
         where e.plantao_id=(change->'after'->>'plantao_id')::uuid
           and e.profissional_id=(change->'after'->>'profissional_id')::uuid and e.status='ATIVO'
           and e.id<>(change->>'id')::uuid
-      ) then raise exception using errcode='40001',message='O profissional já possui outra escala ativa neste plantão.'; end if;
+      ) then raise exception using errcode='PT409',message='O profissional já possui outra escala ativa neste plantão.'; end if;
     end if;
   end loop;
 
