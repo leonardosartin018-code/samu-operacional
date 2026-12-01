@@ -1,0 +1,123 @@
+/* Camada de clareza dos cards (proposta).
+   Regras: fundo claro e texto escuro; a COR mostra só a situação real;
+   nome da pessoa grande e forte, função pequena e discreta; uma etiqueta
+   de situação por card; letra mínima de 12px. */
+:root{
+  --cl-ink:#18303f;--cl-muted:#5a6d7a;--cl-line:#ccd8e0;--cl-soft:#f5f8fa;
+  --cl-ok:#1e7a4c;--cl-ok-bg:#e6f4ec;
+  --cl-partial:#a86b00;--cl-partial-bg:#fff4da;
+  --cl-empty:#6b7780;--cl-empty-bg:#eef1f3;
+  --cl-occ:#b42318;--cl-occ-bg:#fdeceb;
+  --cl-ret:#9a6a00;--cl-ret-bg:#fff6d1;
+  --cl-asep:#1d5f8a;--cl-asep-bg:#e6f0f7;
+  --cl-down:#3f4a54;--cl-down-bg:#e4e8eb;
+  --cl-stretcher:#5b4a78;--cl-stretcher-bg:#eee9f5
+}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card{
+  --state:var(--cl-empty);--state-bg:#fff;
+  background:var(--state-bg)!important;color:var(--cl-ink)!important;
+  border:1px solid var(--cl-line)!important;border-top:7px solid var(--state)!important;
+  border-radius:10px;box-shadow:0 1px 4px #16304012;padding:12px 13px 13px
+}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-base.readiness-complete{--state:var(--cl-ok)}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-base.readiness-partial{--state:var(--cl-partial)}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-base.readiness-empty{--state:#a3adb4;--state-bg:var(--cl-soft)}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-occurrence{--state:var(--cl-occ);--state-bg:var(--cl-occ-bg);border-color:#efb3ad!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-returning{--state:#d9a400;--state-bg:var(--cl-ret-bg);border-color:#ead58a!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-asepsis{--state:var(--cl-asep);--state-bg:var(--cl-asep-bg)}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card:is(.status-mechanical,.status-noCrew){--state:var(--cl-down);--state-bg:var(--cl-down-bg)}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-noStretcher{--state:var(--cl-stretcher);--state-bg:var(--cl-stretcher-bg)}
+
+/* Cabeçalho: nome da viatura + uma etiqueta de situação. */
+.vehicle-card .vehicle-top{padding-right:86px!important;align-items:center}
+.vehicle-card .vehicle-name{color:var(--cl-ink)!important;font-size:20px!important;font-weight:800!important;letter-spacing:0;text-shadow:none!important}
+.vehicle-card .status-badge{background:var(--state)!important;color:#fff!important;border:0!important;
+  font-size:12px!important;font-weight:700!important;letter-spacing:.02em;padding:4px 9px!important;border-radius:999px;box-shadow:none!important;white-space:nowrap}
+.vehicle-card.status-returning .status-badge{color:#3d2a00!important}
+.vehicle-card .vehicle-name-edit{background:transparent!important;border:0!important;color:var(--cl-muted)!important;font-size:15px!important;
+  width:auto!important;min-height:0!important;height:auto!important;padding:0 2px!important;box-shadow:none!important;vertical-align:middle}
+.vehicle-card .crew-edit-pencil{width:auto!important;padding:0 10px!important;height:32px!important;min-height:32px!important;top:11px!important;right:11px!important;
+  background:#fff!important;border:1px solid var(--cl-line)!important;color:var(--cl-ink)!important;font-size:13px!important;font-weight:700!important;border-radius:7px!important}
+.vehicle-card .crew-edit-pencil::after{content:" Equipe";font-size:13px}
+
+/* Equipe: função pequena e discreta, nome forte. */
+.vehicle-card .crew-grid{gap:8px!important;margin:12px 0 10px!important;grid-template-columns:repeat(auto-fit,minmax(118px,1fr))!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot,
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.has-professional{
+  background:#fff!important;border:1px solid var(--cl-line)!important;border-radius:8px!important;padding:8px 10px!important;box-shadow:none!important;color:var(--cl-ink)!important;min-height:0!important}
+.vehicle-card .crew-slot .crew-role{color:var(--cl-muted)!important;font-size:12px!important;font-weight:500!important;letter-spacing:0!important;text-transform:lowercase!important;margin-bottom:2px}
+.vehicle-card .crew-slot .crew-role::first-letter{text-transform:uppercase}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot .crew-name,
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.has-professional .crew-name.has-person{
+  color:var(--cl-ink)!important;font-size:16px!important;font-weight:800!important;line-height:1.25!important;text-shadow:none!important;overflow-wrap:normal;word-break:normal}
+.vehicle-card .crew-slot.is-vacant{border-style:dashed!important;background:transparent!important}
+.vehicle-card .crew-slot.is-vacant .crew-name{color:#9aa6ae!important;font-weight:500!important}
+/* Prévia do revezamento: quem SERIA puxado da fila, não quem está fixo. */
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview{background:transparent!important;border:1px dashed #9fb3c1!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview .crew-name{color:var(--cl-muted)!important;font-weight:600!important;font-size:15px!important}
+.vehicle-card .crew-preview-note{display:none!important}
+/* A etiqueta do topo já diz apta/parcial/sem equipe. */
+.vehicle-card.status-base .crew-setup{display:none!important}
+.vehicle-card .crew-shared-rotation{background:#fff!important;border:1px dashed #9fb3c1!important;color:var(--cl-ink)!important}
+.vehicle-card .crew-shared-rotation *{color:inherit!important;font-size:13px!important}
+.vehicle-card .crew-shared-rotation strong{font-size:14px!important;font-weight:700!important}
+.vehicle-card .crew-shared-rotation em{display:none}
+
+/* Ocorrência e horários sobre fundo claro. */
+.vehicle-card .occ-identity-line{background:#fff!important;border:1px solid #efc3be!important;color:var(--cl-ink)!important}
+.vehicle-card .occ-number{font-size:20px!important;font-weight:800!important;color:var(--cl-occ)!important}
+.vehicle-card.status-returning .occ-number{color:#7a5300!important}
+.vehicle-card .occ-nature{font-size:15px!important;font-weight:700!important}
+.vehicle-card .occ-time-chip{background:#fff!important;border:1px solid var(--cl-line)!important;color:var(--cl-ink)!important}
+.vehicle-card .occ-time-chip span{font-size:12px!important;font-weight:500!important;color:var(--cl-muted)!important}
+.vehicle-card .occ-time-chip b{font-size:15px!important;font-weight:800!important}
+.vehicle-card .occ-time-chip small{font-size:12px!important;color:var(--cl-muted)!important}
+.vehicle-card .occ-address{font-size:13px!important;color:var(--cl-muted)!important}
+.vehicle-card .card-action-label{color:var(--cl-muted)!important;font-size:12px!important;font-weight:600!important;text-transform:none!important}
+.vehicle-card .card-status-actions{border-top:1px solid var(--cl-line)!important}
+.vehicle-card .status-strip button{font-size:12px!important;font-weight:600!important;min-height:34px}
+.vehicle-card :is(.dispatch-btn,.qth-btn,.return-btn,.arrive-btn){font-size:15px!important;font-weight:800!important;min-height:44px!important}
+.vehicle-card .dispatch-btn{background:var(--cl-ok)!important;color:#fff!important;border-color:var(--cl-ok)!important}
+.vehicle-card.readiness-partial .dispatch-btn,.vehicle-card.readiness-empty .dispatch-btn{background:#fff!important;color:var(--cl-ink)!important;border-color:var(--cl-line)!important}
+.vehicle-card :is(.qta-btn,.qth-not-informed-btn,.time-edit-btn,.edit-team-btn){font-size:13px!important;font-weight:600!important}
+.vehicle-card .victim-destination-card *{font-size:13px}
+.vehicle-card .vehicle-details>summary{color:var(--cl-muted)!important;font-size:13px!important}
+
+/* Ajustes de encaixe do cabeçalho e da faixa de situação. */
+.vehicle-card .vehicle-top{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-right:96px!important;min-height:34px}
+.vehicle-card .vehicle-top>div:first-child{display:flex;align-items:center;min-width:0}
+.vehicle-card .vehicle-name{white-space:nowrap;display:flex;align-items:center;gap:4px}
+.vehicle-card .status-badge{position:static!important;max-width:100%;overflow:visible}
+.vehicle-card .crew-edit-pencil{display:inline-flex!important;align-items:center;gap:4px;white-space:nowrap}
+.vehicle-card .vehicle-giroflex{position:static!important;margin:0 auto 8px!important;transform:none!important}
+.vehicle-card .crew-slot .crew-name,.vehicle-card .crew-slot.has-professional .crew-name.has-person{font-size:15px!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview.has-professional .crew-name.has-person{color:var(--cl-muted)!important;font-weight:600!important}
+.vehicle-card .crew-setup{display:none!important}
+.vehicle-card .card-action-label{text-transform:lowercase!important}
+.vehicle-card .card-action-label::first-letter{text-transform:uppercase}
+.vehicle-card .status-strip{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:5px!important}
+.vehicle-card .status-strip button{padding:0 2px!important;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:0}
+
+/* Pedido do Leonardo (30/11): disponível = card TODO verde; em ocorrência =
+   card TODO vermelho (tom mais claro); retornando continua amarelo. */
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-base.readiness-complete{--state:#1d6b43;--state-bg:#2f8a58;border-color:#1d6b43!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-occurrence{--state:#a8322d;--state-bg:#d0524c;border-color:#a8322d!important}
+.vehicle-card:is(.status-base.readiness-complete,.status-occurrence) :is(.vehicle-name,.vehicle-name-edit,.occ-address,.card-action-label,.vehicle-details>summary){color:#fff!important}
+.vehicle-card:is(.status-base.readiness-complete,.status-occurrence) .card-status-actions{border-top-color:#ffffff66!important}
+.vehicle-card:is(.status-base.readiness-complete,.status-occurrence) .status-badge{background:#fff!important;color:var(--state)!important}
+.vehicle-card.status-base.readiness-complete .dispatch-btn{background:#fff!important;color:#1d6b43!important;border-color:#fff!important}
+.vehicle-card.status-occurrence .occ-identity-line{border-color:#fff!important}
+.vehicle-card.status-occurrence .crew-edit-pencil,.vehicle-card.status-base.readiness-complete .crew-edit-pencil{border-color:#fff!important}
+/* Quadros vazios e prévia da fila legíveis também sobre o verde e o vermelho. */
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview,
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.is-vacant{background:#ffffffe6!important}
+
+/* Pedido do Leonardo (30/11): NA BASE é sempre verde, inclusive parcial ou
+   sem equipe fixa — a equipe da vez sai do revezamento no acionamento.
+   A etiqueta continua informando "parcial"/"sem equipe". */
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.status-base:is(.readiness-partial,.readiness-empty){--state:#1d6b43;--state-bg:#2f8a58;border-color:#1d6b43!important}
+.vehicle-card.status-base :is(.vehicle-name,.vehicle-name-edit,.occ-address,.card-action-label,.vehicle-details>summary){color:#fff!important}
+.vehicle-card.status-base .card-status-actions{border-top-color:#ffffff66!important}
+.vehicle-card.status-base .status-badge{background:#fff!important;color:#1d6b43!important}
+.vehicle-card.status-base .dispatch-btn{background:#fff!important;color:#1d6b43!important;border-color:#fff!important}
+.vehicle-card.status-base .crew-edit-pencil{border-color:#fff!important}

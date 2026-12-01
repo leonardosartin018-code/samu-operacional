@@ -1,16 +1,23 @@
-import {readLocalState, saveLocalState, withLocalLock} from './offline-store.js';
-import {sameValue, matchesFilters, scopeCovers, tableRows, materializedTables, applyChanges, queryRows, queryResult} from './offline-query.js';
+import * as defaultStore from './offline-store.js';
+import {matchesFilters, scopeCovers, tableRows, materializedTables, applyChanges, queryRows, queryResult, sameValue} from './offline-query.js';
 import {OFFLINE_SCHEMA} from './offline-schema.js';
 import {runLocalRpc} from './offline-rpc.js';
+import {ACTIVE_OCCURRENCE, SHIFT_TABLES, RETENTION_TABLES, RETENTION_VERSION, rebaseChange, rebaseGuard,
+  footprint, dependsOn, retainedShiftIds, retainedOccurrenceIds, retentionKeepsRow, retentionCovers} from './offline-sync.js';
 
 const TABLES = new Set([
   ...Object.keys(OFFLINE_SCHEMA), 'bases', 'usuarios_perfis',
   'escala_fixa_anapolis', 'escala_fixa_interna_anapolis', 'revezamento_plantao'
 ]);
 const VOLATILE = new Set(['criado_em', 'atualizado_em', 'alterado_em']);
+const CANCELLED = 'Operação cancelada pelo operador.';
+const PRUNE_INTERVAL_MS = 30 * 60000;
 const copy = value => structuredClone(value);
 const rowKey = row => row.id || row.user_id;
 const localError = message => ({data: null, error: {code: 'SAMU_LOCAL', message}});
+// O banco recebe sempre o mesmo conteúdo para o mesmo UUID (recibo idempotente).
+const wireAction = item => ({id: item.id, label: item.label, createdAt: item.createdAt,
+  changes: item.changes, guards: item.guards});
 
 class LocalQuery {
   constructor(owner, table) {
@@ -38,7 +45,8 @@ class LocalQuery {
   }
 }
 
-export function createOfflineClient(remote, {onStatus, onChange, onRollback, beforeAction} = {}) {
+export function createOfflineClient(remote, {onStatus, onChange, onRollback, beforeAction, store = defaultStore} = {}) {
+  const {readLocalState, saveLocalState, withLocalLock} = store;
   let userId = null;
   let state = null;
   let draft = null;
@@ -52,29 +60,92 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   let destroyed = false;
   let offlineIdentity = false;
   let userActionInFlight = false;
+  let viewCache = null;
+  let lastPrune = 0;
 
+  // Revisão compartilhada entre abas: evita reler e regravar todo o banco local
+  // a cada consulta. Na dúvida (sem marcação), relê do IndexedDB.
+  const revisionKey = id => 'samu-offline-rev:' + id;
+  function storedRevision(id) {
+    try { return localStorage.getItem(revisionKey(id)); } catch { return null; }
+  }
+  async function persist(next) {
+    next.revision = crypto.randomUUID();
+    try {
+      await saveLocalState(next);
+    } finally {
+      try { localStorage.setItem(revisionKey(next.userId), next.revision); }
+      catch { try { localStorage.removeItem(revisionKey(next.userId)); } catch {} }
+    }
+  }
+
+  function conflictsOf(current = state) {
+    return (current?.pending || []).filter(item => item.error).map(item => ({
+      id: item.id, label: item.label, createdAt: item.createdAt, error: item.error, errorCode: item.errorCode || ''
+    }));
+  }
   function status() {
-    const conflict = state?.pending.find(item => item.error);
+    const conflicts = conflictsOf();
+    const first = conflicts[0];
     return {connected: connected && navigator.onLine, shellReady, prepared: !!state?.prepared, pending: state?.pending.length || 0,
-      syncing: flushing, busy: !!action || userActionInFlight, error: lastError, conflict: conflict?.error || '',
+      syncing: flushing, busy: !!action || userActionInFlight, error: lastError,
+      conflict: first ? first.label + ': ' + first.error : '', conflicts,
+      waiting: (state?.pending || []).filter(item => item.waitingFor && !item.error).length,
       lastSync: state?.lastSync || null, userId, archiveCount: state?.archives.length || 0};
   }
   function notify() { onStatus?.(status()); }
-  function view() { return draft || materializedTables(state); }
+  function view() {
+    if (draft) return draft;
+    if (viewCache?.state === state && viewCache.revision === state.revision) return viewCache.tables;
+    viewCache = {state, revision: state.revision, tables: materializedTables(state)};
+    return viewCache.tables;
+  }
+  function retentionReady() {
+    return state?.retention?.version === RETENTION_VERSION;
+  }
+  function retentionSets(tables) {
+    const shiftIds = retainedShiftIds({plantoes: tableRows(tables, 'plantoes'),
+      occurrences: tableRows(tables, 'ocorrencias'), explicit: state.retention?.shiftIds || []});
+    return {shiftIds, occurrenceIds: retainedOccurrenceIds(tableRows(tables, 'ocorrencias'), shiftIds)};
+  }
   function isCovered(spec) {
+    if (RETENTION_TABLES.has(spec.table) && retentionReady()) {
+      const tables = view();
+      return retentionCovers(spec.table, spec.filters, {...retentionSets(tables),
+        hasRow: id => !!tables[spec.table]?.[id]});
+    }
     return (state.scopes[spec.table] || []).some(scope => scopeCovers(scope, spec.filters));
   }
   function rememberScope(spec) {
     const scopes = state.scopes[spec.table] ||= [];
     if (!scopes.some(scope => scopeCovers(scope, spec.filters))) scopes.push(copy(spec.filters));
   }
-  async function locked(callback) {
+  function pruneTables(target) {
+    if (!retentionReady()) return;
+    const sets = retentionSets(materializedTables(target));
+    for (const table of RETENTION_TABLES) {
+      const rows = target.tables[table];
+      if (!rows) continue;
+      for (const [id, row] of Object.entries(rows)) {
+        if (!retentionKeepsRow(table, row, sets.shiftIds, sets.occurrenceIds)) delete rows[id];
+      }
+    }
+    lastPrune = Date.now();
+  }
+  // fresh=true: toda GRAVAÇÃO relê o IndexedDB antes, mesmo com outra aba
+  // de versão anterior aberta. Consultas usam a cópia em memória quando a
+  // revisão compartilhada confirma que nada mudou.
+  async function locked(callback, fresh = false) {
     if (!userId) throw new Error('Entre no sistema antes de acessar os dados locais.');
     return withLocalLock(userId, async () => {
-      state = await readLocalState(userId);
+      const known = storedRevision(userId);
+      if (fresh || !state || state.userId !== userId || !known || state.revision !== known) {
+        state = await readLocalState(userId);
+      }
       return callback();
     });
   }
+  const lockedFresh = callback => locked(callback, true);
   function fail(message, alreadyNotified = false) {
     if (action) {
       action.error ||= String(message);
@@ -99,12 +170,16 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         return result;
       })});
   }
+  function remoteQuery(table, filters, orders = []) {
+    let query = remote.from(table).select('*');
+    for (const {column, operator, value} of filters) query = query[operator](column, value);
+    for (const {column, ...options} of orders) query = query.order(column, options);
+    const primaryKey = table === 'usuarios_perfis' ? 'user_id' : 'id';
+    if (!orders.some(order => order.column === primaryKey)) query = query.order(primaryKey);
+    return query;
+  }
   async function fetchRows(spec) {
-    let query = remote.from(spec.table).select('*');
-    for (const {column, operator, value} of spec.filters) query = query[operator](column, value);
-    for (const {column, ...options} of spec.orders) query = query.order(column, options);
-    const primaryKey = spec.table === 'usuarios_perfis' ? 'user_id' : 'id';
-    if (!spec.orders.some(order => order.column === primaryKey)) query = query.order(primaryKey);
+    const query = remoteQuery(spec.table, spec.filters, spec.orders || []);
     // Paginar os cadastros que ultrapassam o limite padrão da API.
     const rows = [];
     let offset = 0;
@@ -124,19 +199,53 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     connected = true;
     return rows;
   }
+  async function fetchChunked(table, column, ids) {
+    const rows = [];
+    for (let index = 0; index < ids.length; index += 100) {
+      rows.push(...await fetchRows({table, filters: [{column, operator: 'in', value: ids.slice(index, index + 100)}]}));
+    }
+    return rows;
+  }
+  function sameRow(left, right) {
+    return !!left && JSON.stringify(left) === JSON.stringify(right);
+  }
   async function read(spec) {
     if (!action && navigator.onLine && connected && !offlineIdentity) {
       try {
         const rows = await fetchRows(spec);
+        let outside = null;
         await locked(async () => {
-          const table = state.tables[spec.table] ||= {};
-          for (const row of Object.values(table)) {
-            if (matchesFilters(row, spec.filters)) delete table[rowKey(row)];
-          }
-          for (const row of rows) table[rowKey(row)] = row;
-          rememberScope(spec);
-          await saveLocalState(state);
+          const plan = () => {
+            const table = state.tables[spec.table] ||= {};
+            const retention = RETENTION_TABLES.has(spec.table) && retentionReady();
+            const sets = retention ? retentionSets(view()) : null;
+            const kept = retention ? rows.filter(row => retentionKeepsRow(spec.table, row, sets.shiftIds, sets.occurrenceIds)) : rows;
+            const previous = Object.values(table).filter(row => matchesFilters(row, spec.filters));
+            const unchanged = previous.length === kept.length && kept.every(row => sameRow(table[rowKey(row)], row)) &&
+              (retention || (state.scopes[spec.table] || []).some(scope => scopeCovers(scope, spec.filters)));
+            const prune = retention && Date.now() - lastPrune > PRUNE_INTERVAL_MS;
+            return {table, retention, kept, previous, unchanged, prune};
+          };
+          let current = plan();
+          if (current.kept.length !== rows.length) outside = rows.filter(row => !current.kept.includes(row));
+          // Sem mudança: nenhuma leitura ou gravação do IndexedDB.
+          if (current.unchanged && !current.prune) return;
+          state = await readLocalState(userId);
+          current = plan();
+          for (const row of current.previous) delete current.table[rowKey(row)];
+          for (const row of current.kept) current.table[rowKey(row)] = row;
+          if (!current.retention) rememberScope(spec);
+          else if (current.prune) pruneTables(state);
+          await persist(state);
         });
+        // Histórico antigo: mostrar o que veio do banco sem guardar no computador.
+        if (outside) {
+          const base = view();
+          const rowsById = {...(base[spec.table] || {})};
+          for (const row of outside) rowsById[rowKey(row)] ||= row;
+          return queryResult(copy(queryRows({...base, [spec.table]: rowsById}, spec)), spec.cardinality);
+        }
+        return queryResult(copy(queryRows(view(), spec)), spec.cardinality);
       } catch (error) {
         if (error.remote) throw error;
         if (!isCovered(spec)) throw new Error('Estes dados ainda não foram preparados neste computador. Conecte à internet.');
@@ -144,7 +253,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     }
     if (!isCovered(spec)) throw new Error('Consulta indisponível na cópia local. Conecte à internet para carregá-la.');
     guard(spec);
-    return queryResult(queryRows(view(), spec), spec.cardinality);
+    return queryResult(copy(queryRows(view(), spec)), spec.cardinality);
   }
   function record(table, before, after) {
     const id = rowKey(after || before);
@@ -204,7 +313,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         for (const before of affected) record(spec.table, before, null);
       }
     }
-    return queryResult(affected, spec.cardinality, spec.returned);
+    return queryResult(copy(affected), spec.cardinality, spec.returned);
   }
   async function execute(spec) {
     try {
@@ -221,8 +330,8 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     if (action) return callback();
     let committedCallbacks = [];
     try {
-      const result = await locked(async () => {
-        const initial = materializedTables(state);
+      const result = await lockedFresh(async () => {
+        const initial = view();
         draft = copy(initial);
         action = {id: crypto.randomUUID(), label, createdAt: new Date().toISOString(),
           changes: new Map(), guards: [], start: initial, error: null, afterCommit: []};
@@ -230,7 +339,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         let result;
         try {
           result = await callback();
-          if (action.error === 'Operação cancelada pelo operador.' && !action.changes.size) return result;
+          if (action.error === CANCELLED && !action.changes.size) return result;
           if (action.error) {
             const error = new Error(action.error);
             error.alreadyNotified = action.alreadyNotified;
@@ -244,10 +353,10 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
             if (changes.length > 500 || new Blob([JSON.stringify(pending)]).size > 1800000) {
               throw new Error('A ação excede o tamanho permitido. Faça a alteração em grupos menores.');
             }
-            const committedState = copy(state);
-            committedState.pending.push(pending);
+            // As tabelas confirmadas não mudam aqui; somente a fila recebe a ação.
+            const committedState = {...state, pending: [...state.pending, pending]};
             // Nenhuma confirmação local acontece antes deste commit atômico.
-            await saveLocalState(committedState);
+            await persist(committedState);
             state = committedState;
             lastError = '';
           }
@@ -300,13 +409,61 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       }
     });
   }
+
+  // Refaz a ação recusada sobre a versão atual do banco, campo a campo.
+  async function rebaseAction(item) {
+    const changes = [];
+    const byTable = new Map();
+    for (const change of item.changes) {
+      if (!byTable.has(change.table)) byTable.set(change.table, []);
+      byTable.get(change.table).push(change.id);
+    }
+    const server = new Map();
+    for (const [table, ids] of byTable) {
+      for (const row of await fetchChunked(table, table === 'usuarios_perfis' ? 'user_id' : 'id', [...new Set(ids)])) {
+        server.set(table + ':' + rowKey(row), row);
+      }
+    }
+    for (const change of item.changes) {
+      const result = rebaseChange(change, server.get(change.table + ':' + change.id) || null);
+      if (result.kind === 'conflict') return result;
+      if (result.kind === 'keep') changes.push(result.change);
+    }
+    const guards = [];
+    for (const guardItem of item.guards || []) {
+      const current = await fetchRows({table: guardItem.table, filters: guardItem.filters});
+      const result = rebaseGuard(guardItem, current);
+      if (result.kind === 'conflict') return result;
+      guards.push(result.guard);
+    }
+    if (!changes.length) return {kind: 'drop'};
+    return {kind: 'keep', item: {...item, changes, guards, rebasedAt: new Date().toISOString()}};
+  }
+  const transient = response => response.status >= 500 || ['57014', '55P03'].includes(response.error?.code) ||
+    !response.error?.code || /fetch|network|abort|timeout/i.test(response.error?.message || '');
+  async function send(item) {
+    return remote.rpc('samu_aplicar_acao_offline', {p_action: wireAction(item)})
+      .abortSignal(AbortSignal.timeout(12000));
+  }
+  async function updateItem(id, patch) {
+    return lockedFresh(async () => {
+      const index = state.pending.findIndex(entry => entry.id === id);
+      if (index < 0) throw new Error('A fila mudou durante o envio.');
+      const next = {...state.pending[index], ...patch};
+      for (const [key, value] of Object.entries(patch)) if (value === undefined) delete next[key];
+      state.pending[index] = next;
+      await persist(state);
+      return next;
+    });
+  }
+
   async function synchronize() {
     if (destroyed || !userId || flushing || action || !navigator.onLine) return;
     const syncUser = userId;
     const wasConnected = connected;
     flushing = true;
     notify();
-    let drained = false;
+    let drained = false, applied = false;
     try {
       // Separar o bloqueio de envio do bloqueio da gravação local.
       // Uma conexão lenta não impede o rádio de continuar trabalhando.
@@ -327,11 +484,11 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         }
         connected = true;
         offlineIdentity = false;
-        await locked(async () => {
+        await lockedFresh(async () => {
           const profiles = state.tables.usuarios_perfis ||= {};
           if (profile.data) profiles[syncUser] = profile.data;
           else delete profiles[syncUser];
-          await saveLocalState(state);
+          await persist(state);
         });
         if (!profile.data?.ativo) {
           throw new Error('O perfil não está autorizado.');
@@ -339,14 +496,50 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         if (state.pending.length && !['ADMIN', 'RADIO_OPERADOR'].includes(profile.data.papel)) {
           throw new Error('O perfil precisa de autorização para enviar as pendências.');
         }
-        while (!destroyed && userId === syncUser && navigator.onLine) {
-          const pending = await locked(async () => copy(state.pending[0] || null));
-          if (!pending || pending.error) break;
-          const response = await remote.rpc('samu_aplicar_acao_offline', {p_action: pending})
-            .abortSignal(AbortSignal.timeout(12000));
+        // Uma ação em conflito não segura as demais: só esperam as que dependem dela.
+        const blocked = [];
+        let index = 0;
+        let stopped = false;
+        while (!stopped && !destroyed && userId === syncUser && navigator.onLine) {
+          let item = await locked(async () => copy(state.pending[index] || null));
+          if (!item) break;
+          const print = footprint(item);
+          if (item.error) { blocked.push({id: item.id, print}); index++; continue; }
+          const blocker = blocked.find(entry => dependsOn(print, entry.print));
+          if (blocker) {
+            if (item.waitingFor !== blocker.id) await updateItem(item.id, {waitingFor: blocker.id});
+            blocked.push({id: item.id, print});
+            index++;
+            continue;
+          }
+          if (item.waitingFor) item = await updateItem(item.id, {waitingFor: undefined});
+          let response = await send(item);
+          if (response.error && !transient(response) && response.error.code === '40001') {
+            // Recusada por mudança no banco: tentar uma vez a fusão campo a campo.
+            let rebased;
+            try { rebased = await rebaseAction(item); }
+            catch (error) {
+              if (/Conexão indisponível/.test(error.message)) { stopped = true; lastError = 'Conexão interrompida. As pendências continuam neste computador.'; break; }
+              rebased = {kind: 'conflict', reason: error.message};
+            }
+            if (rebased.kind === 'drop') {
+              await lockedFresh(async () => {
+                state.pending = state.pending.filter(entry => entry.id !== item.id);
+                await persist(state);
+              });
+              applied = true;
+              continue;
+            }
+            if (rebased.kind === 'keep') {
+              // Guardar antes de enviar: um reenvio usa exatamente o mesmo conteúdo.
+              item = await updateItem(item.id, rebased.item);
+              response = await send(item);
+            } else {
+              response = {error: {code: '40001', message: response.error.message + ' ' + rebased.reason}};
+            }
+          }
           if (response.error) {
-            if (response.status >= 500 || ['57014', '55P03'].includes(response.error.code) ||
-                !response.error.code || /fetch|network|abort|timeout/i.test(response.error.message)) {
+            if (transient(response)) {
               connected = false;
               lastError = 'Conexão interrompida. As pendências continuam neste computador.';
               break;
@@ -355,29 +548,28 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
               lastError = 'Preparação do banco offline pendente de instalação.';
               break;
             }
-            await locked(async () => {
-              const head = state.pending[0];
-              if (head?.id !== pending.id) throw new Error('A fila mudou durante o envio.');
-              head.error = response.error.message;
-              head.errorCode = response.error.code;
-              await saveLocalState(state);
-            });
-            lastError = 'Sincronização pausada para conferência.';
-            break;
+            await updateItem(item.id, {error: response.error.message, errorCode: response.error.code, errorAt: new Date().toISOString()});
+            blocked.push({id: item.id, print: footprint(item)});
+            lastError = 'Uma ação precisa de conferência. As demais continuam sendo enviadas.';
+            index++;
+            continue;
           }
-          if (response.data?.id !== pending.id || !response.data.appliedAt) {
+          if (response.data?.id !== item.id || !response.data.appliedAt) {
             throw new Error('Confirmação do banco incompleta. A ação permanece na fila local.');
           }
-          await locked(async () => {
-            if (state.pending[0]?.id !== pending.id) throw new Error('A fila mudou durante o envio.');
-            applyChanges(state.tables, pending.changes);
-            state.pending.shift();
+          await lockedFresh(async () => {
+            const position = state.pending.findIndex(entry => entry.id === item.id);
+            if (position < 0) throw new Error('A fila mudou durante o envio.');
+            applyChanges(state.tables, state.pending[position].changes);
+            state.pending.splice(position, 1);
             state.lastSync = response.data.appliedAt;
-            lastError = '';
-            await saveLocalState(state);
+            await persist(state);
             drained = !state.pending.length;
           });
+          applied = true;
+          if (!blocked.length) lastError = '';
         }
+        if (drained) lastError = '';
       });
     } catch (error) {
       lastError = error.message;
@@ -385,7 +577,43 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       flushing = false;
       notify();
     }
-    if (drained || (!wasConnected && connected)) onChange?.();
+    if (applied || drained || (!wasConnected && connected)) onChange?.();
+  }
+  async function retryConflicts(id = null) {
+    if (action) throw new Error('Aguarde a gravação atual.');
+    await lockedFresh(async () => {
+      let changed = false;
+      state.pending = state.pending.map(item => {
+        if (!item.error || (id && item.id !== id)) return item;
+        changed = true;
+        const {error, errorCode, errorAt, ...rest} = item;
+        return rest;
+      });
+      if (changed) await persist(state);
+    });
+    lastError = '';
+    notify();
+    await synchronize();
+  }
+  // Descarta somente a ação em conflito. Ela fica guardada no arquivo de pendências.
+  async function discardConflict(id) {
+    if (flushing || action) throw new Error('Aguarde o envio ou a gravação atual antes de descartar.');
+    await lockedFresh(async () => {
+      const item = state.pending.find(entry => entry.id === id);
+      if (!item?.error) throw new Error('Esta ação não está mais em conflito.');
+      state.archives.push({createdAt: new Date().toISOString(), reason: 'Descartada pelo operador após conflito',
+        actions: [item]});
+      state.pending = state.pending.filter(entry => entry.id !== id).map(entry => {
+        if (entry.waitingFor !== id) return entry;
+        const {waitingFor, ...rest} = entry;
+        return rest;
+      });
+      await persist(state);
+    });
+    lastError = '';
+    notify();
+    onChange?.();
+    await synchronize();
   }
   async function setUser(id, {offline = false} = {}) {
     offlineIdentity = offline;
@@ -397,9 +625,12 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     }
     userId = id;
     state = id ? await readLocalState(id) : null;
+    viewCache = null;
     if (id) localStorage.setItem('samu-offline-usuario', id);
     notify();
   }
+  // Guarda neste computador os cadastros, os plantões recentes e abertos e
+  // todos os atendimentos na rua. O histórico antigo é consultado online.
   async function prepare(plantaoId) {
     if (!userId || action || refreshing || !navigator.onLine) return;
     refreshing = true;
@@ -409,23 +640,32 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       if (capabilities.error || capabilities.data?.version !== 1) {
         throw new Error('O banco ainda não confirmou a instalação desta versão offline.');
       }
-      const specs = [
-        ['bases', []], ['viaturas', []], ['profissionais', []],
-        ['plantoes', []], ['escala_fixa_anapolis', []], ['escala_fixa_interna_anapolis', []],
-        ...['equipe_plantao', 'ocorrencias', 'revezamento_plantao', 'prioridade_manual_revezamento',
-          'escala_interna_plantao', 'livro_plantao'].map(table =>
-          [table, plantaoId ? [{column: 'plantao_id', operator: 'eq', value: plantaoId}] : []]),
-        // Ocupação de médicos e registros pendentes de outros turnos também são relevantes.
-        ['equipe_ocorrencia', []], ['ocorrencias', []]
-      ];
-      for (const [table, filters] of specs) {
-        const result = await execute({table, filters, method: 'select', selection: '*',
-          orders: [], offset: 0, limit: null, cardinality: null});
-        if (result.error) throw new Error(result.error.message);
+      const full = {};
+      for (const table of ['bases', 'viaturas', 'profissionais', 'plantoes', 'escala_fixa_anapolis', 'escala_fixa_interna_anapolis']) {
+        full[table] = await fetchRows({table, filters: []});
       }
-      await locked(async () => {
+      const active = await fetchRows({table: 'ocorrencias', filters: [{column: 'status', operator: 'in', value: ACTIVE_OCCURRENCE}]});
+      const shiftIds = [...retainedShiftIds({plantoes: full.plantoes, occurrences: active, explicit: [plantaoId]})];
+      const shiftRows = {};
+      for (const table of SHIFT_TABLES) shiftRows[table] = await fetchChunked(table, 'plantao_id', shiftIds);
+      const occurrences = new Map([...shiftRows.ocorrencias, ...active].map(row => [row.id, row]));
+      const links = await fetchChunked('equipe_ocorrencia', 'ocorrencia_id', [...occurrences.keys()]);
+      await lockedFresh(async () => {
+        for (const [table, rows] of Object.entries(full)) {
+          state.tables[table] = Object.fromEntries(rows.map(row => [rowKey(row), row]));
+          state.scopes[table] = [[]];
+        }
+        for (const table of SHIFT_TABLES) {
+          const rows = table === 'ocorrencias' ? [...occurrences.values()] : shiftRows[table];
+          state.tables[table] = Object.fromEntries(rows.map(row => [rowKey(row), row]));
+          state.scopes[table] = [];
+        }
+        state.tables.equipe_ocorrencia = Object.fromEntries(links.map(row => [rowKey(row), row]));
+        state.scopes.equipe_ocorrencia = [];
+        state.retention = {version: RETENTION_VERSION, shiftIds, preparedAt: new Date().toISOString()};
         state.prepared = true;
-        await saveLocalState(state);
+        lastPrune = Date.now();
+        await persist(state);
       });
       navigator.storage?.persist?.().catch(() => {});
       lastError = '';
@@ -445,12 +685,13 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   }
   async function archivePending() {
     if (flushing || action) throw new Error('Aguarde o envio ou a gravação atual antes de arquivar.');
-    await locked(async () => {
+    await lockedFresh(async () => {
       state.archives.push({createdAt: new Date().toISOString(), actions: state.pending});
       state.pending = [];
       state.prepared = false;
       state.scopes = {};
-      await saveLocalState(state);
+      delete state.retention;
+      await persist(state);
     });
     lastError = '';
     notify();
@@ -479,13 +720,13 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       try { await beforeAction?.(); return await transaction(label, callback); }
       finally { userActionInFlight = false; notify(); }
     },
-    status, fail, archivePending, exportPending,
+    status, fail, archivePending, exportPending, retryConflicts, discardConflict,
     afterCommit(callback) {
       if (!action) return false;
       action.afterCommit.push(callback);
       return true;
     },
-    cancel() { if (action) action.error = 'Operação cancelada pelo operador.'; },
+    cancel() { if (action) action.error = CANCELLED; },
     setShellReady(value) { shellReady = value; notify(); },
     async clearIdentity() {
       localStorage.removeItem('samu-offline-usuario');

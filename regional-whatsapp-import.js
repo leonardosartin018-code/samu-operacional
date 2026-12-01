@@ -118,24 +118,24 @@ function aliases(p){
   return [p.nome_completo,p.nome_de_guerra,p.nome_exibicao,
     ...(Array.isArray(p.nomes_anteriores)?p.nomes_anteriores:[])].map(fold).filter(Boolean);
 }
+// Só associa sozinho quando o nome da mensagem é IGUAL a um nome completo
+// (duas palavras ou mais) de uma única pessoa habilitada. Apelido, primeiro
+// nome ou nome parcial sempre pedem ao operador: "qual João é este?".
 export function resolveRegionalCrewName(name,role,professionals=[]){
   const query=fold(name);
   if(query.length<3||!REGIONAL_ROLE[role])return {status:'INVALID',candidates:[]};
   const list=professionals.filter(p=>p.ativo!==false);
   const exact=list.filter(p=>aliases(p).includes(query));
-  if(exact.length>1)return {status:'AMBIGUOUS',candidates:exact};
+  const possible=list.filter(p=>!exact.includes(p)&&aliases(p).some(v=>v.startsWith(query+' ')||query.startsWith(v+' ')));
+  const candidates=[...exact,...possible].slice(0,12);
+  if(exact.length>1)return {status:'AMBIGUOUS',candidates};
   if(exact.length===1){
     const person=exact[0];
-    if(!regionalCanFillRole(person,role))return {status:'ROLE_REVIEW',candidates:[person]};
-    return {status:'MATCHED',professional:person,candidates:[person]};
+    if(!regionalCanFillRole(person,role))return {status:'ROLE_REVIEW',candidates};
+    if(query.split(' ').length>=2&&!possible.length)return {status:'MATCHED',professional:person,candidates:[person]};
+    return {status:'CONFIRM',candidates};
   }
-  const possible=list.filter(p=>{
-    const values=aliases(p);
-    return values.some(v=>v.startsWith(query+' ')||query.startsWith(v+' '));
-  });
-  const compatible=possible.filter(p=>regionalCanFillRole(p,role));
-  if(compatible.length===1 && query.split(' ').length>=2)return {status:'MATCHED',professional:compatible[0],candidates:compatible};
-  if(possible.length)return {status:'POSSIBLE_DUPLICATE',candidates:possible.slice(0,12)};
+  if(possible.length)return {status:'POSSIBLE_DUPLICATE',candidates};
   return {status:'NEW',candidates:[]};
 }
 export function regionalCanFillRole(p,key){

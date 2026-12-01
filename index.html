@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130-offline-32">
-  <link rel="stylesheet" href="./offline.css?v=20261130-offline-32">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-32">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-33">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-33">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-33">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-33">
 </head>
 <body>
 
@@ -41,13 +42,14 @@
 
 <section id="offlineStatus" class="offline-status" hidden aria-live="polite">
   <div><strong id="offlineStatusText"></strong></div>
+  <div id="offlineConflicts" class="offline-conflicts" hidden></div>
   <details id="offlineStatusControls"><summary>Detalhes da sincronização ▾</summary><p id="offlineStatusDetail"></p>
   <div id="syncStatus" class="sync-strip"><span class="sync-dot"></span><span>Conectando ao banco...</span></div>
     <p>As ações pendentes ficam neste navegador até o banco confirmar o recebimento.</p>
     <button id="offlineRetry" class="btn" type="button">Tentar sincronizar</button>
     <button id="offlineLogin" class="btn" type="button">Reautorizar computador</button>
     <button id="offlineExport" class="btn" type="button">Baixar cópia das pendências</button>
-    <button id="offlineArchive" class="btn danger" type="button" hidden>Arquivar pendências e conferir servidor</button>
+    <button id="offlineArchive" class="btn danger" type="button" hidden>Arquivar TODAS as pendências e conferir servidor</button>
     <p>A cópia de pendências contém dados do plantão. Guarde-a em local restrito.</p>
   </details>
 </section>
@@ -999,6 +1001,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-32"></script>
+<script type="module" src="./app.js?v=20261130-offline-33"></script>
 </body>
 </html>

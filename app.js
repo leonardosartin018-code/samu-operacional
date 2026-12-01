@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-32';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-32';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-33';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-33';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -1073,7 +1073,7 @@ function namedMemberSlotHtml(m,label){
 }
 function rotationPreviewSlotHtml(m,role){
   if(!m)return memberSlotHtml(null);
-  return '<div class="crew-slot rotation-preview has-professional"><div class="crew-role">'+esc(roleLabel(role))+' • PRÓXIMO DA FILA</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-preview-note">PRÉVIA COMPARTILHADA • NÃO É FIXO</small></div>';
+  return '<div class="crew-slot rotation-preview has-professional"><div class="crew-role">'+esc(roleLabel(role))+' • da fila</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-preview-note">PRÉVIA COMPARTILHADA • NÃO É FIXO</small></div>';
 }
 function crewRowsForCard(v){
   const o=activeOccurrence(v);
@@ -1292,7 +1292,7 @@ function statusStripHtml(v){
 function vehicleCardHtml(v,options={}){
   const rosterOnly=options.rosterOnly===true;
   const st=statusInfo(v),o=activeOccurrence(v);
-  const readiness=crewCompleteness(v);const badgeLabel=st.key==='base'&&readiness.state!=='complete'?(readiness.state==='empty'?'NA BASE · SEM EQUIPE':'NA BASE · EQUIPE PARCIAL'):st.label;
+  const readiness=crewCompleteness(v);const badgeLabel=st.key==='base'?(readiness.state==='complete'?'QRV · APTA':readiness.state==='empty'?'NA BASE · SEM EQUIPE':'NA BASE · PARCIAL'):st.label;
   let primary='';
   if(st.key==='base'&&isOpenShift(currentPlantao)) primary='<button class="dispatch-btn" data-act="dispatch" data-v="'+v.id+'">ACIONAR VIATURA</button>';
   if(st.key==='returning'){
@@ -1301,7 +1301,7 @@ function vehicleCardHtml(v,options={}){
 
       '</div>';
   }
-  return '<article class="vehicle-card '+st.cls+(rosterOnly?' roster-only-card':'')+'" data-team-card data-v="'+v.id+'">'+
+  return '<article class="vehicle-card '+st.cls+' readiness-'+readiness.state+(rosterOnly?' roster-only-card':'')+'" data-team-card data-v="'+v.id+'">'+
     (st.key==='occurrence'
       ? '<div class="vehicle-giroflex" aria-hidden="true"><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span></div>'
       : '')+
@@ -2818,9 +2818,10 @@ function regionalWhatsappCurrentCandidates(){
   if(!regionalWhatsappDraft)return [];
   return regionalWhatsappDraft.items.map(item=>{
     const resolution=resolveRegionalCrewName(item.name,item.key,professionals);
-    const selected=item.selectedId
+    const createNew=item.selectedId==='__NEW__';
+    const selected=item.selectedId&&!createNew
       ?professionals.find(p=>p.id===item.selectedId && p.ativo!==false):null;
-    return {...item,resolution,selected};
+    return {...item,resolution,selected,createNew};
   });
 }
 function renderRegionalWhatsappReview(){
@@ -2838,28 +2839,33 @@ function renderRegionalWhatsappReview(){
   const blocked=!!draft.warnings.length||!!repeatedSlots.length||!!repeatedNames.length||
     !!baseMismatch||!!activeOccurrence(v)||rows.some(item=>
       !slots.includes(item.slot) || item.resolution.status==='INVALID' ||
-      (item.resolution.status!=='MATCHED' && item.resolution.status!=='NEW' && !item.selected) ||
-      (item.selected&&!regionalCanFillRole(item.selected,item.key)) ||
-      (item.resolution.status==='ROLE_REVIEW'&&!item.selected)
+      (item.resolution.status!=='MATCHED' && item.resolution.status!=='NEW' && !item.selected && !item.createNew) ||
+      (item.selected&&!regionalCanFillRole(item.selected,item.key))
     );
   let newCount=0;
   const lines=rows.map((item,index)=>{
-    const resolution=item.resolution,existing=item.selected||resolution.professional;
-    const needsChoice=['POSSIBLE_DUPLICATE','AMBIGUOUS','ROLE_REVIEW'].includes(resolution.status);
+    const resolution=item.resolution,existing=item.createNew?null:item.selected||resolution.professional;
+    // Nome parcial, apelido ou homônimo: o operador escolhe quem é antes de escalar.
+    const needsChoice=['CONFIRM','POSSIBLE_DUPLICATE','AMBIGUOUS','ROLE_REVIEW'].includes(resolution.status);
     const pool=resolution.candidates;
-    const status=existing
+    const status=item.createNew
+      ?(newCount++,'OUTRA PESSOA • será cadastrada na confirmação')
+      :existing
       ?regionalCanFillRole(existing,item.key)?'CADASTRADO • '+displayName(existing):'FUNÇÃO NÃO HABILITADA: conferir no cadastro'
       :resolution.status==='NEW'
         ?(newCount++,'NOVO • será cadastrado na confirmação')
-        :resolution.status==='INVALID'?'NOME INVÁLIDO':'VERIFICAR POSSÍVEL DUPLICIDADE';
+        :resolution.status==='INVALID'?'NOME INVÁLIDO'
+        :pool.length>1?'QUEM É? '+pool.length+' cadastros parecidos':'CONFIRME SE É ESTA PESSOA';
     const choices=needsChoice
-      ?'<select data-regional-candidate="'+index+'" aria-label="Vincular nome já cadastrado">'+
-        '<option value="">ESCOLHER CADASTRO EXISTENTE</option>'+
+      ?'<select data-regional-candidate="'+index+'" aria-label="Escolher quem é '+esc(item.name)+'">'+
+        '<option value="">ESCOLHER QUEM É '+esc(item.name.toUpperCase())+'</option>'+
         pool.map(p=>'<option value="'+esc(p.id)+'"'+(item.selectedId===p.id?' selected':'')+'>'+
-          esc(displayName(p))+' — '+esc(p.nome_completo)+'</option>').join('')+'</select>'
+          esc(displayName(p))+' — '+esc(p.nome_completo)+(regionalCanFillRole(p,item.key)?'':' (função não habilitada)')+'</option>').join('')+
+        '<option value="__NEW__"'+(item.createNew?' selected':'')+'>É OUTRA PESSOA — CADASTRAR NOVO</option></select>'
       :'';
-    if(!needsChoice&&resolution.status!=='INVALID')return '<div class="regional-wa-confirmed"><strong>'+esc(REGIONAL_ROLE[item.key]?.label||item.key)+'</strong><span>'+esc(existing?displayName(existing):item.name)+'</span><small>'+esc(status)+'</small></div>';
-    return '<div class="regional-wa-person '+(existing&&regionalCanFillRole(existing,item.key)?'matched':resolution.status==='NEW'?'new':'needs-review')+'">'+
+    const fromMessage=existing&&norm(item.name)!==norm(displayName(existing))?'<small>Na mensagem: '+esc(item.name)+'</small>':'';
+    if(!needsChoice&&resolution.status!=='INVALID')return '<div class="regional-wa-confirmed"><strong>'+esc(REGIONAL_ROLE[item.key]?.label||item.key)+'</strong><span>'+esc(existing?displayName(existing):item.name)+'</span>'+fromMessage+'<small>'+esc(status)+'</small></div>';
+    return '<div class="regional-wa-person '+(existing&&regionalCanFillRole(existing,item.key)||item.createNew?'matched':resolution.status==='NEW'?'new':'needs-review')+'">'+
       '<div class="regional-wa-person-top"><b>'+esc(REGIONAL_ROLE[item.key]?.label||item.key)+'</b>'+
         '<span>'+esc(status)+'</span></div>'+
       '<input data-regional-name="'+index+'" maxlength="120" autocomplete="off" value="'+esc(item.name)+'" aria-label="Nome de '+esc(REGIONAL_ROLE[item.key]?.label||item.key)+'">'+
@@ -2886,7 +2892,7 @@ function renderRegionalWhatsappReview(){
     ', mas a viatura pertence à base '+(v.bases?.nome||'desconhecida')+'. Confira antes de importar.',true);
   else if(activeOccurrence(v))regionalWhatsappStatus('A viatura está em ocorrência. Não altere a guarnição enquanto estiver empenhada.',true);
   else if(repeatedSlots.length||repeatedNames.length)regionalWhatsappStatus('A mensagem possui função ou nome repetido. Ajuste antes de salvar.',true);
-  else if(blocked)regionalWhatsappStatus('Confira as funções, possíveis duplicidades e selecione o profissional existente quando indicado.',true);
+  else if(blocked)regionalWhatsappStatus('Escolha quem é cada pessoa marcada (cadastro existente ou outra pessoa) antes de confirmar.',true);
   else regionalWhatsappStatus(rows.length+' profissional(is) reconhecido(s). '+newCount+
     ' nome(s) novo(s). Clique em Confirmar equipe para salvar. Cadastros reconhecidos serão reutilizados.');
   $('#regionalWhatsappApply').classList.remove('hidden');
@@ -2934,13 +2940,13 @@ async function saveRegionalWhatsappIntoTeam(){
   const allowed=regionalSlotsForVehicle(vehicleType(v));
   if((draft.base&&coverageCityKey(v.bases?.nome)!==draft.base&&!draft.baseAcknowledged)||!rows.length||draft.warnings.length||
     rows.some(r=>!allowed.includes(r.slot)||!r.name.trim()||
-      (!r.selected&&r.resolution.status!=='MATCHED'&&r.resolution.status!=='NEW'))||
+      (!r.selected&&!r.createNew&&r.resolution.status!=='MATCHED'&&r.resolution.status!=='NEW'))||
     new Set(rows.map(r=>r.slot)).size!==rows.length||
     new Set(rows.map(r=>norm(r.name))).size!==rows.length){
     return alert('Revise os nomes e as funções antes de confirmar a importação.');
   }
   if(activeOccurrence(v))return alert('A viatura está em ocorrência. Não é permitido substituir a guarnição.');
-  const prepared=rows.map(r=>({...r,person:r.selected||r.resolution.professional||null}));
+  const prepared=rows.map(r=>({...r,person:r.createNew?null:r.selected||r.resolution.professional||null}));
   const ids=prepared.filter(r=>r.person).map(r=>r.person.id);
   if(new Set(ids).size!==ids.length)return alert('O mesmo profissional aparece em mais de uma posição.');
   for(const item of prepared){
@@ -6651,8 +6657,38 @@ function updateShiftTransitionButtons(){
   const allowed=$('#shiftTransitionAcknowledge').checked&&!shiftTransitionBusy&&handoffReady&&!pending.length;
   ['#shiftEndOnlyBtn','#shiftEndStartBtn','#shiftStartOnlyBtn','#shiftReopenBtn'].forEach(id=>$(id).disabled=!allowed);
 }
-async function executeShiftTransition(...args){
-  return offline.userAction('Realizar troca de plantão',()=>executeShiftTransitionLocal(...args));
+// O Livro é montado com a cópia deste computador. Antes de encerrar, com
+// internet, envia as pendências e busca o que o outro computador lançou.
+async function refreshBeforeShiftClosing(){
+  const shift=currentPlantao;
+  if(!shift||!isOpenShift(shift))return;
+  if(!navigator.onLine||!offline.status().connected){
+    setSync('Sem internet: o Livro será gerado com os dados deste computador. Lançamentos feitos em outro computador durante a queda podem não aparecer.','warn');
+    return;
+  }
+  setSync('Conferindo os dados com o servidor antes de gerar o Livro…','warn');
+  await offline.synchronize();
+  await loadAll(shift.data_plantao,shift.turno,true);
+  if(currentPlantao?.id!==shift.id)return;
+  await loadBookData();
+  await fetchSamuReportData(currentPlantao);
+  setSync('Dados conferidos com o servidor às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.','ok');
+}
+async function executeShiftTransition(mode){
+  if(['end','end_start'].includes(mode)&&isOpenShift(currentPlantao)&&!shiftTransitionBusy){
+    const listed=[...document.querySelectorAll('[data-handoff-occurrence]')].map(e=>e.dataset.handoffOccurrence).sort().join();
+    shiftTransitionBusy=true;updateShiftTransitionButtons();
+    try{await refreshBeforeShiftClosing();}
+    catch(error){console.warn('Conferência antes do encerramento',error);setSync('Não foi possível conferir com o servidor agora. O Livro usará os dados deste computador.','warn');}
+    finally{shiftTransitionBusy=false;}
+    // Um atendimento novo do outro computador precisa aparecer na escolha da passagem.
+    if(activeHandoffOccurrences().map(o=>o.id).sort().join()!==listed){
+      openShiftTransition();
+      return window.alert('Os atendimentos em andamento mudaram ao conferir com o servidor. Confira a lista da passagem e confirme novamente.');
+    }
+    renderShiftClosingPending();updateShiftTransitionButtons();
+  }
+  return offline.userAction('Realizar troca de plantão',()=>executeShiftTransitionLocal(mode));
 }
 async function executeShiftTransitionLocal(mode){
   if(!isOperator()||shiftTransitionBusy||!$('#shiftTransitionAcknowledge').checked)return;
@@ -7432,7 +7468,19 @@ $('#logoutBtn').onclick=()=>{
   requestedLogout=true;
   supabase.auth.signOut({scope:'local'});
 };
-$('#offlineRetry').onclick=()=>offline.synchronize();
+$('#offlineRetry').onclick=()=>offline.retryConflicts().catch(error=>window.alert(error.message||error));
+$('#offlineConflicts').onclick=async event=>{
+  const retry=event.target.closest('[data-conflict-retry]'),discard=event.target.closest('[data-conflict-discard]');
+  try{
+    if(retry)await offline.retryConflicts(retry.dataset.conflictRetry);
+    if(discard){
+      const item=offline.status().conflicts.find(c=>c.id===discard.dataset.conflictDiscard);
+      if(!item)return;
+      if(!window.confirm('Descartar somente esta ação?\n\n'+item.label+'\n\nO banco mantém o que foi gravado no outro computador. A ação descartada fica guardada em "Baixar cópia das pendências". As outras ações continuam sendo enviadas.'))return;
+      await offline.discardConflict(item.id);
+    }
+  }catch(error){window.alert(error.message||error)}
+};
 $('#offlineExport').onclick=()=>offline.exportPending();
 $('#offlineLogin').onclick=()=>{
   openDeviceAuthorization();

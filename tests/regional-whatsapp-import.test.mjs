@@ -55,11 +55,36 @@ test('identifica duplicidade de função em várias mensagens',()=>{
   assert.ok(out.warnings.some(w=>/mais de um Condutor/.test(w)));
 });
 
-test('profissional existente é reutilizado pelo nome completo ou nome de guerra',()=>{
+test('nome completo igual ao cadastro é reutilizado; nome de guerra sozinho pede confirmação',()=>{
   const list=[person('a','JAMERILSON SOUZA','Condutor',{nome_de_guerra:'JAMERILSON'})];
-  const out=resolveRegionalCrewName('Jamerilson','driver',list);
-  assert.equal(out.status,'MATCHED');
-  assert.equal(out.professional.id,'a');
+  const full=resolveRegionalCrewName('Jamerilson Souza','driver',list);
+  assert.equal(full.status,'MATCHED');
+  assert.equal(full.professional.id,'a');
+  const nick=resolveRegionalCrewName('Jamerilson','driver',list);
+  assert.equal(nick.status,'CONFIRM');
+  assert.equal(nick.professional,undefined);
+  assert.deepEqual(nick.candidates.map(p=>p.id),['a']);
+});
+
+test('qual João? primeiro nome sempre pergunta e lista todos os parecidos',()=>{
+  const list=[
+    person('a','JOAO PEDRO ALVES','Condutor',{nome_de_guerra:'JOAO'}),
+    person('b','JOAO CARLOS LIMA','Condutor',{nome_de_guerra:'J CARLOS'})
+  ];
+  const out=resolveRegionalCrewName('João','driver',list);
+  assert.equal(out.status,'CONFIRM');
+  assert.deepEqual(out.candidates.map(p=>p.id).sort(),['a','b']);
+  const partial=resolveRegionalCrewName('João Pedro','driver',list);
+  assert.equal(partial.status,'POSSIBLE_DUPLICATE');
+  assert.equal(partial.professional,undefined);
+});
+
+test('nome completo exato com outro cadastro parecido também pergunta',()=>{
+  const list=[person('a','MARIA SILVA','Técnico de Enfermagem'),person('b','MARIA SILVA SANTOS','Técnico de Enfermagem')];
+  assert.equal(resolveRegionalCrewName('Maria Silva','tech',list).status,'CONFIRM');
+  // MARIA SILVA pode ser a mesma pessoa com o nome incompleto no cadastro.
+  assert.equal(resolveRegionalCrewName('Maria Silva Santos','tech',list).status,'CONFIRM');
+  assert.equal(resolveRegionalCrewName('Maria Silva Santos','tech',[list[1]]).status,'MATCHED');
 });
 
 test('nome ausente é novo, e apelido parcial pede confirmação para evitar cadastro duplicado',()=>{
