@@ -121,3 +121,10 @@
 .vehicle-card.status-base .status-badge{background:#fff!important;color:#1d6b43!important}
 .vehicle-card.status-base .dispatch-btn{background:#fff!important;color:#1d6b43!important;border-color:#fff!important}
 .vehicle-card.status-base .crew-edit-pencil{border-color:#fff!important}
+
+/* QTH não informado x QTA: cores diferentes para não confundir (pedido do Leonardo, 01/12).
+   QTH não informado = amarelo claro (alternativa ao "Chegada ao QTH").
+   QTA / cancelar = vermelho (cancelamento). */
+body :is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card[class] .qth-not-informed-btn{background:#fff3c4!important;border:2px dashed #c99a06!important;color:#5c4300!important}
+body :is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card[class] .qth-not-informed-btn:disabled{background:#fff8de!important;border-style:solid!important;color:#7a6420!important;opacity:1}
+body :is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card[class] .qta-btn{background:#fff!important;border:2px solid #c0392b!important;color:#a3261b!important}
