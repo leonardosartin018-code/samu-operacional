@@ -529,6 +529,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
           throw new Error('O perfil precisa de autorização para enviar as pendências.');
         }
         // Uma ação em conflito não segura as demais: só esperam as que dependem dela.
+        await archiveClosedShiftConflicts();
         const blocked = [];
         let index = 0;
         let stopped = false;
@@ -647,6 +648,27 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       });
       await persist(state);
     });
+  }
+  // Conflitos antigos que só mexem em plantões ENCERRADOS nunca serão aceitos:
+  // vão sozinhos para o arquivo (05/12: 20 ações de outubro a 26/11 paradas na tela).
+  async function archiveClosedShiftConflicts() {
+    const shifts = view().plantoes || {};
+    const closed = id => String(shifts[id]?.status || '').toUpperCase() === 'ENCERRADO';
+    const ids = [];
+    for (const item of state?.pending || []) {
+      if (!item.error) continue;
+      if (/plantão foi encerrado/i.test(item.error)) { ids.push(item.id); continue; }
+      const touched = new Set();
+      for (const change of item.changes || []) {
+        for (const row of [change.after, change.before]) {
+          if (!row) continue;
+          if (change.table === 'plantoes' && row.id) touched.add(row.id);
+          if (row.plantao_id) touched.add(row.plantao_id);
+        }
+      }
+      if (touched.size && [...touched].every(closed)) ids.push(item.id);
+    }
+    if (ids.length) await archiveItems(ids, 'Plantão já encerrado: arquivada automaticamente');
   }
   async function discardConflicts() {
     if (flushing || action) throw new Error('Aguarde o envio ou a gravação atual antes de descartar.');
