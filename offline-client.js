@@ -65,6 +65,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   // Depois de uma falha de rede, voltar a tentar o banco sozinho (sem ficar
   // preso na cópia local enquanto o computador continua com internet).
   let lastRemoteFailure = 0;
+  let conflictsRetriedOnOpen = false;
   const REMOTE_RETRY_MS = 15000;
 
   // Revisão compartilhada entre abas: evita reler e regravar todo o banco local
@@ -530,6 +531,21 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
         }
         // Uma ação em conflito não segura as demais: só esperam as que dependem dela.
         await archiveClosedShiftConflicts();
+        // Uma vez por abertura: reenviar as recusadas com as regras atuais de
+        // fusão (ex.: QTH num computador e retorno em outro, corrigido em 05/12).
+        if (!conflictsRetriedOnOpen) {
+          conflictsRetriedOnOpen = true;
+          await lockedFresh(async () => {
+            let changed = false;
+            state.pending = state.pending.map(item => {
+              if (!item.error) return item;
+              changed = true;
+              const {error, errorCode, errorAt, ...rest} = item;
+              return rest;
+            });
+            if (changed) await persist(state);
+          });
+        }
         const blocked = [];
         let index = 0;
         let stopped = false;
@@ -666,7 +682,11 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
           if (row.plantao_id) touched.add(row.plantao_id);
         }
       }
-      if (touched.size && [...touched].every(closed)) ids.push(item.id);
+      if (touched.size && [...touched].every(closed)) { ids.push(item.id); continue; }
+      // Sem ligação com plantão aberto (ex.: situação de viatura de dias atrás) e
+      // recusada há mais de 24 h: não tem mais como valer. Ações do plantão aberto
+      // nunca são arquivadas por idade.
+      if (!touched.size && Date.now() - Date.parse(item.createdAt || 0) > 24 * 3600 * 1000) ids.push(item.id);
     }
     if (ids.length) await archiveItems(ids, 'Plantão já encerrado: arquivada automaticamente');
   }

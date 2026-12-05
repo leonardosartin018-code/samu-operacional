@@ -141,3 +141,42 @@ test('plantão aberto há dias mantém o plantão de origem da continuidade', ()
   ];
   assert.deepEqual([...retainedShiftIds({plantoes, occurrences: [], now})].sort(), ['longo', 'origem']);
 });
+
+// 05/12: ordem natural do atendimento entre dois computadores.
+test('QTH num computador e retorno em outro: junta as duas', () => {
+  const before = {id: 'o1', status: 'EM OCORRENCIA', chegada_qth_em: null, inicio_retorno_em: null};
+  const server = {...before, chegada_qth_em: '2026-12-05T11:22:35Z'};
+  const after = {...before, status: 'RETORNANDO', inicio_retorno_em: '2026-12-05T12:00:00Z'};
+  const r = rebaseChange({table: 'ocorrencias', id: 'o1', before, after}, server);
+  assert.equal(r.kind, 'keep');
+  assert.equal(r.change.after.chegada_qth_em, '2026-12-05T11:22:35Z');
+  assert.equal(r.change.after.status, 'RETORNANDO');
+});
+test('retorno numa ocorrência já finalizada em outro computador: conflito', () => {
+  const before = {id: 'o1', status: 'EM OCORRENCIA', inicio_retorno_em: null, finalizado_em: null};
+  const server = {...before, status: 'FINALIZADA', finalizado_em: '2026-12-05T13:00:00Z'};
+  const after = {...before, status: 'RETORNANDO', inicio_retorno_em: '2026-12-05T12:00:00Z'};
+  assert.equal(rebaseChange({table: 'ocorrencias', id: 'o1', before, after}, server).kind, 'conflict');
+});
+test('QTH marcado tarde depois do retorno dado em outro computador: junta', () => {
+  const before = {id: 'o1', status: 'EM OCORRENCIA', chegada_qth_em: null, inicio_retorno_em: null};
+  const server = {...before, status: 'RETORNANDO', inicio_retorno_em: '2026-12-05T12:00:00Z'};
+  const after = {...before, chegada_qth_em: '2026-12-05T11:20:00Z'};
+  const r = rebaseChange({table: 'ocorrencias', id: 'o1', before, after}, server);
+  assert.equal(r.kind, 'keep');
+  assert.equal(r.change.after.status, 'RETORNANDO');
+  assert.equal(r.change.after.chegada_qth_em, '2026-12-05T11:20:00Z');
+});
+test('retorno dado nos dois computadores: fica o horário do primeiro', () => {
+  const before = {id: 'o1', status: 'EM OCORRENCIA', inicio_retorno_em: null};
+  const server = {...before, status: 'RETORNANDO', inicio_retorno_em: '2026-12-05T12:00:00Z'};
+  const after = {...before, status: 'RETORNANDO', inicio_retorno_em: '2026-12-05T12:00:40Z'};
+  const r = rebaseChange({table: 'ocorrencias', id: 'o1', before, after}, server);
+  assert.ok(['drop', 'keep'].includes(r.kind));
+  if (r.kind === 'keep') assert.equal(r.change.after.inicio_retorno_em, '2026-12-05T12:00:00Z');
+});
+test('viatura: base depois do retorno dado em outro computador junta; voltar atrás é conflito', () => {
+  const before = {id: 'v1', status_atual: 'OCORRENCIA'};
+  assert.equal(rebaseChange({table: 'viaturas', id: 'v1', before, after: {...before, status_atual: 'BASE'}}, {...before, status_atual: 'RETORNANDO'}).kind, 'keep');
+  assert.equal(rebaseChange({table: 'viaturas', id: 'v1', before, after: {...before, status_atual: 'RETORNANDO'}}, {...before, status_atual: 'BASE'}).kind, 'conflict');
+});

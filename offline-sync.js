@@ -68,6 +68,30 @@ function serverChangedFields(before, server) {
 const conflict = reason => ({kind: 'conflict', reason});
 
 // Resultado: keep (enviar esta versão), drop (já está igual no banco) ou conflict.
+const OCC_RANK = {'EM OCORRENCIA': 1, 'RETORNANDO': 2, 'FINALIZADA': 3, 'QTA': 3, 'CANCELADA': 3};
+const OCC_PROGRESS = ['status', 'chegada_qth_em', 'qth_nao_informado', 'inicio_retorno_em', 'retorno_base_em', 'finalizado_em'];
+const VTR_RANK = {OCORRENCIA: 1, RETORNANDO: 2, BASE: 3};
+const up = value => String(value ?? '').toUpperCase();
+// free: campos que podem ser fundidos mesmo alterados do outro lado.
+// useServer: campos alterados nos dois lados em que vale o que já está no banco.
+export function progressRule(table, change, server, ours, theirs) {
+  const none = {free: new Set(), useServer: new Set()};
+  if (table === 'ocorrencias' && ours.some(key => OCC_PROGRESS.includes(key))) {
+    const done = OCC_RANK[up(server.status)];
+    const mine = ours.includes('status') ? OCC_RANK[up(change.after.status)] : done;
+    if (!mine || !done) return none;
+    if (mine < done) return {conflict: 'A ocorrência já avançou em outro computador.'};
+    const free = new Set(OCC_PROGRESS.filter(key => theirs.includes(key)));
+    // O mesmo horário marcado nos dois computadores: fica o primeiro (o do banco).
+    const useServer = new Set(OCC_PROGRESS.filter(key => key !== 'status' && ours.includes(key) && theirs.includes(key) && server[key] != null));
+    return {free, useServer};
+  }
+  if (table === 'viaturas' && ours.includes('status_atual') && theirs.includes('status_atual')) {
+    const mine = VTR_RANK[up(change.after.status_atual)], there = VTR_RANK[up(server.status_atual)];
+    if (mine && there && mine >= there) return {free: new Set(['status_atual']), useServer: new Set()};
+  }
+  return none;
+}
 export function rebaseChange(change, server) {
   const critical = CRITICAL_FIELDS[change.table] || null;
   if (change.before == null) {
@@ -83,8 +107,14 @@ export function rebaseChange(change, server) {
     }
     return {kind: 'keep', change: {...change, before: server}};
   }
-  const ours = changedFields(change.before, change.after);
+  let ours = changedFields(change.before, change.after);
+  // Ordem natural do atendimento (05/12): QTH registrado num computador e
+  // retorno/base dado em outro não é conflito, desde que ninguém volte atrás.
+  const progress = progressRule(change.table, change, server, ours, theirs);
+  if (progress.conflict) return conflict(progress.conflict);
+  ours = ours.filter(key => !progress.useServer.has(key));
   for (const key of ours) {
+    if (progress.free.has(key)) continue;
     if (theirs.includes(key) && !sameField(server[key], change.after[key])) {
       return conflict('O mesmo dado (' + key + ') foi alterado nos dois computadores.');
     }
@@ -93,7 +123,7 @@ export function rebaseChange(change, server) {
   // a pessoa para o revezamento: as duas coisas valem. Já duas mudanças de
   // situação diferentes na mesma linha precisam do operador.
   const oursSituation = ours.some(key => !critical || critical.includes(key));
-  const situation = theirs.filter(key => !ours.includes(key) && (!critical || critical.includes(key)));
+  const situation = theirs.filter(key => !ours.includes(key) && !progress.free.has(key) && !progress.useServer.has(key) && (!critical || critical.includes(key)));
   if (oursSituation && situation.length) return conflict('A situação mudou em outro computador (' + situation.join(', ') + ').');
   const missing = ours.filter(key => !sameField(server[key], change.after[key]));
   if (!missing.length) return {kind: 'drop'};
