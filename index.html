@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130-offline-42">
-  <link rel="stylesheet" href="./offline.css?v=20261130-offline-42">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-42">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-42">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-43">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-43">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-43">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-43">
 </head>
 <body>
 
@@ -176,7 +176,7 @@
       </div>
 
       <section class="section cockpit-coverage-guide" aria-label="Guia para consulta de cobertura entre bases">
-        <section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section>
+        <details class="regional-coverage-details"><summary>Guia de cobertura entre bases — abrir</summary><section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section></details>
       </section>
     </section>
 
@@ -201,7 +201,7 @@
         <div class="express-scale-wrap">
           <div class="express-controls simple-express-controls">
             <div class="scale-reference-heading">
-              <strong>Escala de referência</strong>
+              <strong>Escala de referência</strong> <button type="button" id="toggleScaleReferenceBtn" class="btn scale-reference-toggle">Trocar ala / turno</button>
               <span id="scaleReferenceMode" class="scale-reference-mode">AUTOMÁTICA • ALA E TURNO DO PLANTÃO</span>
             </div>
             <div class="scale-reference-form">
@@ -234,7 +234,7 @@
 
           <div class="express-quick-wrap">
             <div class="express-quick-title">Escalar equipe de enfermagem</div>
-            <div class="express-quick-sub">Busque o profissional, escolha entre fixo na viatura ou revezamento e finalize em Confirmar escala.</div>
+            <div class="express-quick-sub">Busque o profissional, escolha fixo na viatura ou revezamento e clique em Escalar enfermagem selecionada.</div>
             <div class="express-quick-grid">
               <div class="express-quick-card">
                 <div class="nursing-card-head"><span class="nursing-unit">USB</span><div><h3>Escalar técnico ou enfermeiro</h3><p>Unidades de Suporte Básico</p></div><span class="nursing-count"><strong id="expressTechCount">0</strong> selecionados</span></div>
@@ -267,7 +267,7 @@
                 <span id="expressConfirmState" class="scale-confirm-state pending">NÃO CONFIRMADA</span>
               </div>
             </div>
-            <button id="confirmExpressBtn" class="express-confirm-btn">CONFIRMAR ESCALA</button>
+            <button id="confirmExpressBtn" class="express-confirm-btn hidden">ESCALAR ENFERMAGEM SELECIONADA</button>
           </div>
         </div>
 
@@ -289,10 +289,10 @@
         <div class="team-preview-wrap">
           <div class="head">
             <div>
-              <h2>Equipe escalada — separada por função</h2>
-              <p>Anápolis e bases descentralizadas aparecem separadas. Cada profissional pode receber uma ocorrência individual.</p>
+              <h2>Equipe escalada</h2>
+              <p>Editar, desescalar ou lançar ocorrência individual de cada profissional.</p>
             </div>
-            <span id="teamShiftRosterCount" class="count-badge">0 escalado(s)</span>
+            <span id="teamShiftRosterCount" class="count-badge">0 escalado(s)</span> <button type="button" id="toggleTeamListBtn" class="btn team-list-toggle">Mostrar lista</button>
           </div>
           <div id="teamPreview"></div>
         </div>
@@ -691,7 +691,7 @@
 
 <div id="teamModal" class="modal">
   <div class="dialog team-dialog">
-    <div class="dialog-head"><div><div class="dialog-kicker">EQUIPE DIRETA / PARCIAL</div><h2 id="teamModalTitle">Equipe rápida</h2></div><button class="icon-close" data-close-modal="teamModal">×</button></div>
+    <div class="dialog-head"><div><div class="dialog-kicker">ESCALAR NA VIATURA</div><h2 id="teamModalTitle">Equipe rápida</h2></div><button class="icon-close" data-close-modal="teamModal">×</button></div>
     <div class="team-modal-note"><b>Não é obrigatório completar a guarnição.</b> Salve somente quem estiver disponível e complete depois. Digite 3 letras para pesquisar.</div>
     <section id="regionalWhatsappImporter" class="regional-wa-import hidden" aria-label="Importar guarnição regional do WhatsApp">
       <div class="regional-wa-import-heading">
@@ -1022,6 +1022,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-42"></script>
+<script type="module" src="./app.js?v=20261130-offline-43"></script>
 </body>
 </html>

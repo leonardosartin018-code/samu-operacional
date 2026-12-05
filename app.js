@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-42';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-42';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-43';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-43';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -1176,7 +1176,7 @@ function crewGridHtml(v,options={}){
       // já mostramos quem seria puxado automaticamente do revezamento.
       const expected=previstoFor(v,role);
       if(expected)return previstoSlotHtml(expected,role);
-      if(!o&&isAnapolisVehicle(v)&&!vehicleType(v).includes('MOTO')&&['driver','tech','nurse','doctor'].includes(role)){
+      if(!o&&statusInfo(v).key==='base'&&isAnapolisVehicle(v)&&!vehicleType(v).includes('MOTO')&&['driver','tech','nurse','doctor'].includes(role)){
         const next=dispatchCandidateForVehicleRole(v,role,used);
         if(next){used.add(next.profissional_id);return rotationPreviewSlotHtml(next,role)}
       }
@@ -3337,7 +3337,7 @@ function askDriverPermuta(m,options){
 let driverPermutaReviewBusy=false;
 // "Decidir depois" não pergunta de novo nos salvamentos automáticos; o aviso no card reabre.
 const snoozedPermutaRows=new Set();
-async function reviewDriverPermutas({force=false}={}){
+async function reviewDriverPermutas({force=false,interactive=!scaleAutosaveRunning}={}){
   if(driverPermutaReviewBusy||!currentPlantao||!canEditOpenShift())return;
   driverPermutaReviewBusy=true;
   let changed=false;
@@ -3353,6 +3353,8 @@ async function reviewDriverPermutas({force=false}={}){
         notice=(displayName(m.profissionais)||m.nome_snapshot)+' está na escala de hoje ('+scaleRowLabel(c.scaleRow)+'). Registrado como troca de viatura, não como permuta.';
       }else if(c.state==='decide'){
         if(snoozedPermutaRows.has(m.id)&&!force&&!presetPermutaChoices.has(m.profissional_id))continue;
+        // Salvamento automático nunca abre pergunta: o aviso fica no card.
+        if(!interactive&&!presetPermutaChoices.has(m.profissional_id))continue;
         const preset=presetPermutaChoices.get(m.profissional_id);
         presetPermutaChoices.delete(m.profissional_id);
         const choice=preset&&(preset.type==='EXTRA'||preset.titular)?preset:await askDriverPermuta(m,pendingTitulars(scale,anapolisDriverRows(),m.id,internalServing));
@@ -3375,6 +3377,25 @@ async function reviewDriverPermutas({force=false}={}){
   finally{driverPermutaReviewBusy=false;}
   if(changed){markOperationalDirty();await loadAll(selectedDate());await refreshBookProjection().catch(()=>{});}
   else renderAll();
+}
+// Condutores em serviço que não aparecem no quadro de viaturas do Livro
+// (revezamento sem viatura vinculada, extra): uma linha nas observações (05/12).
+function bookUnlistedDriverLine(){
+  const codes=['USA01','USA02','USA06','USB01','USB02','USB03','USB04','USB05','USB06'];
+  const shown=new Set();
+  for(const code of codes){
+    const v=vehicleByCode(code);
+    if(!v||!isAnapolisVehicle(v))continue;
+    const m=vehicleMembers(v).find(x=>teamRoleKey(x)==='driver');
+    if(m){shown.add(m.profissional_id);continue;}
+    const reference=bookDriverFixedRows.find(row=>vehicleByCode(row.codigo_viatura)?.id===v.id);
+    const linked=reference?.profissional_id?linkedRotationDriver(reference):null;
+    if(linked&&driverRotationAllowsMember(linked,vehicleType(v).includes('USA')?'USA':'USB'))shown.add(linked.profissional_id);
+  }
+  const rest=anapolisDriverRows().filter(m=>!m.viatura_id&&!shown.has(m.profissional_id));
+  if(!rest.length)return '';
+  return 'CONDUTORES TAMBÉM DE SERVIÇO (REVEZAMENTO): '+rest.map(m=>(displayName(m.profissionais)||m.nome_snapshot)+
+    (norm(m.tipo_alteracao_escala)==='EXTRA'?' (extra)':'')).join(', ')+'.';
 }
 function bookPermutaObservationLines(){
   const scale=cachedDriverScale()||[];
@@ -3591,7 +3612,7 @@ async function openTeamModal(vId){
   const titular=professionals.find(p=>p.id===reference?.profissional_id);
   $('#qtDriverReference').classList.toggle('hidden',!reference);
   $('#qtDriverPredicted').textContent=reference?(professionalNameById(reference.profissional_id)||reference.nome_referencia):'';
-  $('#teamModalTitle').textContent='Equipe rápida — '+(v?.nome||v?.codigo||'Viatura');
+  $('#teamModalTitle').textContent='Equipe da '+(v?.nome||v?.codigo||'viatura');
   bindQuickInputs();
   configureQuickTeamFields(v);
   Object.entries(quickCfg()).forEach(([key,cfg])=>{
@@ -4937,9 +4958,10 @@ async function loadExpressScale(){
   }
   scaleRows=data||[];
   $('#expressStatus').className='express-status '+(manualScaleReference?'warn':'ok');
-  $('#expressStatus').innerHTML='<b>'+scaleRows.length+' posições carregadas.</b> '+(manualScaleReference
+  // Sem texto repetido na tela: só avisa quando a referência foi trocada à mão (05/12).
+  $('#expressStatus').innerHTML=manualScaleReference
     ? 'REFERÊNCIA MANUAL: ALA '+esc(ala)+' • '+esc(turno)+'. Confira os titulares; o plantão operacional não foi alterado.'
-    : 'Confira e confirme os profissionais em serviço.');
+    : '';
   renderExpressDrivers();
 }
 function expressDecisionTime(m){
@@ -5449,6 +5471,7 @@ function renderExpressSelected(){
   };
   render(expressTechSelected,$('#expressTechSelected'),'tech');
   render(expressNurseSelected,$('#expressNurseSelected'),'nurse');
+  $('#confirmExpressBtn')?.classList.toggle('hidden',!(expressTechSelected.size||expressNurseSelected.size));
   $('#expressTechCount').textContent=expressTechSelected.size;
   $('#expressNurseCount').textContent=expressNurseSelected.size;
 }
@@ -5564,7 +5587,7 @@ async function confirmExpressLocal(){
     }
     alert('Erro ao confirmar escala: '+(e.message||e)+(assignmentsApplied?'\n\nAlgumas alterações podem ter sido gravadas. Verifique a equipe antes de tentar novamente.':''));
   }
-  finally{confirmButtons.forEach(b=>{b.disabled=false;b.textContent='CONFIRMAR ESCALA'})}
+  finally{confirmButtons.forEach(b=>{b.disabled=false;b.textContent='ESCALAR ENFERMAGEM SELECIONADA'})}
 }
 
 /* ---------- Reorganização durante o plantão: preserva as pessoas e a ocorrência ---------- */
@@ -6809,7 +6832,7 @@ function renderBook(){
   });
   perm.forEach((p,i)=>{if(!used.has(i))rows.push(p)});
   $('#bookPermutasBody').innerHTML=rows.map(p=>'<tr><th>'+esc(p.funcao)+'</th><td>'+esc(p.substituto)+'</td><td>'+esc(p.substituido)+'</td></tr>').join('');
-  $('#bookObsPreview').textContent=[bookMeta?.observacoes||'',...bookPermutaObservationLines()].filter(Boolean).join('\n');
+  $('#bookObsPreview').textContent=[bookMeta?.observacoes||'',...bookPermutaObservationLines(),bookUnlistedDriverLine()].filter(Boolean).join('\n');
 }
 async function saveBook(...args){
   return offline.userAction('Salvar Livro do plantão',()=>saveBookLocal(...args));
@@ -7889,6 +7912,18 @@ $('#offlineArchive').onclick=async()=>{
   await loadAll(selectedDate(),currentPlantao?.turno);
 };
 $$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
+// Telas mais limpas (05/12): blocos pouco usados ficam recolhidos.
+$('#toggleScaleReferenceBtn')?.addEventListener('click',()=>{
+  const box=$('#toggleScaleReferenceBtn').closest('.express-controls');
+  box?.classList.toggle('is-open');
+});
+$('#toggleTeamListBtn')?.addEventListener('click',()=>{
+  const wrap=$('#toggleTeamListBtn').closest('.team-preview-wrap');
+  const open=!wrap.classList.contains('is-open');
+  wrap.classList.toggle('is-open',open);
+  $('.team-search-wrap')?.classList.toggle('is-open',open);
+  $('#toggleTeamListBtn').textContent=open?'Esconder lista':'Mostrar lista';
+});
 $$('[data-open-page]').forEach(b=>b.onclick=()=>openPage(b.dataset.openPage));
 $$('[data-close-modal]').forEach(b=>b.onclick=()=>requestCloseModal(b.dataset.closeModal));
 $$('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)requestCloseModal(m.id)}));
