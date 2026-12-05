@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130-offline-40">
-  <link rel="stylesheet" href="./offline.css?v=20261130-offline-40">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-40">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-40">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-41">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-41">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-41">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-41">
 </head>
 <body>
 
@@ -195,7 +195,7 @@
           <div class="team-head-actions">
             <button class="btn" id="teamReloadBtn">ATUALIZAR</button>
             <button class="btn bulk-rotation-main-btn" id="openBulkRotationBtn" type="button">REORGANIZAR EQUIPE</button>
-            <button class="btn confirm-scale-top" id="confirmExpressTopBtn">CONFIRMAR ESCALA</button>
+            <button class="btn confirm-scale-top hidden" id="confirmExpressTopBtn" hidden>CONFIRMAR ESCALA</button>
           </div>
         </div>
         <div class="express-scale-wrap">
@@ -224,6 +224,13 @@
           <div id="expressStatus" class="express-status">Escala em carregamento...</div>
 
           <div id="expressDriverGrid"></div>
+
+          <div class="express-quick-wrap doctor-scale-wrap">
+            <div class="express-quick-title">Equipe médica do plantão</div>
+            <p class="doctor-scale-hint">Médico não fica fixo em viatura: no acionamento da USA o sistema sugere o médico com mais tempo na base.</p>
+            <div class="autocomplete-shell"><input id="doctorScaleSearch" autocomplete="off" placeholder="Digite 3 letras do nome do médico"><div id="doctorScaleResults" class="autocomplete-results floating"></div></div>
+            <div id="doctorScaleList" class="doctor-scale-list"></div>
+          </div>
 
           <div class="express-quick-wrap">
             <div class="express-quick-title">Escalar equipe de enfermagem</div>
@@ -643,7 +650,7 @@
     <p class="crew-reorganization-note">A enfermagem permanece na viatura conferida. Ocorrências, permutas e contagem de cada pessoa são preservadas.</p>
     <div class="form-grid">
       <label>Viaturas<select id="crewReorganizationType"><option value="USB">USB — Anápolis</option><option value="USA">USA — Anápolis</option></select></label>
-      <label>O que mudou?<select id="crewReorganizationMode"><option value="ROTATE">Colocar condutores em revezamento</option><option value="FIX">Fixar condutores nas viaturas</option><option value="CLINICAL">Trazer enfermagem da motolância / revezamento</option><option value="LEAVE">Enfermagem saiu do plantão</option></select></label>
+      <label>O que mudou?<select id="crewReorganizationMode"><option value="ROTATE">Mandar os condutores fixos para o revezamento</option><option value="FIX">Voltar os condutores do revezamento para as viaturas</option><option value="CLINICAL">Trazer enfermagem da motolância / revezamento</option><option value="LEAVE">Enfermagem saiu do plantão</option></select></label>
     </div>
     <p id="crewReorganizationSummary" class="crew-reorganization-summary"></p>
     <div id="crewReorganizationList" class="crew-reorganization-list"></div>
@@ -711,6 +718,7 @@
         </div>
         <input id="qtDriver" class="quick-team-input" autocomplete="off" placeholder="Digite o nome do condutor">
         <input id="qtDriverId" type="hidden">
+        <div id="qtDriverScaleInfo" class="quick-scale-info hidden"></div>
         <button type="button" class="quick-register-inline" data-quick-register="driver">+ CADASTRAR CONDUTOR</button>
         <div id="qtDriverResults" class="autocomplete-results floating"></div>
         <div class="quick-scale-placement" data-quick-placement="driver">
@@ -722,6 +730,7 @@
           <small data-quick-placement-hint="driver">Fixo: profissional vinculado a esta viatura.</small>
         </div>
         
+        <label class="quick-not-arrived"><input type="checkbox" data-quick-not-arrived="driver"> Ainda não chegou</label>
         <div class="quick-current"><span id="qtDriverCurrent"></span><button id="qtDriverRemove" class="remove-mini" type="button">REMOVER</button></div>
       </div>
       <div class="quick-team-field" data-role="tech">
@@ -740,6 +749,7 @@
           <small data-quick-placement-hint="tech">Fixo: profissional vinculado a esta viatura.</small>
         </div>
         
+        <label class="quick-not-arrived"><input type="checkbox" data-quick-not-arrived="tech"> Ainda não chegou</label>
         <div class="quick-current"><span id="qtTechCurrent"></span><button id="qtTechRemove" class="remove-mini" type="button">REMOVER</button></div>
       </div>
       <div class="quick-team-field" data-role="nurse">
@@ -758,6 +768,7 @@
           <small data-quick-placement-hint="nurse">Fixo: profissional vinculado a esta viatura.</small>
         </div>
         
+        <label class="quick-not-arrived"><input type="checkbox" data-quick-not-arrived="nurse"> Ainda não chegou</label>
         <div class="quick-current"><span id="qtNurseCurrent"></span><button id="qtNurseRemove" class="remove-mini" type="button">REMOVER</button></div>
       </div>
       <div class="quick-team-field" data-role="doctor">
@@ -1011,6 +1022,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-40"></script>
+<script type="module" src="./app.js?v=20261130-offline-41"></script>
 </body>
 </html>

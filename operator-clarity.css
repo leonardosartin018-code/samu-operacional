@@ -138,3 +138,31 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #driverPermutaOptions .driver-permuta-option{background:#fff3c4!important;border:2px solid #c99a06!important;color:#5c4300!important;text-align:left!important;font-weight:700!important}
 #driverPermutaOptions .driver-permuta-extra{background:#e8f0f5!important;border:2px solid #8fb0c4!important;color:#24485c!important;font-weight:700!important}
 .driver-permuta-empty{margin:0;color:#5b6b75}
+.card-secondary-actions:not(:has(.qta-btn)) .qth-not-informed-btn{grid-column:1/-1}
+
+/* 05/12: janela Equipe rápida mais limpa */
+#teamModal > .dialog > .team-modal-note{display:none!important}
+#teamModal .quick-placement-collapsed{display:none!important}
+#teamModal [data-quick-placement-hint]{display:none!important}
+#teamModal .quick-scale-info{margin:6px 0;padding:6px 8px;border-radius:6px;font-size:13px;line-height:1.3}
+#teamModal .quick-scale-info.is-scale{background:#e8f5ee;color:#1d6b43;border:1px solid #9fd1b4}
+#teamModal .quick-scale-info.is-permuta{background:#fff3c4;color:#5c4300;border:1px solid #c99a06}
+#teamModal .quick-scale-info select{display:block;width:100%;margin-top:4px}
+#teamModal .quick-not-arrived{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:13px;font-weight:600;color:#7a4b00}
+/* Ainda não chegou */
+.crew-slot.is-previsto{background:#fff8e1!important;border:1px dashed #c99a06!important}
+.crew-previsto-note{display:block;font-size:12px;font-weight:600;color:#7a4b00}
+.crew-arrived-btn{margin-top:4px;background:#1d6b43;color:#fff;border:0;border-radius:6px;padding:3px 10px;font-weight:700;font-size:12px;cursor:pointer}
+.not-arrived-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:8px 12px;background:#fff8e1;border:1px solid #e5c26a;border-radius:8px;font-size:14px}
+.not-arrived-bar[hidden]{display:none}
+.not-arrived-person{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #e5c26a;border-radius:6px;padding:3px 8px}
+.not-arrived-person .crew-arrived-btn{margin:0}
+/* Escala médica */
+.doctor-scale-hint{margin:4px 0 8px;font-size:13px;color:#4b5b66}
+.doctor-scale-list{display:grid;gap:6px;margin-top:8px}
+.doctor-scale-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 10px;background:#fff;border:1px solid #cfdbe3;border-radius:6px}
+.doctor-scale-row.is-previsto{background:#fff8e1;border-style:dashed}
+.doctor-scale-row small{color:#4b5b66}
+.doctor-scale-row .btn{margin-left:auto;padding:3px 10px;font-size:12px}
+.doctor-scale-row .btn + .btn{margin-left:0}
+.doctor-scale-empty{margin:4px 0;color:#6b7b86;font-size:13px}

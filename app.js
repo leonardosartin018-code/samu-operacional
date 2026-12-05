@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-40';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-40';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-41';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-41';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -225,9 +225,28 @@ function setSync(text,type='ok'){
   el.className='sync-strip'+(type==='ok'?'':' '+type);
   el.innerHTML='<span class="sync-dot"></span><span>'+esc(text)+'</span>';
 }
+// Salvamento automático da escala (pedido do Leonardo, 05/12): cada escolha já é
+// gravada na hora; a confirmação do plantão acontece sozinha logo depois e ao
+// trocar de aba. O aviso de "dados pendentes" só aparece se não der para salvar.
+let scaleAutosaveTimer=null,scaleAutosaveRunning=false;
 function markOperationalDirty(){
   unsavedOperationalScale=true;
   renderScaleConfirmationStates();
+  clearTimeout(scaleAutosaveTimer);
+  scaleAutosaveTimer=setTimeout(()=>{
+    // Enfermagem ainda na prévia (escolhendo viatura) espera a troca de aba.
+    if(!preparedExpressSelections().length)autoSaveScales();
+  },2500);
+}
+async function autoSaveScales(){
+  if(scaleAutosaveRunning||!currentPlantao||!canEditOpenShift())return;
+  scaleAutosaveRunning=true;
+  try{
+    if(unsavedOperationalScale||preparedExpressSelections().length||
+      (!currentPlantao.escala_operacional_confirmada_em&&activeTeamRows().length))await confirmExpress();
+    if(unsavedInternalScale)await confirmInternalTeam('#teamInternalEditor');
+  }catch(error){console.warn('Salvamento automático da escala',error)}
+  finally{scaleAutosaveRunning=false;}
 }
 function clearOperationalDirty(){
   unsavedOperationalScale=false;
@@ -249,13 +268,16 @@ function internalNeedsConfirmation(){
 }
 function unsavedRiskMessage({includeOperational=false,includeInternal=false,includeBook=false,action='continuar'}={}){
   const items=[];
-  if(includeOperational && operationalNeedsConfirmation())items.push('• A ESCALA OPERACIONAL ainda precisa ser CONFIRMADA.');
-  if(includeInternal && internalNeedsConfirmation())items.push('• A EQUIPE INTERNA ainda precisa ser CONFIRMADA.');
+  // Com permissão de edição a escala é salva sozinha: não perguntar.
+  const autosave=!!currentPlantao&&canEditOpenShift();
+  if(includeOperational && !autosave && operationalNeedsConfirmation())items.push('• A ESCALA OPERACIONAL ainda precisa ser CONFIRMADA.');
+  if(includeInternal && !autosave && internalNeedsConfirmation())items.push('• A EQUIPE INTERNA ainda precisa ser CONFIRMADA.');
   if(includeBook && unsavedBook)items.push('• O LIVRO possui alterações que ainda não foram salvas.');
   if(!items.length)return '';
   return 'ATENÇÃO — HÁ DADOS PENDENTES\n\n'+items.join('\n')+'\n\nSe você '+action+', poderá perder alterações ou deixar a escala sem confirmação.\n\nDeseja continuar mesmo assim?';
 }
 function confirmUnsavedRisk(options){
+  if(options?.includeOperational||options?.includeInternal)autoSaveScales();
   const msg=unsavedRiskMessage(options);
   return !msg || confirm(msg);
 }
@@ -503,9 +525,18 @@ async function resolveOperationalShiftContext(){
       .select('id,data_plantao,turno,ala,status,iniciado_em')
       .eq('id',fixedId).maybeSingle();
     if(saved.error)throw saved.error;
+    // Um plantão ENCERRADO só continua na tela até o próximo turno existir: se
+    // outro computador já abriu um plantão mais novo, ou se ele é de mais de
+    // um dia atrás, seguir o atual (05/12: PC preso no 26/11 encerrado).
+    const priorDay=new Date(clock.date+'T12:00:00Z');priorDay.setUTCDate(priorDay.getUTCDate()-1);
+    const newerOpen=(opened.data||[]).some(p=>p.id!==fixedId&&p.data_plantao>=(saved.data?.data_plantao||''));
+    const staleHold=!!saved.data&&saved.data.data_plantao<priorDay.toISOString().slice(0,10);
     if(saved.data&&(isOpenShift(saved.data)||
-      (norm(saved.data.status)==='ENCERRADO'&&storedShiftHoldId()===fixedId))){
+      (norm(saved.data.status)==='ENCERRADO'&&storedShiftHoldId()===fixedId&&!newerOpen&&!staleHold))){
       return shiftContextOf(currentOrConfirmed(saved.data),alaForDate);
+    }
+    if(saved.data&&norm(saved.data.status)==='ENCERRADO'){
+      try{localStorage.removeItem(shiftStorageKey('ativo'));localStorage.removeItem(shiftStorageKey('aguardando'));}catch{}
     }
   }
   const selected=chooseUnfinishedShift(opened.data||[],clock,alaForDate);
@@ -958,6 +989,8 @@ function renderAll(){
   $('#teamUnassigned').hidden=!(teamLoaded&&norm(currentPlantao?.status)==='ABERTO'&&activeTeamRows().length===0);
   renderSummary();
   renderFleet();
+  renderNotArrivedBar();
+  renderDoctorScale();
   renderRotation();
   renderRegional();
   renderDestinations();
@@ -970,16 +1003,16 @@ function renderAll(){
   document.querySelectorAll('details[data-fold-key]').forEach(el=>el.open=expanded.has(el.dataset.foldKey));
 }
 function confirmationLabel(ts,by){
-  if(!ts)return {text:'NÃO CONFIRMADA',cls:'pending'};
+  if(!ts)return {text:'AGUARDANDO ESCALA',cls:'pending'};
   const who=by?' • '+by:'';
-  return {text:'CONFIRMADA '+fmtTime(ts)+who,cls:'confirmed'};
+  return {text:'SALVA '+fmtTime(ts)+who,cls:'confirmed'};
 }
 function renderScaleConfirmationStates(){
   const op=unsavedOperationalScale
-    ? {text:'ALTERADA — CONFIRMAR',cls:'pending'}
+    ? {text:'SALVANDO…',cls:'pending'}
     : confirmationLabel(currentPlantao?.escala_operacional_confirmada_em,currentPlantao?.escala_operacional_confirmada_por);
   const inn=unsavedInternalScale
-    ? {text:'ALTERADA — CONFIRMAR',cls:'pending'}
+    ? {text:'SALVANDO…',cls:'pending'}
     : confirmationLabel(currentPlantao?.escala_interna_confirmada_em,currentPlantao?.escala_interna_confirmada_por);
   if($('#expressConfirmState')){
     $('#expressConfirmState').textContent=op.text;
@@ -1141,7 +1174,9 @@ function crewGridHtml(v,options={}){
 
       // Na base de Anápolis, quando não existe fixo nessa função,
       // já mostramos quem seria puxado automaticamente do revezamento.
-      if(!o&&isAnapolisVehicle(v)&&!vehicleType(v).includes('MOTO')&&['driver','tech','nurse'].includes(role)){
+      const expected=previstoFor(v,role);
+      if(expected)return previstoSlotHtml(expected,role);
+      if(!o&&isAnapolisVehicle(v)&&!vehicleType(v).includes('MOTO')&&['driver','tech','nurse','doctor'].includes(role)){
         const next=dispatchCandidateForVehicleRole(v,role,used);
         if(next){used.add(next.profissional_id);return rotationPreviewSlotHtml(next,role)}
       }
@@ -1268,11 +1303,13 @@ function occurrenceInfoHtml(v,o){
   '<div class="occ-timeline">'+time('Início / saída',o.saida_em||o.acionada_em)+time('Chegada QTH',o.chegada_qth_em)+'<div class="occ-time-chip"><span>Tempo até QTH</span><b>'+fmtMinutes(qthElapsedMinutes(o))+'</b></div>'+time('Início retorno',o.inicio_retorno_em)+'</div>'+
   '<div class="occ-address">'+esc([o.bairro,o.endereco].filter(Boolean).join(' · '))+'</div>'+
   '<div class="card-care-actions">'+
-  (st==='occurrence'?'<button type="button" class="qth-btn '+(qth?'recorded':'')+'" data-act="qth" data-o="'+esc(o.id)+'">'+(qth?'✓ QTH registrado · '+fmtTime(o.chegada_qth_em):'CHEGADA AO QTH')+'</button>':'')+
+  // O horário da chegada já aparece no quadro "Chegada QTH" (pedido do Leonardo, 05/12).
+  (st==='occurrence'&&!qth?'<button type="button" class="qth-btn" data-act="qth" data-o="'+esc(o.id)+'">CHEGADA AO QTH</button>':'')+
   victimDestinationControlsHtml(o,v)+'</div>'+
   '<div class="card-secondary-actions" aria-label="Outras ações da ocorrência">'+
-  (st==='occurrence'?(!qth?'<button type="button" class="qth-not-informed-btn" data-act="qth-not-informed" data-o="'+esc(o.id)+'" '+(missing?'disabled':'')+'>'+(missing?'QTH não informado':'Marcar QTH não informado')+'</button>':'')+
-  '<button type="button" class="qta-btn" data-act="qta" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">QTA / cancelar atendimento</button>':'')+
+  // QTA / cancelar só antes da chegada ao QTH (05/12).
+  (st==='occurrence'?(!qth?'<button type="button" class="qth-not-informed-btn" data-act="qth-not-informed" data-o="'+esc(o.id)+'" '+(missing?'disabled':'')+'>QTH NÃO INFORMADO</button>':'')+
+  (!qth&&!missing?'<button type="button" class="qta-btn" data-act="qta" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">QTA / cancelar atendimento</button>':''):'')+
   (st==='returning'?'<button type="button" class="edit-team-btn" data-act="undo-return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Corrigir retorno</button>':'')+
   (isOperator()?'<button type="button" class="time-edit-btn" data-summary-occ-edit="'+esc(o.id)+'">Editar ocorrência / horários</button>':'')+'</div>'+
   (st==='occurrence'?'<button type="button" class="return-btn card-return-action" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">RETORNAR À BASE</button>':'')+'</div>';
@@ -3078,7 +3115,8 @@ function configureQuickTeamFields(v){
     nurse:document.querySelector('#teamModal [data-role="nurse"]'),
     doctor:document.querySelector('#teamModal [data-role="doctor"]')
   };
-  const visible=mode==='moto'?['driver','tech']:mode==='usa'?['driver','nurse','doctor']:mode==='usb'?['driver','tech']:Object.keys(fields);
+  // Médico não fica fixo em viatura: escala médica própria em Montar equipe (05/12).
+  const visible=mode==='moto'?['driver','tech']:mode==='usa'?['driver','nurse']:mode==='usb'?['driver','tech']:Object.keys(fields).filter(k=>k!=='doctor');
   Object.entries(fields).forEach(([k,el])=>el?.classList.toggle('hidden',!visible.includes(k)));
   for(const [key,element] of Object.entries(fields)){
     const select=element?.querySelector('[data-quick-placement] select');
@@ -3199,6 +3237,12 @@ function updateQuickSelectionState(key){
   if(key==='driver'&&quickDriverReference){
     $('#qtDriverPredicted').setAttribute('aria-pressed',String(id===quickDriverReference.profissional_id));
   }
+  // FIXO / REVEZAMENTO só aparece quando entra alguém que não é o titular previsto.
+  const wrapper=document.querySelector('#teamModal [data-quick-placement="'+key+'"]');
+  const titular=key==='driver'?quickDriverReference?.profissional_id:null;
+  const showPlacement=!!id&&!removing&&id!==initial.id&&id!==titular;
+  if(wrapper)wrapper.classList.toggle('quick-placement-collapsed',!showPlacement);
+  if(key==='driver')quickDriverScaleInfo(removing?null:(id!==initial.id?id:null));
 }
 
 let quickDriverReference=null;
@@ -3291,7 +3335,9 @@ function askDriverPermuta(m,options){
   });
 }
 let driverPermutaReviewBusy=false;
-async function reviewDriverPermutas(){
+// "Decidir depois" não pergunta de novo nos salvamentos automáticos; o aviso no card reabre.
+const snoozedPermutaRows=new Set();
+async function reviewDriverPermutas({force=false}={}){
   if(driverPermutaReviewBusy||!currentPlantao||!canEditOpenShift())return;
   driverPermutaReviewBusy=true;
   let changed=false;
@@ -3306,8 +3352,12 @@ async function reviewDriverPermutas(){
         update={tipo_alteracao_escala:m.titular_profissional_id===m.profissional_id?(isRotationMember(m)?'REVEZAMENTO':'FIXO'):'TROCA_VIATURA'};
         notice=(displayName(m.profissionais)||m.nome_snapshot)+' está na escala de hoje ('+scaleRowLabel(c.scaleRow)+'). Registrado como troca de viatura, não como permuta.';
       }else if(c.state==='decide'){
-        const choice=await askDriverPermuta(m,pendingTitulars(scale,anapolisDriverRows(),m.id,internalServing));
-        if(!choice)continue;
+        if(snoozedPermutaRows.has(m.id)&&!force&&!presetPermutaChoices.has(m.profissional_id))continue;
+        const preset=presetPermutaChoices.get(m.profissional_id);
+        presetPermutaChoices.delete(m.profissional_id);
+        const choice=preset&&(preset.type==='EXTRA'||preset.titular)?preset:await askDriverPermuta(m,pendingTitulars(scale,anapolisDriverRows(),m.id,internalServing));
+        if(!choice){snoozedPermutaRows.add(m.id);continue;}
+        snoozedPermutaRows.delete(m.id);
         const ctx=activeScaleReference();
         update=choice.type==='PERMUTA'
           ?{titular_profissional_id:choice.titular.profissional_id,nome_titular_escala:fixedReferenceName(choice.titular),tipo_alteracao_escala:'PERMUTA',ala_escala:ctx.ala,turno_escala:ctx.turno}
@@ -3336,6 +3386,176 @@ function bookPermutaObservationLines(){
       modo:isRotationMember(m)?'REVEZAMENTO':'FIXO'})));
 }
 
+/* ---------- Equipe prevista ("ainda não chegou") e escala médica (05/12) ---------- */
+// PREVISTO: escalado, mas ainda não chegou. Não aparece para empenho nem na fila
+// (activeTeamRows só lista ATIVO). Ao chegar vira ATIVO; no revezamento o
+// operador escolhe se entra como primeiro da fila.
+function previstoRows(){
+  return team.filter(m=>norm(m.status)==='PREVISTO');
+}
+function previstoFor(v,role){
+  return previstoRows().find(m=>m.viatura_id===v.id&&(teamRoleKey(m)===role||(role==='tech'&&teamRoleKey(m)==='nurse')))||null;
+}
+function previstoSlotHtml(m,role){
+  return '<div class="crew-slot has-professional is-previsto"><div class="crew-role">'+esc(roleLabel(role))+'</div><div class="crew-name has-person">'+
+    esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-previsto-note">⏳ ainda não chegou</small>'+
+    (isOperator()&&isOpenShift(currentPlantao)?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">CHEGOU</button>':'')+'</div>';
+}
+function renderNotArrivedBar(){
+  const anchor=$('#vehicles');
+  if(!anchor)return;
+  let bar=$('#notArrivedBar');
+  if(!bar){bar=document.createElement('div');bar.id='notArrivedBar';bar.className='not-arrived-bar';anchor.parentNode.insertBefore(bar,anchor);}
+  const rows=isOpenShift(currentPlantao)?previstoRows():[];
+  bar.hidden=!rows.length;
+  bar.innerHTML=rows.length?'<b>Ainda não chegaram:</b> '+rows.map(m=>
+    '<span class="not-arrived-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+' <small>'+esc(roleLabel(teamRoleKey(m)))+' · '+
+    esc(m.viatura_id?(vehicleById(m.viatura_id)?.nome||m.viatura_snapshot||''):'revezamento')+'</small>'+
+    (isOperator()?' <button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">CHEGOU</button>':'')+'</span>').join(''):'';
+}
+async function markNotArrived(ids){
+  if(!ids.length||!currentPlantao)return;
+  await offline.userAction('Marcar quem ainda não chegou',async()=>{
+    for(const proId of ids){
+      const row=activeTeamRows().find(m=>m.profissional_id===proId);
+      if(!row)continue;
+      const {error}=await supabase.from('equipe_plantao').update({status:'PREVISTO'}).eq('id',row.id).eq('status','ATIVO');
+      if(error)throw error;
+    }
+    return true;
+  });
+  await loadAll(selectedDate());
+}
+async function markArrived(rowId){
+  const row=team.find(m=>m.id===rowId);
+  if(!row||norm(row.status)!=='PREVISTO'||!canEditOpenShift())return;
+  const name=displayName(row.profissionais)||row.nome_snapshot||'O profissional';
+  let entrou=new Date().toISOString();
+  if(isRotationMember(row)&&confirm(name+' chegou.\n\nColocar como PRIMEIRO(A) DA FILA do revezamento?\n\nOK = primeiro da fila • Cancelar = entra no fim da fila')){
+    entrou=currentPlantao?.iniciado_em||entrou;
+  }
+  await offline.userAction('Registrar chegada de '+name,async()=>{
+    const {error}=await supabase.from('equipe_plantao').update({status:'ATIVO',entrou_em:entrou,ultimo_retorno_em:null}).eq('id',row.id).eq('status','PREVISTO');
+    if(error)throw error;
+    return true;
+  });
+  markOperationalDirty();
+  await loadAll(selectedDate());
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-arrived]');
+  if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  markArrived(b.dataset.arrived).catch(error=>alert(error.message||error));
+},true);
+
+// Escala médica do plantão: médicos não ficam fixos em viatura.
+function doctorScaleRows(){
+  return team.filter(m=>['ATIVO','PREVISTO'].includes(norm(m.status))&&teamRoleKey(m)==='doctor'&&!m.viatura_id);
+}
+function renderDoctorScale(){
+  const list=$('#doctorScaleList');
+  if(!list)return;
+  const rows=doctorScaleRows();
+  const editable=canEditOpenShift();
+  list.innerHTML=rows.length?rows.map(m=>{
+    const previsto=norm(m.status)==='PREVISTO';
+    return '<div class="doctor-scale-row'+(previsto?' is-previsto':'')+'"><b>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+
+      (previsto?'<small>⏳ ainda não chegou</small>':'<small>'+(memberIsBusy(m)?'em atendimento':'na base')+'</small>')+
+      (editable?(previsto?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">CHEGOU</button>':
+        '<button type="button" class="btn" data-doctor-late="'+esc(m.id)+'">Ainda não chegou</button>')+
+        '<button type="button" class="btn danger" data-doctor-remove="'+esc(m.id)+'">Tirar</button>':'')+'</div>';
+  }).join(''):'<p class="doctor-scale-empty">Nenhum médico escalado neste plantão.</p>';
+}
+function doctorScaleAutocomplete(){
+  const input=$('#doctorScaleSearch'),box=$('#doctorScaleResults');
+  const q=norm(input.value);
+  if(q.length<3){box.classList.remove('show');box.innerHTML='';return;}
+  const inScale=new Set(doctorScaleRows().map(m=>m.profissional_id));
+  const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&teamSearchText(p).includes(q)).slice(0,12);
+  box.innerHTML=(list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-doctor-add="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b><small>'+esc(p.nome_completo)+'</small></button>').join(''):
+    '<div class="autocomplete-empty">Nenhum médico encontrado.</div>')+'<button type="button" class="autocomplete-result" data-doctor-register="1"><b>+ CADASTRAR MÉDICO</b></button>';
+  box.classList.add('show');
+}
+async function addDoctorToScale(proId){
+  const p=professionals.find(x=>x.id===proId);
+  if(!p||!canEditOpenShift())return;
+  if(!currentPlantao)await ensurePlantaoForBook();
+  if(activeTeamRows().some(m=>m.profissional_id===p.id))return alert(displayName(p)+' já está escalado(a) neste plantão.');
+  await offline.userAction('Escalar médico no plantão',async()=>{
+    const {error}=await supabase.from('equipe_plantao').insert({
+      plantao_id:currentPlantao.id,profissional_id:p.id,nome_snapshot:p.nome_completo,funcao:'Médico',
+      tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,grupo_revezamento:null,revezamento_tipo_viatura:'USA',
+      status:'ATIVO',entrou_em:new Date().toISOString(),origem_escala:'ESCALA_MEDICA'
+    });
+    if(error)throw error;
+    return true;
+  });
+  $('#doctorScaleSearch').value='';$('#doctorScaleResults').classList.remove('show');
+  markOperationalDirty();
+  await loadAll(selectedDate());
+}
+async function updateDoctorRow(rowId,patch,label){
+  const row=team.find(m=>m.id===rowId);
+  if(!row||!canEditOpenShift())return;
+  if(patch.status==='INATIVO'&&memberIsBusy(row))return alert('Aguarde o fim da ocorrência para tirar este médico.');
+  await offline.userAction(label,async()=>{
+    const {error}=await supabase.from('equipe_plantao').update(patch).eq('id',row.id);
+    if(error)throw error;
+    return true;
+  });
+  markOperationalDirty();
+  await loadAll(selectedDate());
+}
+document.addEventListener('input',e=>{if(e.target?.id==='doctorScaleSearch')doctorScaleAutocomplete();});
+document.addEventListener('click',e=>{
+  const add=e.target.closest('[data-doctor-add]'),rm=e.target.closest('[data-doctor-remove]'),late=e.target.closest('[data-doctor-late]'),reg=e.target.closest('[data-doctor-register]');
+  if(!add&&!rm&&!late&&!reg)return;
+  e.preventDefault();
+  const run=add?addDoctorToScale(add.dataset.doctorAdd)
+    :rm?(confirm('Tirar este médico do plantão?')?updateDoctorRow(rm.dataset.doctorRemove,{status:'INATIVO',saiu_em:new Date().toISOString()},'Tirar médico do plantão'):Promise.resolve())
+    :late?updateDoctorRow(late.dataset.doctorLate,{status:'PREVISTO'},'Médico ainda não chegou')
+    :Promise.resolve(openQuickRegistration($('#doctorScaleSearch').value,'doctor',null,null));
+  run.catch(error=>alert(error.message||error));
+});
+
+// Janela Equipe rápida: mostrar FIXO/REVEZAMENTO e a situação da escala só quando
+// o nome escolhido não é o titular previsto (05/12).
+const presetPermutaChoices=new Map();
+function quickDriverScaleInfo(id){
+  const box=$('#qtDriverScaleInfo');
+  if(!box)return;
+  const titular=quickDriverReference?.profissional_id||null;
+  const scale=cachedDriverScale();
+  if(!id||id==='__REMOVE__'||id===titular||!scale||!isAnapolisVehicle(vehicleById(selectedTeamVehicle))){box.classList.add('hidden');box.innerHTML='';return;}
+  const own=scale.find(r=>r.profissional_id===id);
+  if(own){
+    box.className='quick-scale-info is-scale';
+    box.textContent='✔ Está na escala de hoje ('+scaleRowLabel(own)+'): troca de viatura, não é permuta.';
+    return;
+  }
+  const serving=new Set(internalScaleRows.filter(r=>r.plantao_id===currentPlantao?.id&&norm(r.status)==='ATIVO'&&r.profissional_id).map(r=>r.profissional_id));
+  const options=pendingTitulars(scale,anapolisDriverRows(),null,serving);
+  const preferred=options.find(r=>r.profissional_id===titular);
+  const ordered=preferred?[preferred,...options.filter(r=>r!==preferred)]:options;
+  box.className='quick-scale-info is-permuta';
+  box.innerHTML='<b>Fora da escala de hoje.</b> Está tirando o serviço de quem?'+
+    '<select id="qtDriverPermutaTitular"><option value="">Escolher depois</option>'+
+    ordered.map(r=>'<option value="'+esc(r.profissional_id)+'">⇄ Permuta por '+esc(scaleRowLabel(r))+'</option>').join('')+
+    '<option value="__EXTRA__">Extra / reforço (sem permuta)</option></select>';
+}
+function readQuickTeamExtras(){
+  const keys=[['driver','#qtDriverId'],['tech','#qtTechId'],['nurse','#qtNurseId']];
+  const notArrived=keys.filter(([key,sel])=>$('#teamModal [data-quick-not-arrived="'+key+'"]')?.checked&&$(sel).value&&$(sel).value!=='__REMOVE__')
+    .map(([,sel])=>$(sel).value);
+  const driverId=$('#qtDriverId').value,choice=$('#qtDriverPermutaTitular')?.value||'';
+  if(driverId&&choice){
+    const scale=cachedDriverScale()||[];
+    presetPermutaChoices.set(driverId,choice==='__EXTRA__'?{type:'EXTRA'}:{type:'PERMUTA',titular:scale.find(r=>r.profissional_id===choice)});
+  }
+  return {notArrived};
+}
+
 async function quickDriverSlot(v,plantao){
   if(!v||!isAnapolisVehicle(v)||!['usa','usb'].includes(quickModalMode(v)))return null;
   const ctx=activeScaleReference();
@@ -3362,6 +3582,8 @@ async function openTeamModal(vId){
   resetRegionalWhatsappImporter(v);
   quickDriverReference=reference;
   quickTeamInitial.clear();
+  $$('#teamModal [data-quick-not-arrived]').forEach(box=>{box.checked=false;});
+  if(!cachedDriverScale())todayDriverScale().catch(()=>{});
   const permuta=$('#qtDriverPermuta');
   const driverInput=$('#qtDriver');
   const driverId=$('#qtDriverId');
@@ -3487,8 +3709,10 @@ async function assignProfessionalToVehicle(proId,vId,funcao,source='EDICAO_RAPID
   return true;
 }
 async function saveQuickTeam(...args){
+  const extras=readQuickTeamExtras();
   const result=await offline.userAction('Salvar equipe da viatura',()=>saveQuickTeamLocal(...args));
   await reviewDriverPermutas();
+  if(extras.notArrived.length)await markNotArrived(extras.notArrived);
   return result;
 }
 async function saveQuickTeamLocal(){
@@ -5360,6 +5584,17 @@ async function openCrewReorganization(){
   $('#crewReorganizationReason').value='';$('#crewReorganizationRotate').checked=true;
   renderCrewReorganization();openModal('crewReorganizationModal');
 }
+function previousVehicleOf(m){
+  // Última anotação "Condutor fixo em X → revezamento" (feita ao mandar para o revezamento).
+  const notes=String(m.observacao||'').split('\n').reverse();
+  for(const line of notes){
+    const hit=line.match(/Condutor fixo em (.+?) → revezamento/);
+    if(hit){const v=vehicles.find(x=>norm(x.nome)===norm(hit[1]));if(v)return v;}
+  }
+  // Sem anotação: a viatura da escala do titular desta posição.
+  const ref=(cachedDriverScale()||bookDriverFixedRows||[]).find(r=>r.profissional_id===(m.titular_profissional_id||m.profissional_id));
+  return ref?vehicleByCode(ref.codigo_viatura)||null:null;
+}
 function renderCrewReorganization(){
   const type=$('#crewReorganizationType').value,mode=$('#crewReorganizationMode').value;
   const busy=busyVehicleByPerson(),active=activeTeamRows();
@@ -5394,16 +5629,35 @@ function renderCrewReorganization(){
       !allowedForField(m.profissionais,type==='USA'?'nurse':'tech');}).length;
     if(unqualified)$('#crewReorganizationSummary').textContent+=' '+unqualified+' integrante(s) da motolância não aparecem porque a habilitação de enfermagem não está confirmada no cadastro.';
   }
+  const optionsFor=m=>groupVehicles.filter(v=>{
+    const members=vehicleMembers(v),sameCall=busy.get(m.profissional_id)===v.id;
+    return (['base','noCrew'].includes(statusInfo(v).key)||sameCall)&&
+      (mode==='FIX'?members.some(clinical)&&!members.some(x=>teamRoleKey(x)==='driver'):
+        !members.some(clinical));
+  });
+  // Voltar do revezamento: cada condutor volta para a viatura onde estava
+  // (anotada ao ir para o revezamento, ou a da escala do titular). Quem não
+  // tem origem livre recebe a próxima viatura com enfermagem (05/12).
+  const fixSuggestions=new Map();
+  if(mode==='FIX'){
+    for(const m of candidates){
+      if(busy.has(m.profissional_id))continue;
+      const prev=previousVehicleOf(m);
+      if(prev&&!claimed.has(prev.id)&&optionsFor(m).some(v=>v.id===prev.id)){fixSuggestions.set(m.id,prev);claimed.add(prev.id);}
+    }
+    for(const m of candidates){
+      if(busy.has(m.profissional_id)||fixSuggestions.has(m.id))continue;
+      const free=optionsFor(m).find(v=>!claimed.has(v.id));
+      if(free){fixSuggestions.set(m.id,free);claimed.add(free.id);}
+    }
+    $('#crewReorganizationSummary').textContent='Cada condutor volta para a viatura onde estava. Para montar outro par, troque a viatura ao lado do nome.';
+  }
   $('#crewReorganizationList').innerHTML=candidates.map(m=>{
     const source=vehicleById(m.viatura_id),isBusy=busy.has(m.profissional_id);
-    const options=groupVehicles.filter(v=>{
-      const members=vehicleMembers(v),sameCall=busy.get(m.profissional_id)===v.id;
-      return (['base','noCrew'].includes(statusInfo(v).key)||sameCall)&&
-        (mode==='FIX'?members.some(clinical)&&!members.some(x=>teamRoleKey(x)==='driver'):
-          !members.some(clinical));
-    });
-    const suggested=['FIX','CLINICAL'].includes(mode)&&!isBusy?options.find(v=>!claimed.has(v.id)):null;
-    if(suggested)claimed.add(suggested.id);
+    const options=optionsFor(m);
+    let suggested=null;
+    if(mode==='FIX')suggested=fixSuggestions.get(m.id)||null;
+    else if(mode==='CLINICAL'&&!isBusy){suggested=options.find(v=>!claimed.has(v.id))||null;if(suggested)claimed.add(suggested.id);}
     const blocked=isBusy&&['CLINICAL','LEAVE'].includes(mode);
     const checked=!blocked&&(mode==='ROTATE'||!!suggested);
     const destination=mode==='ROTATE'?'Revezamento '+type:mode==='LEAVE'?'Saída do plantão':
@@ -7606,7 +7860,14 @@ $('#logoutBtn').onclick=()=>{
 $('#offlineRetry').onclick=()=>offline.retryConflicts().catch(error=>window.alert(error.message||error));
 $('#offlineConflicts').onclick=async event=>{
   const retry=event.target.closest('[data-conflict-retry]'),discard=event.target.closest('[data-conflict-discard]');
+  const discardAll=event.target.closest('[data-conflict-discard-all]');
   try{
+    if(discardAll){
+      const n=offline.status().conflicts.length;
+      if(!window.confirm('Descartar '+(n===1?'a ação que não foi aceita':'as '+n+' ações que não foram aceitas')+' pelo banco?\n\nO que já está gravado no banco não muda. As ações descartadas ficam guardadas em "Baixar cópia das pendências".'))return;
+      await offline.discardConflicts();
+      return;
+    }
     if(retry)await offline.retryConflicts(retry.dataset.conflictRetry);
     if(discard){
       const item=offline.status().conflicts.find(c=>c.id===discard.dataset.conflictDiscard);
@@ -7735,7 +7996,7 @@ $$('#expressPermutaModeButtons [data-permuta-mode]').forEach(button=>{
   button.onclick=()=>setExpressPermutaMode(button.dataset.permutaMode);
 });
 $('#saveExpressPermutaBtn').onclick=saveExpressPermuta;
-document.addEventListener('click',e=>{if(e.target.closest('[data-permuta-review]')){e.preventDefault();e.stopPropagation();reviewDriverPermutas();}},true);
+document.addEventListener('click',e=>{if(e.target.closest('[data-permuta-review]')){e.preventDefault();e.stopPropagation();reviewDriverPermutas({force:true});}},true);
 $('#removeExpressDriverBtn').onclick=removeExpressDriver;
 $('#regionalWhatsappParse').onclick=parseRegionalWhatsappIntoTeam;
 $('#regionalWhatsappApply').onclick=saveRegionalWhatsappIntoTeam;
@@ -7756,9 +8017,7 @@ $('#saveQuickRegisterBtn').onclick=saveQuickRegistration;
 
 window.addEventListener('beforeunload',e=>{
   const page=document.querySelector('.page.active')?.id||'';
-  const unconfirmedScalePage=page==='team'&&(
-    activeTeamScope()==='operational' ? operationalNeedsConfirmation() : internalNeedsConfirmation()
-  );
+  const unconfirmedScalePage=false;
   if(offline.status().busy||unsavedOperationalScale||unsavedInternalScale||unsavedBook||operatorNotes.pending()||anyDraftModalOpen()||unconfirmedScalePage){
     e.preventDefault();
     e.returnValue='';

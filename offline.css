@@ -38,3 +38,7 @@ body:has(.offline-saving)::after {
   padding: 12px 20px;
 }
 @media print { .offline-status, body:has(.offline-saving)::after { display: none; } }
+.offline-conflicts-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.offline-conflicts-bar .btn { margin: 0; }
+.offline-conflicts details { margin-top: 4px; }
+.offline-conflicts summary { cursor: pointer; font-size: 13px; color: #7c2d12; }

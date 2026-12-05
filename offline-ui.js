@@ -29,14 +29,24 @@ function renderConflicts(status) {
   if (!root) return;
   const list = status.conflicts || [];
   root.hidden = !list.length;
+  const wasOpen = !!root.querySelector('details[open]');
   root.replaceChildren();
   if (!list.length) return;
-  const title = document.createElement('p');
+  // Uma linha só; a lista fica recolhida (pedido do Leonardo, 05/12).
+  const bar = document.createElement('div');
+  bar.className = 'offline-conflicts-bar';
+  const title = document.createElement('span');
   title.className = 'offline-conflicts-title';
-  title.textContent = list.length === 1
-    ? 'Uma ação não foi aceita pelo banco. As outras continuam sendo enviadas.'
-    : list.length + ' ações não foram aceitas pelo banco. As outras continuam sendo enviadas.';
-  root.append(title);
+  title.textContent = list.length === 1 ? '1 ação não foi aceita pelo banco.' : list.length + ' ações não foram aceitas pelo banco.';
+  const all = document.createElement('button');
+  all.type = 'button'; all.className = 'btn danger'; all.dataset.conflictDiscardAll = '1';
+  all.textContent = list.length === 1 ? 'Descartar' : 'Descartar todas';
+  bar.append(title, all);
+  const details = document.createElement('details');
+  details.open = wasOpen;
+  const summary = document.createElement('summary');
+  summary.textContent = 'Ver quais são';
+  details.append(summary);
   for (const item of list) {
     const row = document.createElement('div');
     row.className = 'offline-conflict';
@@ -53,13 +63,9 @@ function renderConflicts(status) {
     discard.type = 'button'; discard.className = 'btn danger'; discard.dataset.conflictDiscard = item.id;
     discard.textContent = 'Descartar esta ação';
     row.append(text, retry, discard);
-    root.append(row);
+    details.append(row);
   }
-  if (status.waiting) {
-    const waiting = document.createElement('p');
-    waiting.textContent = status.waiting + ' ação(ões) ligada(s) a esta conferência aguardando. Elas seguem assim que você decidir.';
-    root.append(waiting);
-  }
+  root.append(bar, details);
 }
 export function renderOfflineStatus(status) {
   const panel = document.getElementById('offlineStatus');

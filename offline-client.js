@@ -580,6 +580,12 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
               lastError = 'Preparação do banco offline pendente de instalação.';
               break;
             }
+            if (/plantão foi encerrado/i.test(response.error.message || '')) {
+              // Ação de um plantão já encerrado nunca será aceita: arquivar sozinha
+              // (fica em "Baixar cópia das pendências") em vez de lotar a tela.
+              await archiveItems([item.id], 'Plantão já encerrado: ' + response.error.message);
+              continue;
+            }
             await updateItem(item.id, {error: response.error.message, errorCode: response.error.code, errorAt: new Date().toISOString()});
             blocked.push({id: item.id, print: footprint(item)});
             lastError = 'Uma ação precisa de conferência. As demais continuam sendo enviadas.';
@@ -628,6 +634,30 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     await synchronize();
   }
   // Descarta somente a ação em conflito. Ela fica guardada no arquivo de pendências.
+  async function archiveItems(ids, reason) {
+    const set = new Set(ids);
+    await lockedFresh(async () => {
+      const items = state.pending.filter(entry => set.has(entry.id));
+      if (!items.length) return;
+      state.archives.push({createdAt: new Date().toISOString(), reason, actions: items});
+      state.pending = state.pending.filter(entry => !set.has(entry.id)).map(entry => {
+        if (!set.has(entry.waitingFor)) return entry;
+        const {waitingFor, ...rest} = entry;
+        return rest;
+      });
+      await persist(state);
+    });
+  }
+  async function discardConflicts() {
+    if (flushing || action) throw new Error('Aguarde o envio ou a gravação atual antes de descartar.');
+    const ids = (state?.pending || []).filter(entry => entry.error).map(entry => entry.id);
+    if (!ids.length) return;
+    await archiveItems(ids, 'Descartadas pelo operador após conflito');
+    lastError = '';
+    notify();
+    onChange?.();
+    await synchronize();
+  }
   async function discardConflict(id) {
     if (flushing || action) throw new Error('Aguarde o envio ou a gravação atual antes de descartar.');
     await lockedFresh(async () => {
@@ -752,7 +782,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       try { await beforeAction?.(); return await transaction(label, callback); }
       finally { userActionInFlight = false; notify(); }
     },
-    status, fail, archivePending, exportPending, retryConflicts, discardConflict,
+    status, fail, archivePending, exportPending, retryConflicts, discardConflict, discardConflicts,
     afterCommit(callback) {
       if (!action) return false;
       action.afterCommit.push(callback);
