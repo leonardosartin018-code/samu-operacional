@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-56';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-56';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-57';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-57';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -3272,7 +3272,16 @@ function allowedForField(p,key){
 // sanitária, lavador), sem aviso (06/12). A função do cadastro só serve para
 // mostrar primeiro os nomes daquela função. Enfermagem e médico continuam
 // exigindo a habilitação do cadastro.
-function canTakeField(p,key){return ['driver','moto'].includes(key)||allowedForField(p,key)}
+function canTakeField(p,key){return ['driver','moto'].includes(key)||allowedForField(p,key)||techInNurseSlot(p,key)}
+// Enfermeira pode ficar na vaga de técnica sem aviso; técnica na vaga de
+// enfermeira é aceita, mas só depois de o operador confirmar (06/12).
+function techInNurseSlot(p,key){
+  return key==='nurse'&&!!p&&!allowedForField(p,'nurse')&&hasProfessionalFunction(p,'Técnico de Enfermagem');
+}
+function confirmTechInNurseSlot(p,key){
+  if(!techInNurseSlot(p,key))return true;
+  return confirm(displayName(p)+' é TÉCNICA(O) DE ENFERMAGEM, não enfermeira(o).\n\nContinuar mesmo assim e escalar na vaga de ENFERMEIRO?');
+}
 // Pessoal de base descentralizada (06/12): etiqueta na lista e ordem pela base
 // que está sendo escalada (descentralizada = eles primeiro; Anápolis = depois).
 function regionalPersonTag(p){
@@ -3297,9 +3306,11 @@ function sortByEscalationBase(list){
 }
 function searchForField(key,match,limit=15){
   const found=sortByEscalationBase(professionals.filter(match));
-  if(!['driver','moto'].includes(key))return found.filter(p=>allowedForField(p,key)).slice(0,limit);
+  if(!['driver','moto','nurse'].includes(key))return found.filter(p=>allowedForField(p,key)).slice(0,limit);
   const first=found.filter(p=>allowedForField(p,key));
-  return sortByEscalationBase([...first,...found.filter(p=>!first.includes(p))]).slice(0,limit);
+  const all=[...first,...found.filter(p=>!first.includes(p)&&canTakeField(p,key))];
+  // Na vaga de enfermeiro as enfermeiras vêm sempre antes das técnicas.
+  return (key==='nurse'?all:sortByEscalationBase(all)).slice(0,limit);
 }
 function currentByRole(vId,key){
   return activeTeamRows().find(m=>m.viatura_id===vId && (teamRoleKey(m)===key || (key==='tech'&&teamRoleKey(m)==='nurse'))) || null;
@@ -3405,6 +3416,7 @@ function showAutocomplete(box,list,key,input,hidden){
   box.classList.add('show');
   box.querySelectorAll('[data-prof]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.prof);
+    if(!confirmTechInNurseSlot(p,key))return;
     input.value=professionalLabel(p,key);
     hidden.value=p.id;
     hidden.dispatchEvent(new Event('change',{bubbles:true}));
@@ -5611,9 +5623,10 @@ function expressSearch(role,q){
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
   const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
   const n=norm(q);
-  const allowed=p=>role==='tech'?allowedForField(p,'tech'):allowedForField(p,'nurse');
+  const allowed=p=>role==='tech'?allowedForField(p,'tech'):canTakeField(p,'nurse');
   const selected=role==='tech'?expressTechSelected:expressNurseSelected;
-  const list=professionals.filter(p=>allowed(p)&&teamSearchText(p).includes(n)&&!selected.has(p.id)).slice(0,15);
+  const list=professionals.filter(p=>allowed(p)&&teamSearchText(p).includes(n)&&!selected.has(p.id))
+    .sort((a,b)=>Number(techInNurseSlot(a,role))-Number(techInNurseSlot(b,role))).slice(0,15);
   box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-exp-prof="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+' • '+esc(p.funcao_sistema)+'</small></button>').join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-exp-register="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
   box.querySelectorAll('[data-exp-prof]').forEach(b=>b.onclick=()=>{
@@ -5630,6 +5643,7 @@ function selectExpressProfessional(p,role){
     alert(displayName(p)+' já está selecionado para '+(role==='tech'?'USA':'USB')+'. Remova da outra lista antes de escolher esta função.');
     return;
   }
+  if(!confirmTechInNurseSlot(p,role))return;
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
   const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
   if(!selected.has(p.id))selected.set(p.id,{professional:p,mode:'REVEZAMENTO',vehicleId:''});
@@ -5717,7 +5731,7 @@ function validateExpressSelections(entries){
     if(!p?.id||!professionals.some(x=>x.id===p.id))throw new Error('Um dos profissionais selecionados não está disponível no cadastro. Atualize e confira.');
     if(people.has(p.id))throw new Error(displayName(p)+' está duplicado na seleção. Remova uma das entradas.');
     people.add(p.id);
-    if(!allowedForField(p,item.role))throw new Error(displayName(p)+' não possui função compatível com '+(item.role==='tech'?'USB':'USA')+'.');
+    if(!canTakeField(p,item.role))throw new Error(displayName(p)+' não possui função compatível com '+(item.role==='tech'?'USB':'USA')+'.');
     if(!['FIXO','REVEZAMENTO'].includes(item.mode))throw new Error('Escolha FIXO ou REVEZAMENTO para '+displayName(p)+'.');
     if(item.mode==='FIXO'){
       const v=vehicleById(item.vehicleId);

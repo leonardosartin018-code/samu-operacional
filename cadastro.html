@@ -216,6 +216,19 @@ async function saveIds(ids){
     if (old.length) patch.nomes_anteriores = [...new Set([...(p.nomes_anteriores || []), ...old])];
     const {data, error} = await client.from('profissionais').update(patch).eq('id', id).select().maybeSingle();
     if (error || !data) { fails.push(displayed(p) + ': ' + (error?.message || 'sem permissão para alterar')); continue; }
+    // Nome já conferido (trava do banco): a troca direta é desfeita pelo
+    // gatilho. Nesse caso grava pela conferência de nomes, que atualiza a trava.
+    const nameKeys = ['nome_completo', 'nome_de_guerra', 'nome_exibicao'];
+    const wanted = k => (k in e ? (String(e[k] ?? '').trim() || null) : data[k]);
+    if (nameKeys.some(k => k in e && wanted(k) !== (data[k] ?? null))) {
+      const rpc = await client.rpc('samu_conferir_nomes', {p_changes: [{
+        id, nome_completo: wanted('nome_completo'), nome_de_guerra: wanted('nome_de_guerra'), nome_exibicao: wanted('nome_exibicao'),
+        expected: nameKeys.map(k => data[k] ?? null), expected_funcao: data.funcao_sistema, funcao_sistema: data.funcao_sistema
+      }]});
+      if (rpc.error) { Object.assign(p, data); fails.push(displayed(p) + ': nome travado não mudou (' + rpc.error.message + ')'); continue; }
+      const again = await client.from('profissionais').select().eq('id', id).maybeSingle();
+      if (again.data) Object.assign(data, again.data);
+    }
     Object.assign(p, data); edits.delete(id); ok++;
   }
   saving = false;
