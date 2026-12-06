@@ -272,3 +272,26 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #saveBookBtn{background:#f97316!important;border-color:#ea580c!important;color:#fff!important;font-weight:900!important}
 #saveBookBtn:hover{background:#ea580c!important}
 .book-obs-register{justify-self:start;min-height:38px;padding:6px 18px;background:#f97316!important;border:1px solid #ea580c!important;color:#fff!important;font-weight:900!important}
+
+/* Quadro AVISOS E LEMBRETES DO RÁDIO ao lado das anotações (06/12). */
+.ops-top-grid.with-avisos{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,32%);gap:10px;align-items:start;margin-bottom:8px}
+.ops-top-grid .ops-top-left{min-width:0}
+.ops-top-grid.with-avisos .operator-notes-panel textarea{min-height:44px}
+.avisos-panel{display:flex;flex-direction:column;gap:6px;padding:10px;border:2px solid #d6dee5;border-radius:10px;background:#fff;max-height:340px;overflow:hidden}
+.avisos-panel.has-avisos{border-color:#e3b505;background:#fffdf3}
+.avisos-panel.needs-ack{border-color:#c2410c;animation:avisoBorda 1.4s ease-in-out infinite}
+@keyframes avisoBorda{50%{box-shadow:0 0 0 4px #fde68a}}
+.avisos-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.avisos-panel-head b{font-size:14px;color:#7a2e00;letter-spacing:.3px}
+.avisos-panel-head .btn{min-height:28px;padding:2px 10px;font-weight:800}
+.avisos-panel-sub{font-size:12px;color:#6b7a86}
+.avisos-panel-alert{font-size:12px;font-weight:800;color:#fff;background:#c2410c;border-radius:6px;padding:3px 8px}
+.avisos-panel-list{display:grid;gap:6px;overflow:auto;min-height:0}
+.aviso-item.compact{flex-direction:column;align-items:stretch;gap:6px;padding:6px 8px}
+.aviso-item.compact .aviso-text{font-size:13px}
+.aviso-item.compact .aviso-actions .btn{flex:1;min-height:28px;padding:2px 6px;font-size:12px}
+@media (max-width:1100px){.ops-top-grid.with-avisos{grid-template-columns:1fr}}
+.book-obs-registered{margin-top:6px}
+.book-obs-registered summary{cursor:pointer;font-size:12px;font-weight:700;color:#92400e}
+.book-obs-registered textarea{width:100%;min-height:90px;margin-top:4px}
+.book-obs-registered small{display:block;font-size:12px;color:#78350f}

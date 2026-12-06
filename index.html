@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130-offline-53">
-  <link rel="stylesheet" href="./offline.css?v=20261130-offline-53">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-53">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-53">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-54">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-54">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-54">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-54">
 </head>
 <body>
 
@@ -88,13 +88,17 @@
 
   <main>
     <section id="base" class="page active">
-      <section id="avisosBar" class="avisos-bar hidden" aria-live="polite"></section>
+      <div id="opsTopGrid" class="ops-top-grid">
+      <div class="ops-top-left">
       <section class="operator-notes-panel" aria-labelledby="operatorNotesTitle">
         <div class="operator-notes-heading"><label id="operatorNotesTitle" for="operatorNotes">Anotações do rádio</label><button id="saveOperatorNotes" type="button" class="btn">Salvar agora</button></div>
         <textarea id="operatorNotes" rows="2" maxlength="10000" placeholder="Anote avisos, pendências e informações para este plantão."></textarea>
         <small id="operatorNotesStatus" role="status" aria-live="polite">Salvamento automático</small>
       </section>
       <div id="summary" class="summary ops-summary"></div>
+      </div>
+      <aside id="avisosBar" class="avisos-panel hidden" aria-live="polite"></aside>
+      </div>
 
       <div class="ops-main-grid">
         <div class="ops-main-column">
@@ -392,7 +396,8 @@
         </div>
 
         <div class="book-config-grid">
-          <label class="book-config-wide book-obs-highlight"><span class="book-obs-title">📝 OBSERVAÇÕES DO SERVIÇO DO RÁDIO</span><small class="book-obs-help">Alterações durante o serviço (ex.: USB 03 baixada das 9h às 12h para troca de freio). Depois aperte REGISTRAR OBSERVAÇÃO.</small><textarea id="bookObs" rows="4" placeholder="Escreva aqui as alterações do serviço."></textarea><button type="button" id="registerBookObsBtn" class="btn book-obs-register">REGISTRAR OBSERVAÇÃO</button></label>
+          <div class="book-config-wide book-obs-highlight"><label for="bookObsNew" class="book-obs-title">📝 OBSERVAÇÕES DO SERVIÇO DO RÁDIO</label><small class="book-obs-help">Escreva uma alteração do serviço (ex.: USB 03 baixada das 9h às 12h para troca de freio) e aperte REGISTRAR OBSERVAÇÃO. Ela entra no Livro com a hora e aparece no quadro de avisos do Painel para o próximo serviço.</small><textarea id="bookObsNew" rows="3" maxlength="300" placeholder="Escreva aqui a alteração do serviço."></textarea><button type="button" id="registerBookObsBtn" class="btn book-obs-register">REGISTRAR OBSERVAÇÃO</button>
+          <details class="book-obs-registered"><summary>Ver / corrigir o texto completo das observações do Livro</summary><textarea id="bookObs" rows="5" placeholder="Nenhuma observação registrada."></textarea><small>Para corrigir, edite o texto acima e aperte SALVAR LIVRO.</small></details></div>
         </div>
 
         <div class="book-internal-editor">
@@ -1042,6 +1047,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-53"></script>
+<script type="module" src="./app.js?v=20261130-offline-54"></script>
 </body>
 </html>

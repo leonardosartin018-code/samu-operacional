@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-53';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-53';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-54';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-54';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -1012,35 +1012,42 @@ function avisoPrecisaCiente(a){
 function avisoQuem(){return profile?.nome||session?.user?.email||'OPERADOR'}
 function avisoHora(iso){return fmtDate(datetimeLocal(iso).slice(0,10))+' '+fmtTime(iso)}
 function renderAvisos(){
-  const bar=$('#avisosBar');if(!bar)return;
+  const box=$('#avisosBar');if(!box)return;
   const canEdit=isOperator()&&isOpenShift(currentPlantao);
-  bar.classList.toggle('hidden',!avisosDisponivel||(!avisos.length&&!canEdit));
+  const show=avisosDisponivel&&(avisos.length>0||canEdit);
+  box.classList.toggle('hidden',!show);
+  $('#opsTopGrid')?.classList.toggle('with-avisos',show);
   const pend=avisos.filter(avisoPrecisaCiente).length;
-  bar.classList.toggle('has-avisos',avisos.length>0);
-  bar.classList.toggle('needs-ack',pend>0);
-  bar.innerHTML=avisos.length
-    ? '<b>⚠ '+avisos.length+' AVISO'+(avisos.length>1?'S':'')+' EM ABERTO</b><span class="avisos-preview">'+
-        esc(avisos.slice(0,2).map(a=>(a.viatura_snapshot?a.viatura_snapshot+': ':'')+a.texto).join(' • ')+(avisos.length>2?' • …':''))+'</span>'+
-        (pend?'<em>'+pend+' sem ciente</em>':'')+'<button type="button" class="btn" data-avisos-open>VER AVISOS</button>'
-    : '<span class="avisos-empty">Avisos do serviço: nenhum em aberto</span><button type="button" class="btn" data-avisos-open>+ NOVO AVISO</button>';
-  bar.querySelector('[data-avisos-open]').onclick=openAvisos;
+  box.classList.toggle('has-avisos',avisos.length>0);
+  box.classList.toggle('needs-ack',pend>0);
+  box.innerHTML='<div class="avisos-panel-head"><b>📋 AVISOS E LEMBRETES DO RÁDIO</b>'+
+      (canEdit?'<button type="button" class="btn" data-avisos-open>+ NOVO</button>':'')+'</div>'+
+    '<small class="avisos-panel-sub">Alterações do serviço anterior e de hoje. Dê CIENTE; quando resolver, tire do quadro.</small>'+
+    (pend?'<div class="avisos-panel-alert">⚠ '+pend+' aviso'+(pend>1?'s':'')+' sem ciente deste serviço</div>':'')+
+    '<div class="avisos-panel-list">'+(avisos.length?avisos.map(a=>avisoItemHtml(a,canEdit,true)).join(''):'<p class="avisos-none">Nenhum aviso em aberto.</p>')+'</div>';
+  box.querySelector('[data-avisos-open]')?.addEventListener('click',openAvisos);
+  bindAvisoButtons(box);
   if($('#avisosModal')?.classList.contains('show'))renderAvisosList();
+}
+function avisoItemHtml(a,canEdit,compact=false){
+  const pend=avisoPrecisaCiente(a);
+  return '<div class="aviso-item'+(pend?' needs-ack':'')+(compact?' compact':'')+'">'+
+    '<div class="aviso-text">'+(a.viatura_snapshot?'<b>'+esc(a.viatura_snapshot)+'</b> ':'')+esc(a.texto)+
+    '<small>'+esc(a.criado_por||'—')+' • '+esc(avisoHora(a.criado_em))+
+    (a.ciente_em?' • ciente: '+esc(a.ciente_por||'—')+' '+esc(fmtTime(a.ciente_em)):'')+'</small></div>'+
+    (canEdit?'<div class="aviso-actions">'+(pend?'<button type="button" class="btn aviso-ciente" data-aviso-ciente="'+esc(a.id)+'">CIENTE</button>':'')+
+      '<button type="button" class="btn aviso-resolvido" data-aviso-resolver="'+esc(a.id)+'">RESOLVIDO</button></div>':'')+
+  '</div>';
+}
+function bindAvisoButtons(root){
+  root.querySelectorAll('[data-aviso-ciente]').forEach(b=>b.onclick=()=>avisoCiente(b.dataset.avisoCiente));
+  root.querySelectorAll('[data-aviso-resolver]').forEach(b=>b.onclick=()=>avisoResolver(b.dataset.avisoResolver));
 }
 function renderAvisosList(){
   const canEdit=isOperator()&&isOpenShift(currentPlantao);
-  $('#avisosList').innerHTML=avisos.length?avisos.map(a=>{
-    const pend=avisoPrecisaCiente(a);
-    return '<div class="aviso-item'+(pend?' needs-ack':'')+'">'+
-      '<div class="aviso-text">'+(a.viatura_snapshot?'<b>'+esc(a.viatura_snapshot)+'</b> ':'')+esc(a.texto)+
-      '<small>Lançado por '+esc(a.criado_por||'—')+' em '+esc(avisoHora(a.criado_em))+
-      (a.ciente_em?' • Ciente: '+esc(a.ciente_por||'—')+' em '+esc(avisoHora(a.ciente_em)):'')+'</small></div>'+
-      (canEdit?'<div class="aviso-actions">'+(pend?'<button type="button" class="btn aviso-ciente" data-aviso-ciente="'+esc(a.id)+'">CIENTE</button>':'')+
-        '<button type="button" class="btn aviso-resolvido" data-aviso-resolver="'+esc(a.id)+'">RESOLVIDO</button></div>':'')+
-    '</div>';
-  }).join(''):'<p class="avisos-none">Nenhum aviso em aberto.</p>';
+  $('#avisosList').innerHTML=avisos.length?avisos.map(a=>avisoItemHtml(a,canEdit)).join(''):'<p class="avisos-none">Nenhum aviso em aberto.</p>';
   $('#avisosNew').classList.toggle('hidden',!canEdit);
-  $$('#avisosList [data-aviso-ciente]').forEach(b=>b.onclick=()=>avisoCiente(b.dataset.avisoCiente));
-  $$('#avisosList [data-aviso-resolver]').forEach(b=>b.onclick=()=>avisoResolver(b.dataset.avisoResolver));
+  bindAvisoButtons($('#avisosList'));
 }
 function openAvisos(){
   const sel=$('#avisoViatura');
@@ -1049,6 +1056,7 @@ function openAvisos(){
   $('#avisoTexto').value='';
   renderAvisosList();
   openModal('avisosModal');
+  setTimeout(()=>$('#avisoTexto')?.focus(),50);
 }
 async function appendBookLine(line){
   return offline.userAction('Lançar aviso no Livro',async()=>{
@@ -1066,6 +1074,18 @@ async function appendBookLine(line){
     renderBook();
   });
 }
+// Registra a alteração: entra no Livro com a hora e, se o quadro existir, vira aviso.
+async function avisoCriar(texto,v=null){
+  if(avisosDisponivel){
+    const {error}=await remoteSupabase.from('avisos_servico').insert({
+      texto,viatura_id:v?.id||null,viatura_snapshot:v?(v.nome||v.codigo):null,
+      criado_por:avisoQuem(),plantao_id:currentPlantao.id
+    });
+    if(error)throw error;
+  }
+  await appendBookLine(fmtTime(new Date().toISOString())+' — '+(v?(v.nome||v.codigo)+': ':'')+texto);
+  if(avisosDisponivel){await loadAvisos();announceChange();}
+}
 async function avisoSalvar(){
   if(!isOperator()||!isOpenShift(currentPlantao))return;
   const texto=$('#avisoTexto').value.trim();
@@ -1073,15 +1093,23 @@ async function avisoSalvar(){
   const v=vehicleById($('#avisoViatura').value);
   const btn=$('#avisoSalvarBtn');btn.disabled=true;
   try{
-    const {error}=await remoteSupabase.from('avisos_servico').insert({
-      texto,viatura_id:v?.id||null,viatura_snapshot:v?(v.nome||v.codigo):null,
-      criado_por:avisoQuem(),plantao_id:currentPlantao.id
-    });
-    if(error)throw error;
-    await appendBookLine(fmtTime(new Date().toISOString())+' — '+(v?(v.nome||v.codigo)+': ':'')+texto);
+    await avisoCriar(texto,v);
     $('#avisoTexto').value='';
-    await loadAvisos();announceChange();
+    closeModal('avisosModal');
   }catch(error){alert('Não foi possível salvar o aviso: '+(error.message||error));}
+  finally{btn.disabled=false}
+}
+async function registerBookObservation(){
+  if(!canEditOpenShift())return;
+  const input=$('#bookObsNew'),texto=input.value.trim();
+  if(!texto)return alert('Escreva a observação antes de registrar.');
+  const btn=$('#registerBookObsBtn');btn.disabled=true;btn.textContent='REGISTRANDO…';
+  try{
+    await avisoCriar(texto);
+    input.value='';
+    btn.textContent='✓ REGISTRADA';
+    setTimeout(()=>{if(!btn.disabled)btn.textContent='REGISTRAR OBSERVAÇÃO'},2500);
+  }catch(error){alert('Não foi possível registrar a observação: '+(error.message||error));btn.textContent='REGISTRAR OBSERVAÇÃO';}
   finally{btn.disabled=false}
 }
 async function avisoCiente(id){
@@ -1104,7 +1132,7 @@ async function avisoResolver(id){
   await loadAvisos();announceChange();
 }
 $('#avisoSalvarBtn').onclick=avisoSalvar;
-$('#registerBookObsBtn')?.addEventListener('click',e=>{e.preventDefault();saveBook();});
+$('#registerBookObsBtn')?.addEventListener('click',e=>{e.preventDefault();registerBookObservation();});
 
 function renderAll(){
   const expanded=new Set([...document.querySelectorAll('details[data-fold-key][open]')].map(el=>el.dataset.foldKey));
@@ -4695,7 +4723,6 @@ async function undoReturningLocal(button){
     alert('Não foi possível corrigir o retorno: '+(error.message||error));
   }finally{
     button.disabled=false;
-    if(register){register.disabled=false;if(register.textContent==='REGISTRANDO…')register.textContent='REGISTRAR OBSERVAÇÃO';}
   }
 }
 async function rosterForOccurrence(occ){
@@ -7033,7 +7060,6 @@ async function saveBookLocal(){
   if(!canEditOpenShift())return;
   const button=$('#saveBookBtn');
   if(button.disabled)return;
-  const register=$('#registerBookObsBtn');if(register){register.disabled=true;register.textContent='REGISTRANDO…';}
   const observations=$('#bookObs');
   const draft=observations.value;
   button.disabled=true;
@@ -7055,7 +7081,6 @@ async function saveBookLocal(){
     unsavedBook=observations.value!==draft;
     renderBook();
     setSync('Livro salvo.');
-    if(register){register.textContent='✓ REGISTRADA';setTimeout(()=>{if(!register.disabled)register.textContent='REGISTRAR OBSERVAÇÃO'},2500);}
   }catch(error){
     alert('Não foi possível salvar o Livro: '+(error.message||error));
   }finally{
