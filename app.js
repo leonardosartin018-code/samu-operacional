@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-47';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-47';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-48';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-48';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -4257,7 +4257,10 @@ function openOccurrenceModal(vId=null){
   if(!currentPlantao)return alert('Selecione um plantão antes de lançar ocorrência.');
   selectedVehicle=vId;
   populateVehicleSelect($('#occVehicleSelect'),vId,true);
-  $('#occModalTitle').textContent=vId?'Acionar '+(vehicleById(vId)?.nome||'viatura'):'Lançar ocorrência manual';
+  $('#occModalTitle').textContent=vId?'ACIONANDO '+(vehicleById(vId)?.nome||'viatura').toUpperCase():'Lançar ocorrência manual';
+  // Acionamento pelo card (06/12): a viatura já foi escolhida e a saída é agora;
+  // some o campo de viatura e de horário, e o título fica em destaque.
+  $('#occModal').classList.toggle('dispatch-fixed-vehicle',!!vId);
   $('#occNumber').value='';$('#occNature').value='';$('#occBairro').value='';$('#occDestino').value='';$('#occEndereco').value='';$('#occObs').value='';$('#occStart').value=datetimeLocal(new Date().toISOString());
   resetRegulationImport();
   duplicateAddressRows=null;duplicateAddressSignature='';
@@ -4302,7 +4305,8 @@ async function saveOccurrenceLocal(){
         changes+'\n\nEssa escolha será registrada somente nesta ocorrência. Deseja acionar?'))return;
     }
   }
-  const startInput=$('#occStart').value;
+  // Acionamento pelo card: a saída é a hora em que se confirma.
+  const startInput=$('#occModal').classList.contains('dispatch-fixed-vehicle')?datetimeLocal(new Date().toISOString()):$('#occStart').value;
   if(!startInput)return alert('Informe a data e hora de saída.');
   const now=new Date(startInput).toISOString();
   if(Date.parse(now)>Date.now()+120000)return alert('A saída não pode estar no futuro. Confira a data e hora.');
