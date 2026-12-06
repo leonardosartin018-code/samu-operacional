@@ -189,3 +189,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #occModal.dispatch-fixed-vehicle .dialog-kicker{display:none!important}
 #occModal.dispatch-fixed-vehicle .dialog-head h2{background:#ffd60a;color:#0b3d91;font-size:24px;font-weight:900;
   letter-spacing:.5px;padding:8px 16px;border-radius:8px;border:2px solid #0b3d91;display:inline-block;margin:0}
+
+/* 06/12: sem botão "Acesso do computador" (evita desautorizar o PC do rádio sem querer). */
+#deviceSessionMenu{display:none!important}
