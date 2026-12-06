@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-52';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-52';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-53';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-53';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -1104,6 +1104,7 @@ async function avisoResolver(id){
   await loadAvisos();announceChange();
 }
 $('#avisoSalvarBtn').onclick=avisoSalvar;
+$('#registerBookObsBtn')?.addEventListener('click',e=>{e.preventDefault();saveBook();});
 
 function renderAll(){
   const expanded=new Set([...document.querySelectorAll('details[data-fold-key][open]')].map(el=>el.dataset.foldKey));
@@ -4694,6 +4695,7 @@ async function undoReturningLocal(button){
     alert('Não foi possível corrigir o retorno: '+(error.message||error));
   }finally{
     button.disabled=false;
+    if(register){register.disabled=false;if(register.textContent==='REGISTRANDO…')register.textContent='REGISTRAR OBSERVAÇÃO';}
   }
 }
 async function rosterForOccurrence(occ){
@@ -7031,6 +7033,7 @@ async function saveBookLocal(){
   if(!canEditOpenShift())return;
   const button=$('#saveBookBtn');
   if(button.disabled)return;
+  const register=$('#registerBookObsBtn');if(register){register.disabled=true;register.textContent='REGISTRANDO…';}
   const observations=$('#bookObs');
   const draft=observations.value;
   button.disabled=true;
@@ -7052,6 +7055,7 @@ async function saveBookLocal(){
     unsavedBook=observations.value!==draft;
     renderBook();
     setSync('Livro salvo.');
+    if(register){register.textContent='✓ REGISTRADA';setTimeout(()=>{if(!register.disabled)register.textContent='REGISTRAR OBSERVAÇÃO'},2500);}
   }catch(error){
     alert('Não foi possível salvar o Livro: '+(error.message||error));
   }finally{
