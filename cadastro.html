@@ -34,7 +34,8 @@
   td input.changed,td select.changed{border-color:#f97316;background:#fff7ed}
   td select{width:100%;padding:6px;border:1px solid #c9d8e1;border-radius:6px;font-size:13px}
   .funcs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px 8px;font-size:11px}
-  .funcs label{display:flex;gap:3px;align-items:center;white-space:nowrap}
+  .funcs label,.bases label{display:flex;gap:3px;align-items:center;white-space:nowrap}
+  .bases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px 6px;font-size:11px}
   .tag{display:inline-block;margin-top:3px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:800}
   .tag.dup{background:#fef3c7;color:#92400e;border:1px solid #f59e0b}
   .tag.old{background:#eef2f6;color:var(--muted);font-weight:600}
@@ -54,8 +55,9 @@
 </header>
 <div class="bar" id="bar" hidden>
   <div class="tabs" id="tabs"></div>
-  <input type="search" id="search" placeholder="Pesquisar nome completo, nome de guerra ou nome antigo">
+  <input type="search" id="search" placeholder="Pesquisar nome, nome antigo ou telefone">
   <label class="chk"><input type="checkbox" id="onlyDup"> Só nomes repetidos</label>
+  <label class="chk"><input type="checkbox" id="noPhone"> Só sem telefone</label>
   <button type="button" class="save-all" id="saveAll" disabled>SALVAR ALTERAÇÕES (0)</button>
 </div>
 <main>
@@ -75,12 +77,14 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fold = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const FUNCS = PROFESSIONAL_FUNCTIONS.map(([v]) => v);
+const BASES = ['Abadiânia','Alexânia','Cocalzinho','Corumbá','Goianápolis','Jaranápolis','Pirenópolis','Terezópolis'];
 const SHORT = {'Rádio-operador':'Rádio','Técnico de Enfermagem':'Técnico','Motolância':'Moto'};
 const GROUPS = [
   {key:'Condutor', label:'Condutores', test:p => p.ativo !== false && main(p) === 'Condutor'},
   {key:'Técnico de Enfermagem', label:'Técnicos', test:p => p.ativo !== false && main(p) === 'Técnico de Enfermagem'},
   {key:'Enfermeiro', label:'Enfermeiros', test:p => p.ativo !== false && main(p) === 'Enfermeiro'},
   {key:'Médico', label:'Médicos', test:p => p.ativo !== false && main(p) === 'Médico'},
+  {key:'regionais', label:'Bases descentralizadas', test:p => p.ativo !== false && !!p.base_descentralizada},
   {key:'outros', label:'Rádio / TARM / outros', test:p => p.ativo !== false && !['Condutor','Técnico de Enfermagem','Enfermeiro','Médico'].includes(main(p))},
   {key:'inativos', label:'Inativos', test:p => p.ativo === false}
 ];
@@ -117,11 +121,12 @@ function render(){
   const q = fold($('#search').value);
   const onlyDup = $('#onlyDup').checked;
   const list = rows.filter(p => g.test(current(p)) || edits.has(p.id) && g.test(p))
-    .filter(p => !q || fold([p.nome_completo, p.nome_de_guerra, p.nome_exibicao, ...(p.nomes_anteriores || [])].join(' ')).includes(q))
+    .filter(p => !q || fold([p.nome_completo, p.nome_de_guerra, p.nome_exibicao, p.telefone, ...(p.nomes_anteriores || [])].join(' ')).includes(q))
     .filter(p => !onlyDup || isDup(current(p)))
+    .filter(p => !$('#noPhone').checked || !current(p).telefone)
     .sort((a, b) => fold(displayed(current(a))).localeCompare(fold(displayed(current(b))), 'pt-BR'));
   $('#list').innerHTML = '<p class="count">' + list.length + ' profissional(is) em ' + esc(g.label) + '. Edite, depois aperte SALVAR na linha ou SALVAR ALTERAÇÕES no topo.</p>' +
-    '<table><thead><tr><th style="width:26%">Nome completo</th><th style="width:15%">Nome de guerra</th><th style="width:15%">Nome nos cards</th><th style="width:13%">Função principal</th><th>Também pode atuar como</th><th style="width:60px">Ativo</th><th style="width:80px"></th></tr></thead><tbody>' +
+    '<table><thead><tr><th style="width:20%">Nome completo</th><th style="width:11%">Nome de guerra</th><th style="width:11%">Nome nos cards</th><th style="width:10%">Função principal</th><th>Também pode atuar como</th><th style="width:150px">Telefone</th><th style="width:170px">Base descentralizada</th><th style="width:60px">Ativo</th><th style="width:80px"></th></tr></thead><tbody>' +
     list.map(p => rowHtml(p, isDup)).join('') + '</tbody></table>';
   bind();
   updateSaveAll();
@@ -140,6 +145,8 @@ function rowHtml(p, isDup){
     '<td><select data-f="funcao_sistema" class="' + ch('funcao_sistema') + '">' + FUNCS.map(f => '<option' + (main(c) === f ? ' selected' : '') + '>' + esc(f) + '</option>').join('') +
       (FUNCS.includes(main(c)) ? '' : '<option selected>' + esc(c.funcao_sistema || '') + '</option>') + '</select></td>' +
     '<td><div class="funcs">' + FUNCS.map(f => '<label><input type="checkbox" data-func="' + esc(f) + '"' + (funcs.includes(f) ? ' checked' : '') + (main(c) === f ? ' disabled' : '') + '>' + esc(SHORT[f] || f) + '</label>').join('') + '</div></td>' +
+    '<td><input type="text" data-f="telefone" class="' + ch('telefone') + '" value="' + esc(c.telefone) + '" placeholder="(62) 9…" inputmode="tel"></td>' +
+    '<td><div class="bases">' + BASES.map(b => '<label><input type="checkbox" data-base="' + esc(b) + '"' + ((c.bases_atuacao || []).includes(b) ? ' checked' : '') + '>' + esc(b) + '</label>').join('') + '</div></td>' +
     '<td><input type="checkbox" data-f="ativo"' + (c.ativo !== false ? ' checked' : '') + ' title="Desmarque para tirar da lista (não apaga o histórico)"></td>' +
     '<td class="act"><button type="button" data-save' + (dirty ? '' : ' disabled') + '>SALVAR</button></td></tr>';
 }
@@ -147,8 +154,9 @@ function rowHtml(p, isDup){
 function setEdit(id, field, value){
   const p = rows.find(x => x.id === id);
   const e = {...(edits.get(id) || {})};
-  const orig = field === 'funcoes_habilitadas' ? JSON.stringify(normalizeProfessionalFunctions(p.funcoes_habilitadas, p.funcao_sistema)) : (p[field] ?? '');
-  const val = field === 'funcoes_habilitadas' ? JSON.stringify(value) : (value ?? '');
+  const asText = (f, v) => f === 'funcoes_habilitadas' ? JSON.stringify(v) : f === 'bases_atuacao' ? JSON.stringify(v || []) : f === 'base_descentralizada' ? String(!!v) : (v ?? '');
+  const orig = field === 'funcoes_habilitadas' ? JSON.stringify(normalizeProfessionalFunctions(p.funcoes_habilitadas, p.funcao_sistema)) : asText(field, p[field]);
+  const val = asText(field, value);
   if (String(val) === String(orig)) delete e[field]; else e[field] = value;
   if (Object.keys(e).length) edits.set(id, e); else edits.delete(id);
   const tr = document.querySelector('tr[data-id="' + id + '"]');
@@ -174,6 +182,11 @@ function bind(){
       const c = current(rows.find(x => x.id === id));
       const chosen = [...tr.querySelectorAll('[data-func]:checked')].map(x => x.dataset.func);
       setEdit(id, 'funcoes_habilitadas', normalizeProfessionalFunctions(chosen, c.funcao_sistema));
+    });
+    tr.querySelectorAll('[data-base]').forEach(cb => cb.onchange = () => {
+      const chosen = [...tr.querySelectorAll('[data-base]:checked')].map(x => x.dataset.base);
+      setEdit(id, 'bases_atuacao', chosen.length ? chosen : null);
+      setEdit(id, 'base_descentralizada', chosen.length > 0);
     });
     tr.querySelector('[data-save]').onclick = () => saveIds([id]);
   });
@@ -215,6 +228,7 @@ async function saveIds(ids){
 $('#saveAll').onclick = () => saveIds([...edits.keys()]);
 $('#search').oninput = render;
 $('#onlyDup').onchange = render;
+$('#noPhone').onchange = render;
 window.addEventListener('beforeunload', e => { if (edits.size) { e.preventDefault(); e.returnValue = ''; } });
 
 async function start(){
@@ -224,7 +238,7 @@ async function start(){
     return;
   }
   const {data, error} = await client.from('profissionais')
-    .select('id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,ativo')
+    .select('id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,ativo,telefone,base_descentralizada,bases_atuacao')
     .order('nome_completo');
   if (error) return status('Não foi possível carregar: ' + error.message, 'err');
   rows = data || [];

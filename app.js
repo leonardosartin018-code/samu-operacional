@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-55';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-55';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-56';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-56';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -806,7 +806,7 @@ function requestCloseModal(id){
 async function ensureProfessionals(){
   if(professionals.length) return professionals;
   const {data,error}=await supabase.from('profissionais')
-    .select('id,legacy_id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,categoria_origem,topico_ntfy,ativo')
+    .select('id,legacy_id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,categoria_origem,topico_ntfy,ativo,base_descentralizada,bases_atuacao')
     .eq('ativo',true)
     .order('nome_completo');
   if(error) throw error;
@@ -3273,11 +3273,33 @@ function allowedForField(p,key){
 // mostrar primeiro os nomes daquela função. Enfermagem e médico continuam
 // exigindo a habilitação do cadastro.
 function canTakeField(p,key){return ['driver','moto'].includes(key)||allowedForField(p,key)}
+// Pessoal de base descentralizada (06/12): etiqueta na lista e ordem pela base
+// que está sendo escalada (descentralizada = eles primeiro; Anápolis = depois).
+function regionalPersonTag(p){
+  if(!p?.base_descentralizada)return '';
+  const bases=(p.bases_atuacao||[]).filter(Boolean).join(' / ').toUpperCase();
+  return '<span class="regional-person-tag">BASE DESCENTRALIZADA'+(bases?' · '+esc(bases):'')+'</span>';
+}
+function escalationVehicle(){
+  return $('#teamModal')?.classList.contains('show')?vehicleById(selectedTeamVehicle):null;
+}
+function sortByEscalationBase(list){
+  const v=escalationVehicle();
+  const regional=!!v&&!isAnapolisVehicle(v);
+  const base=norm(v?.bases?.nome);
+  const rank=p=>{
+    const isReg=!!p.base_descentralizada;
+    if(!regional)return isReg?1:0;
+    if(isReg&&(p.bases_atuacao||[]).some(b=>norm(b)===base))return 0;
+    return isReg?1:2;
+  };
+  return list.map((p,i)=>[p,i]).sort((a,b)=>rank(a[0])-rank(b[0])||a[1]-b[1]).map(x=>x[0]);
+}
 function searchForField(key,match,limit=15){
-  const found=professionals.filter(match);
+  const found=sortByEscalationBase(professionals.filter(match));
   if(!['driver','moto'].includes(key))return found.filter(p=>allowedForField(p,key)).slice(0,limit);
   const first=found.filter(p=>allowedForField(p,key));
-  return [...first,...found.filter(p=>!first.includes(p))].slice(0,limit);
+  return sortByEscalationBase([...first,...found.filter(p=>!first.includes(p))]).slice(0,limit);
 }
 function currentByRole(vId,key){
   return activeTeamRows().find(m=>m.viatura_id===vId && (teamRoleKey(m)===key || (key==='tech'&&teamRoleKey(m)==='nurse'))) || null;
@@ -3378,7 +3400,7 @@ function openQuickRegistration(name,key,input,hidden){
 }
 function showAutocomplete(box,list,key,input,hidden){
   box.innerHTML=list.length
-    ? list.map(p=>'<button type="button" class="autocomplete-result" data-prof="'+p.id+'"><b>'+esc(professionalLabel(p,key))+'</b><small>'+esc(p.funcao_sistema||'')+'</small></button>').join('')
+    ? list.map(p=>'<button type="button" class="autocomplete-result" data-prof="'+p.id+'"><b>'+esc(professionalLabel(p,key))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.funcao_sistema||'')+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional encontrado. Use o botão CADASTRAR acima para incluir este nome.</div>';
   box.classList.add('show');
   box.querySelectorAll('[data-prof]').forEach(b=>b.onclick=()=>{
@@ -3697,7 +3719,7 @@ function doctorScaleAutocomplete(){
   if(q.length<3){box.classList.remove('show');box.innerHTML='';return;}
   const inScale=new Set(doctorScaleRows().map(m=>m.profissional_id));
   const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&teamSearchText(p).includes(q)).slice(0,12);
-  box.innerHTML=(list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-doctor-add="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b><small>'+esc(p.nome_completo)+'</small></button>').join(''):
+  box.innerHTML=(list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-doctor-add="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+'</small></button>').join(''):
     '<div class="autocomplete-empty">Nenhum médico encontrado.</div>')+'<button type="button" class="autocomplete-result" data-doctor-register="1"><b>+ CADASTRAR MÉDICO</b></button>';
   box.classList.add('show');
 }
@@ -5377,7 +5399,7 @@ function expressPermutaAutocomplete(){
   const titularId=selectedExpressPermutaRow?.profissional_id;
   const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&teamSearchText(p).includes(q));
   box.innerHTML=list.length
-    ? list.map(p=>'<button type="button" class="autocomplete-result" data-express-perm-pro="'+p.id+'"><b>'+esc(professionalLabel(p,'driver'))+'</b><small>'+esc(p.funcao_sistema||'')+' • '+esc(p.nome_completo)+'</small></button>').join('')
+    ? list.map(p=>'<button type="button" class="autocomplete-result" data-express-perm-pro="'+p.id+'"><b>'+esc(professionalLabel(p,'driver'))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.funcao_sistema||'')+' • '+esc(p.nome_completo)+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional compatível encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
   box.querySelectorAll('[data-express-perm-pro]').forEach(b=>b.onclick=()=>{
@@ -5592,7 +5614,7 @@ function expressSearch(role,q){
   const allowed=p=>role==='tech'?allowedForField(p,'tech'):allowedForField(p,'nurse');
   const selected=role==='tech'?expressTechSelected:expressNurseSelected;
   const list=professionals.filter(p=>allowed(p)&&teamSearchText(p).includes(n)&&!selected.has(p.id)).slice(0,15);
-  box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-exp-prof="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b><small>'+esc(p.nome_completo)+' • '+esc(p.funcao_sistema)+'</small></button>').join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-exp-register="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
+  box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-exp-prof="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+' • '+esc(p.funcao_sistema)+'</small></button>').join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-exp-register="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
   box.querySelectorAll('[data-exp-prof]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.expProf);
@@ -6823,7 +6845,7 @@ function internalAutocomplete(code,q,root=document){
       String(a.nome_completo).localeCompare(String(b.nome_completo),'pt-BR')).slice(0,15);
   const input=root.querySelector('[data-int-search="'+code+'"]'),idEl=root.querySelector('[data-int-id="'+code+'"]');
   box.innerHTML=list.length
-    ? list.map(p=>'<button type="button" class="autocomplete-result" data-int-prof="'+p.id+'"><b>'+esc(professionalLabel(p,'other'))+'</b><small>'+esc(professionalFunctions(p).join(' / '))+'</small></button>').join('')
+    ? list.map(p=>'<button type="button" class="autocomplete-result" data-int-prof="'+p.id+'"><b>'+esc(professionalLabel(p,'other'))+'</b>'+regionalPersonTag(p)+'<small>'+esc(professionalFunctions(p).join(' / '))+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
   box.querySelectorAll('[data-int-prof]').forEach(b=>b.onclick=()=>{

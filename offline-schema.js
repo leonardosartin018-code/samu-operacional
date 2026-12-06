@@ -232,7 +232,10 @@ export const OFFLINE_SCHEMA = {
       "atualizado_em",
       "observacao",
       "criado_em",
-      "alterado_em"
+      "alterado_em",
+      "telefone",
+      "base_descentralizada",
+      "bases_atuacao"
     ],
     "defaults": {
       "funcoes_habilitadas": [],
