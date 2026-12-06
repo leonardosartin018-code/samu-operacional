@@ -9,16 +9,23 @@ export function createOperatorNotes({input,status,button,storage,getUserId,save,
     clearTimeout(timer);
     if(!dirty||!editable||!shift||busy)return;
     const id=shift.id,draftKey=key,value=input.value,expected=base;
+    const typing=typeof document!=='undefined'&&document.activeElement===input;
+    const caret=typing?[input.selectionStart,input.selectionEnd]:null;
     busy=true;button.disabled=true;message('Salvando anotação…');
     try{
       await save({id,value,base:expected});
       if(shift?.id!==id)return;
       base=value||null;
       dirty=input.value!==value;
-      if(!dirty){try{storage.removeItem(draftKey);}catch{}message('Salvo neste computador · sincronização automática');}
+      if(!dirty){try{storage.removeItem(draftKey);}catch{}message('Salvo');}
       else{stash();schedule();}
     }catch(error){message('Não salvo: '+(error.message||error)+'. Seu texto continua aqui.');}
-    finally{busy=false;button.disabled=!editable;}
+    finally{
+      busy=false;button.disabled=!editable;
+      if(caret&&typeof document!=='undefined'&&document.activeElement!==input){
+        setTimeout(()=>{try{input.focus({preventScroll:true});input.setSelectionRange(caret[0],caret[1]);}catch{}},0);
+      }
+    }
   }
   input.addEventListener('input',()=>{dirty=true;if(stash())message('Rascunho guardado neste computador');schedule();});
   input.addEventListener('blur',flush);
@@ -31,7 +38,9 @@ export function createOperatorNotes({input,status,button,storage,getUserId,save,
       editable=!!canEdit;
       input.readOnly=!editable;button.disabled=!editable||busy;
       const nextKey='samu:operator-notes:'+String(getUserId()||'')+':'+String(next?.id||'');
-      if(nextKey===key&&dirty)return;
+      if(nextKey===key&&(dirty||busy))return;
+      // Mesmo plantão e o rádio está escrevendo: não troca o texto do campo.
+      if(nextKey===key&&typeof document!=='undefined'&&document.activeElement===input)return;
       clearTimeout(timer);shift=next;dirty=false;
       key=nextKey;
       base=next?.observacao??null;input.value=base||'';

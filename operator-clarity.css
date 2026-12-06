@@ -295,3 +295,8 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .book-obs-registered summary{cursor:pointer;font-size:12px;font-weight:700;color:#92400e}
 .book-obs-registered textarea{width:100%;min-height:90px;margin-top:4px}
 .book-obs-registered small{display:block;font-size:12px;color:#78350f}
+
+/* Anotações do rádio em linhas, como caderno (06/12). */
+#operatorNotes{min-height:130px!important;resize:vertical;font-size:14px!important;line-height:26px!important;padding:2px 10px!important;
+  background:#fff repeating-linear-gradient(to bottom,transparent 0,transparent 25px,#cfe0ec 25px,#cfe0ec 26px)!important;background-attachment:local!important}
+.ops-top-grid.with-avisos .operator-notes-panel textarea#operatorNotes{min-height:130px!important}
