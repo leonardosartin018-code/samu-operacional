@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-45';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-45';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-46';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-46';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -244,7 +244,7 @@ async function autoSaveScales(){
   try{
     if(unsavedOperationalScale||preparedExpressSelections().length||
       (!currentPlantao.escala_operacional_confirmada_em&&activeTeamRows().length))await confirmExpress();
-    if(unsavedInternalScale)await confirmInternalTeam('#teamInternalEditor');
+    if(unsavedInternalScale)await confirmInternalTeam(internalAutosaveRoot,{auto:true});
   }catch(error){console.warn('Salvamento automático da escala',error)}
   finally{scaleAutosaveRunning=false;}
 }
@@ -252,9 +252,18 @@ function clearOperationalDirty(){
   unsavedOperationalScale=false;
   renderScaleConfirmationStates();
 }
-function markInternalDirty(){
+// Serviço interno salva sozinho (06/12): cada ESCALAR/AUSENTE/PERMUTA grava em
+// ~1 s, do quadro em que foi clicado (aba Equipe ou aba Livro).
+let internalAutosaveRoot='#teamInternalEditor',internalAutosaveTimer=null;
+function markInternalDirty(root){
+  if(root?.id)internalAutosaveRoot='#'+root.id;
   unsavedInternalScale=true;
   renderScaleConfirmationStates();
+  clearTimeout(internalAutosaveTimer);
+  internalAutosaveTimer=setTimeout(()=>{
+    if(!currentPlantao||!canEditOpenShift()||scaleAutosaveRunning)return;
+    confirmInternalTeam(internalAutosaveRoot,{auto:true});
+  },1000);
 }
 function clearInternalDirty(){
   unsavedInternalScale=false;
@@ -6540,9 +6549,9 @@ function internalSlotHtml(slot,bookLayout=false){
       '<button type="button" class="ausente '+(status==='AUSENTE'?'active':'')+'" data-int-status="'+slot.code+'" data-value="AUSENTE">✕ AUSENTE</button>'+
       '<button type="button" class="permuta '+(status==='PERMUTA'?'active':'')+'" data-int-status="'+slot.code+'" data-value="PERMUTA">⇄ PERMUTA</button>'+
     '</div>'+
-    '<div class="internal-permuta-box '+(status==='PERMUTA'?'show':'')+'" data-int-permuta="'+slot.code+'">'+
-      '<label>QUEM ESTÁ NO LUGAR DE '+esc(titular)+'</label>'+
-      '<div class="autocomplete-shell"><input data-int-search="'+slot.code+'" autocomplete="off" placeholder="Digite 3 letras do substituto..." value="'+esc(substitute)+'"><div class="autocomplete-results" data-int-results="'+slot.code+'"></div></div>'+
+    '<div class="internal-permuta-box '+(status==='PERMUTA'||(status==='ESCALADO'&&!fixed)?'show':'')+'" data-int-permuta="'+slot.code+'">'+
+      '<label>'+(fixed?'QUEM ESTÁ NO LUGAR DE '+esc(titular):'QUEM VAI NESTA POSIÇÃO')+'</label>'+
+      '<div class="autocomplete-shell"><input data-int-search="'+slot.code+'" autocomplete="off" placeholder="Digite 3 letras do nome..." value="'+esc(substitute||(status==='ESCALADO'&&!fixed?professionalNameById(row?.profissional_id)||row?.nome_snapshot||'':''))+'"><div class="autocomplete-results" data-int-results="'+slot.code+'"></div></div>'+
       '<div class="internal-permuta-selected">'+(substitute?'Substituto: '+esc(substitute):'Selecione o substituto para registrar a permuta.')+'</div>'+
     '</div>'+
     (bookLayout?'':'<div class="internal-card-footer"><small>Situação selecionada: <b>'+status+'</b> • confirme a equipe para gravar</small></div>')+
@@ -6574,8 +6583,9 @@ function renderInternalEditorTo(selector){
     let value=b.dataset.value;
     if(value==='ESCALADO'&&typeEl.value==='ESCALADO')value='VAGO';
     typeEl.value=value;
+    const noTitular=!fixedInternalRow(code);
     card.querySelectorAll('[data-int-status="'+code+'"]').forEach(x=>x.classList.toggle('active',value!=='VAGO'&&x.dataset.value===value));
-    card.querySelector('[data-int-permuta="'+code+'"]').classList.toggle('show',value==='PERMUTA');
+    card.querySelector('[data-int-permuta="'+code+'"]').classList.toggle('show',value==='PERMUTA'||(value==='ESCALADO'&&noTitular));
     card.classList.remove('status-escalado','status-ausente','status-permuta','status-vago');
     card.classList.add('status-'+value.toLowerCase());
     const badge=card.querySelector('[data-int-badge]');
@@ -6586,18 +6596,18 @@ function renderInternalEditorTo(selector){
       card.classList.add(selected.style);
       badge.classList.remove(...styles);
       badge.classList.add(selected.style);
-      badge.textContent='A CONFIRMAR';
+      badge.textContent='SALVANDO…';
       badge.title=selected.label;
     }
     const footer=card.querySelector('.internal-card-footer small');
     if(footer)footer.innerHTML='Situação atual: <b>'+value+'</b>';
-    if(value!=='PERMUTA'){
+    if(value!=='PERMUTA'&&!(value==='ESCALADO'&&noTitular)){
       card.querySelector('[data-int-id="'+code+'"]').value='';
       const search=card.querySelector('[data-int-search="'+code+'"]');if(search)search.value='';
     }
-    markInternalDirty();
+    markInternalDirty(el);
   });
-  el.querySelectorAll('[data-int-search]').forEach(inp=>inp.oninput=()=>{markInternalDirty();internalAutocomplete(inp.dataset.intSearch,inp.value,el)});
+  el.querySelectorAll('[data-int-search]').forEach(inp=>inp.oninput=()=>{unsavedInternalScale=true;internalAutocomplete(inp.dataset.intSearch,inp.value,el)});
 }
 function renderInternalEditors(){
   const scaleCtx=currentScaleContext();
@@ -6628,7 +6638,7 @@ function internalAutocomplete(code,q,root=document){
     input.value=professionalLabel(p,'other');if(idEl)idEl.value=p.id;box.classList.remove('show');
     const selected=input.closest('.internal-permuta-box')?.querySelector('.internal-permuta-selected');
     if(selected)selected.textContent='Substituto: '+displayName(p);
-    markInternalDirty();
+    markInternalDirty(root.id?root:root.closest?.('[id]'));
   });
   const add=box.querySelector('[data-register-new]');
   if(add)add.onclick=()=>openQuickRegistration(input.value,'other',input,idEl);
@@ -6640,7 +6650,11 @@ function buildInternalPayloadFromCard(slot,root){
   const type=card.querySelector('[data-int-type="'+slot.code+'"]')?.value||'VAGO';
   let proId=card.querySelector('[data-int-id="'+slot.code+'"]')?.value||null;
   let snapshot=null;
-  if(type==='ESCALADO'){
+  if(type==='ESCALADO'&&!fixed){
+    if(!proId)throw new Error('Digite o nome de quem vai em '+slot.label+'.');
+    snapshot=professionals.find(x=>x.id===proId)?.nome_completo||null;
+    if(!snapshot)throw new Error('Profissional inválido em '+slot.label+'.');
+  }else if(type==='ESCALADO'){
     const fixedPro=fixed?.profissional_id?professionals.find(x=>x.id===fixed.profissional_id):findProfessionalByReference(fixed?.nome_referencia);
     proId=fixedPro?.id||fixed?.profissional_id||null;
     snapshot=fixedPro?.nome_completo||fixed?.nome_referencia||null;
@@ -6667,16 +6681,20 @@ function buildInternalPayloadFromCard(slot,root){
 async function confirmInternalTeam(...args){
   return offline.userAction('Confirmar serviço interno',()=>confirmInternalTeamLocal(...args));
 }
-async function confirmInternalTeamLocal(rootSelector='#teamInternalEditor'){
+async function confirmInternalTeamLocal(rootSelector='#teamInternalEditor',{auto=false}={}){
   if(!canEditOpenShift())return;
   await ensurePlantaoForBook();
   await ensureProfessionals();
   const root=$(rootSelector);
   if(!root)return;
   const btn=rootSelector==='#internalScaleEditor'?$('#confirmInternalBookBtn'):$('#confirmInternalBtn');
-  if(btn){btn.disabled=true;btn.textContent='CONFIRMANDO...'}
+  if(btn&&!auto){btn.disabled=true;btn.textContent='CONFIRMANDO...'}
+  let incomplete=0;
   try{
-    const payloads=BOOK_INTERNAL_SLOTS.map(slot=>buildInternalPayloadFromCard(slot,root)).filter(Boolean);
+    const payloads=BOOK_INTERNAL_SLOTS.map(slot=>{
+      if(!auto)return buildInternalPayloadFromCard(slot,root);
+      try{return buildInternalPayloadFromCard(slot,root)}catch{incomplete++;return null}
+    }).filter(Boolean);
     if(!payloads.length)throw new Error('Nenhuma posição interna encontrada para confirmar.');
     const {error}=await supabase.from('escala_interna_plantao').upsert(payloads,{onConflict:'plantao_id,codigo_posicao'});
     if(error)throw error;
@@ -6692,15 +6710,23 @@ async function confirmInternalTeamLocal(rootSelector='#teamInternalEditor'){
 
     await loadBookData();
     await syncBookScaleMetadata();
-    clearInternalDirty();
-    renderInternalEditors();
+    if(incomplete){
+      // Ainda falta escolher um nome: não apagar o que está sendo digitado.
+      const other=rootSelector==='#internalScaleEditor'?'#teamInternalEditor':'#internalScaleEditor';
+      renderInternalEditorTo(other);
+      unsavedInternalScale=true;
+    }else{
+      clearInternalDirty();
+      renderInternalEditors();
+    }
     renderBook();
     renderScaleConfirmationStates();
-    setSync('Equipe interna confirmada • LIVRO atualizado');
+    setSync('Equipe interna salva • LIVRO atualizado');
   }catch(e){
-    alert('Não foi possível confirmar a equipe interna: '+(e.message||e));
+    if(auto)console.warn('Salvamento automático do serviço interno',e);
+    alert('Não foi possível salvar a equipe interna: '+(e.message||e));
   }finally{
-    if(btn){btn.disabled=false;btn.textContent='CONFIRMAR EQUIPE INTERNA'}
+    if(btn&&!auto){btn.disabled=false;btn.textContent='CONFIRMAR EQUIPE INTERNA'}
   }
 }
 function confirmedInternalRow(code){

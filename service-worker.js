@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samu-shell-20261130-45';
+const CACHE_NAME = 'samu-shell-20261130-46';
 const SHELL = [
   './crew-reorganization.js',
   './address-conflicts.js',

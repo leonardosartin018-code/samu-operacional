@@ -80,7 +80,9 @@ export function renderOfflineStatus(status) {
   panel.dataset.mode = status.conflict || status.error ? 'error' :
     !status.connected || status.pending ? (status.onlineOnly && !status.connected ? 'error' : 'pending') : 'ready';
   if (status.onlineOnly) {
-    // Modo offline desligado (06/12): mensagens simples.
+    // Modo offline desligado (06/12): a faixa só aparece quando há problema
+    // (sem internet ou ação recusada). Tudo certo = faixa escondida.
+    panel.hidden = !status.userId || (status.connected && !status.error && !status.conflict && !status.pending);
     if (status.busy || status.syncing) text.textContent = 'Gravando no banco…';
     else if (!status.connected) text.textContent = 'SEM INTERNET · nada é gravado agora — anote no papel e lance quando voltar';
     else if (status.error) text.textContent = 'Atenção · ver detalhes';
