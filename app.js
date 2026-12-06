@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-46';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-46';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-47';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-47';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -3085,6 +3085,17 @@ function allowedForField(p,key){
   if(key==='moto')return hasProfessionalFunction(p,'Motolância')||hasProfessionalFunction(p,'Condutor');
   return true;
 }
+// Militar pode ser escalado em qualquer função militar (condutor, rádio, TARM,
+// sanitária, lavador), sem aviso (06/12). A função do cadastro só serve para
+// mostrar primeiro os nomes daquela função. Enfermagem e médico continuam
+// exigindo a habilitação do cadastro.
+function canTakeField(p,key){return ['driver','moto'].includes(key)||allowedForField(p,key)}
+function searchForField(key,match,limit=15){
+  const found=professionals.filter(match);
+  if(!['driver','moto'].includes(key))return found.filter(p=>allowedForField(p,key)).slice(0,limit);
+  const first=found.filter(p=>allowedForField(p,key));
+  return [...first,...found.filter(p=>!first.includes(p))].slice(0,limit);
+}
 function currentByRole(vId,key){
   return activeTeamRows().find(m=>m.viatura_id===vId && (teamRoleKey(m)===key || (key==='tech'&&teamRoleKey(m)==='nurse'))) || null;
 }
@@ -3199,7 +3210,7 @@ function quickAutocomplete(key,preserveSelection=false){
   const cfg=quickCfg()[key],input=$(cfg.input),hidden=$(cfg.hidden),box=$(cfg.results),q=norm(input.value);
   const role=effectiveQuickRole(key);
   if(!preserveSelection){hidden.value='';updateQuickSelectionState(key);}
-  const list=professionals.filter(p=>allowedForField(p,role)&&teamSearchText(p).includes(q)).slice(0,15);
+  const list=searchForField(role,p=>teamSearchText(p).includes(q));
   showAutocomplete(box,list,role,input,hidden);
 }
 function bindQuickInputs(){
@@ -3789,7 +3800,7 @@ async function saveQuickTeamLocal(){
       const cfg=quickCfg()[key];
       const typed=$(cfg.input).value.trim();
       if(!value&&typed){
-        const matching=professionals.filter(p=>allowedForField(p,allowedKey)&&
+        const matching=professionals.filter(p=>canTakeField(p,allowedKey)&&
           [p.nome_completo,p.nome_de_guerra,professionalLabel(p,allowedKey),displayName(p)].some(name=>name&&norm(name)===norm(typed)));
         if(matching.length!==1)throw new Error('Selecione o nome de '+roleLabel(allowedKey)+' na lista antes de salvar.');
         value=matching[0].id;
@@ -3817,7 +3828,7 @@ async function saveQuickTeamLocal(){
         (!driverMetadata||Object.entries(driverMetadata).every(([field,saved])=>cur[field]===saved)||
           (!isPermuta&&value!==reference.profissional_id)))continue;
       const pro=professionals.find(p=>p.id===value);
-      if(!pro||!allowedForField(pro,allowedKey))throw new Error('Profissional inválido para o campo '+(mode==='moto'?funcao:roleLabel(allowedKey))+'.');
+      if(!pro||!canTakeField(pro,allowedKey))throw new Error('Profissional inválido para o campo '+(mode==='moto'?funcao:roleLabel(allowedKey))+'.');
       if(driverMetadata&&cur&&cur.profissional_id!==pro.id&&isRotationMember(cur)){
         if(memberIsBusy(cur))throw new Error('Aguarde o fim da ocorrência para trocar o condutor.');
       }
@@ -5177,7 +5188,7 @@ function expressPermutaAutocomplete(){
   $('#expressPermutaProId').value='';
   if(q.length<3){box.classList.remove('show');box.innerHTML='';return}
   const titularId=selectedExpressPermutaRow?.profissional_id;
-  const list=professionals.filter(p=>(expressDriverEdit||p.id!==titularId)&&allowedForField(p,'driver')&&teamSearchText(p).includes(q)).slice(0,15);
+  const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&teamSearchText(p).includes(q));
   box.innerHTML=list.length
     ? list.map(p=>'<button type="button" class="autocomplete-result" data-express-perm-pro="'+p.id+'"><b>'+esc(professionalLabel(p,'driver'))+'</b><small>'+esc(p.funcao_sistema||'')+' • '+esc(p.nome_completo)+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional compatível encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
@@ -5205,7 +5216,6 @@ async function saveExpressPermutaLocal(){
   const mode=$('#expressPermutaMode').value;
   const pro=professionals.find(p=>p.id===proId);
   if(!pro)return alert('Selecione o condutor substituto.');
-  if(!allowedForField(pro,'driver'))return alert('Para dirigir USB/USA, marque Condutor nas funções habilitadas do cadastro permanente.');
 
   if(!v)return alert('Viatura não encontrada.');
   saveButton.disabled=true;
@@ -6552,9 +6562,9 @@ function internalSlotHtml(slot,bookLayout=false){
     '<div class="internal-permuta-box '+(status==='PERMUTA'||(status==='ESCALADO'&&!fixed)?'show':'')+'" data-int-permuta="'+slot.code+'">'+
       '<label>'+(fixed?'QUEM ESTÁ NO LUGAR DE '+esc(titular):'QUEM VAI NESTA POSIÇÃO')+'</label>'+
       '<div class="autocomplete-shell"><input data-int-search="'+slot.code+'" autocomplete="off" placeholder="Digite 3 letras do nome..." value="'+esc(substitute||(status==='ESCALADO'&&!fixed?professionalNameById(row?.profissional_id)||row?.nome_snapshot||'':''))+'"><div class="autocomplete-results" data-int-results="'+slot.code+'"></div></div>'+
-      '<div class="internal-permuta-selected">'+(substitute?'Substituto: '+esc(substitute):'Selecione o substituto para registrar a permuta.')+'</div>'+
+      '<div class="internal-permuta-selected">'+(substitute?'Substituto: '+esc(substitute):!fixed&&status==='ESCALADO'?'Escolhido: '+esc(professionalNameById(row?.profissional_id)||row?.nome_snapshot||''):fixed?'Selecione o substituto para registrar a permuta.':'Digite e escolha o nome.')+'</div>'+
     '</div>'+
-    (bookLayout?'':'<div class="internal-card-footer"><small>Situação selecionada: <b>'+status+'</b> • confirme a equipe para gravar</small></div>')+
+    (bookLayout?'':'<div class="internal-card-footer"><small>Situação: <b>'+status+'</b> • salva sozinho</small></div>')+
   '</div>';
 }
 function renderInternalEditorTo(selector){
@@ -6626,18 +6636,15 @@ function internalAutocomplete(code,q,root=document){
       String(a.nome_completo).localeCompare(String(b.nome_completo),'pt-BR')).slice(0,15);
   const input=root.querySelector('[data-int-search="'+code+'"]'),idEl=root.querySelector('[data-int-id="'+code+'"]');
   box.innerHTML=list.length
-    ? list.map(p=>'<button type="button" class="autocomplete-result" data-int-prof="'+p.id+'"><b>'+esc(professionalLabel(p,'other'))+'</b><small>'+esc(professionalCanFillSlot(p,code)?'HABILITADO':'FUNÇÃO A CONFERIR')+' • '+esc(professionalFunctions(p).join(' / '))+'</small></button>').join('')
+    ? list.map(p=>'<button type="button" class="autocomplete-result" data-int-prof="'+p.id+'"><b>'+esc(professionalLabel(p,'other'))+'</b><small>'+esc(professionalFunctions(p).join(' / '))+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
   box.querySelectorAll('[data-int-prof]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.intProf);
     if(!p)return;
-    if(!professionalCanFillSlot(p,code)&&
-      !confirm(displayName(p)+' não tem a função '+(functionForInternalSlot(code)||code)+
-        ' confirmada no cadastro. Deseja escalá-lo como exceção manual?'))return;
     input.value=professionalLabel(p,'other');if(idEl)idEl.value=p.id;box.classList.remove('show');
     const selected=input.closest('.internal-permuta-box')?.querySelector('.internal-permuta-selected');
-    if(selected)selected.textContent='Substituto: '+displayName(p);
+    if(selected)selected.textContent=(fixedInternalRow(code)?'Substituto: ':'Escolhido: ')+displayName(p);
     markInternalDirty(root.id?root:root.closest?.('[id]'));
   });
   const add=box.querySelector('[data-register-new]');
@@ -6930,7 +6937,7 @@ function shiftClosingPending(){
   }
   if(unsavedBook)pending.push({key:'book',label:'Livro com alterações não salvas',page:'book',target:'saveBookBtn',action:'Ir para salvar'});
   if(operationalNeedsConfirmation())pending.push({key:'operational',label:unsavedOperationalScale?'Escala operacional alterada, sem confirmação':'Escala operacional ainda não confirmada',page:'team',scope:'operational',target:'confirmExpressBtn',action:'Ir para confirmar'});
-  if(internalNeedsConfirmation())pending.push({key:'internal',label:unsavedInternalScale?'Serviço interno alterado, sem confirmação':'Serviço interno ainda não confirmado',page:'team',scope:'internal',target:'confirmInternalBtn',action:'Ir para confirmar'});
+  if(internalNeedsConfirmation())pending.push({key:'internal',label:unsavedInternalScale?'Serviço interno ainda salvando':'Serviço interno ainda não preenchido (rádio, TARM, sanitárias, lavadores)',page:'team',scope:'internal',target:'teamInternalEditor',action:'Ir para preencher'});
   return pending;
 }
 function renderShiftClosingPending(){

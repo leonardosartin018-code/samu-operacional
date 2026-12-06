@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130-offline-46">
-  <link rel="stylesheet" href="./offline.css?v=20261130-offline-46">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-46">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-46">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-47">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-47">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-47">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-47">
 </head>
 <body>
 
@@ -358,11 +358,11 @@
               <span id="internalAlaTurnoBadge" class="count-badge">—</span>
               <span id="internalConfirmState" class="scale-confirm-state pending">NÃO CONFIRMADA</span>
               <button id="internalReloadBtn" class="btn">ATUALIZAR</button>
-              <button id="confirmInternalBtn" class="btn internal-confirm-btn">CONFIRMAR EQUIPE INTERNA</button>
+              <button id="confirmInternalBtn" class="btn internal-confirm-btn hidden" hidden>CONFIRMAR EQUIPE INTERNA</button>
             </div>
           </div>
           <div class="internal-guidance">
-            <b>Fluxo:</b> primeiro confirme os condutores na Escala Operacional. Depois confira o Serviço Interno. Em cada posição use <b>ESCALADO</b>, <b>AUSENTE</b> ou <b>PERMUTA</b>. Ao marcar PERMUTA, o campo para selecionar o substituto aparece automaticamente.
+            Em cada posição use <b>ESCALAR</b>, <b>AUSENTE</b> ou <b>PERMUTA</b>. Tudo é salvo sozinho.
           </div>
           <div id="teamInternalEditor" class="internal-scale-grid"></div>
         </section>
@@ -396,8 +396,8 @@
 
         <div class="book-internal-editor">
           <div class="head">
-            <div><h2>Escala interna do plantão</h2><p>Digite 3 letras para localizar o profissional. Quando houver permuta, selecione PERMUTA e informe quem está substituindo o titular. Confirme para gravar e atualizar o documento oficial.</p></div>
-            <button id="confirmInternalBookBtn" class="btn internal-confirm-btn">CONFIRMAR EQUIPE INTERNA</button>
+            <div><h2>Escala interna do plantão</h2><p>Digite 3 letras para localizar o profissional. Quando houver permuta, selecione PERMUTA e informe quem está substituindo o titular. Tudo é salvo sozinho no Livro.</p></div>
+            <button id="confirmInternalBookBtn" class="btn internal-confirm-btn hidden" hidden>CONFIRMAR EQUIPE INTERNA</button>
           </div>
           <div id="internalScaleEditor" class="internal-scale-grid"></div>
         </div>
@@ -1022,6 +1022,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-46"></script>
+<script type="module" src="./app.js?v=20261130-offline-47"></script>
 </body>
 </html>
