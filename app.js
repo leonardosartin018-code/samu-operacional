@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-49';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-49';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-50';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-50';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -1180,6 +1180,8 @@ function crewGridHtml(v,options={}){
     slots=exp.map(role=>{
       const m=mem.find(x=>teamRoleKey(x)===role || (role==='tech'&&teamRoleKey(x)==='nurse'));
       if(m){slottedMembers.add(m);return memberSlotHtml(m);}
+      // Fora da base, o espaço vazio do médico não aparece (card menor, 06/12).
+      if(role==='doctor'&&statusInfo(v).key!=='base')return '';
 
       // Na base de Anápolis, quando não existe fixo nessa função,
       // já mostramos quem seria puxado automaticamente do revezamento.
@@ -1191,6 +1193,7 @@ function crewGridHtml(v,options={}){
       }
       return namedMemberSlotHtml(null,roleLabel(role));
     });
+    slots=slots.filter(Boolean);
     const extra=mem.filter(m=>!slottedMembers.has(m));
     slots.push(...extra.map(memberSlotHtml));
   }else slots=mem.map(memberSlotHtml);
@@ -1306,10 +1309,11 @@ function qthElapsedMinutes(o){
 function occurrenceInfoHtml(v,o){
  if(!o)return '';
  const st=statusInfo(v).key,qth=!!o.chegada_qth_em,missing=o.qth_nao_informado===true;
- const time=(label,value)=>'<div class="occ-time-chip"><span>'+label+'</span><b>'+fmtTime(value)+'</b><small>'+esc(value?fmtDate(datetimeLocal(value).slice(0,10)):'')+'</small></div>';
+ // Card menor (06/12): só os horários que já existem, numa linha, sem a data.
+ const time=(label,value)=>value?'<div class="occ-time-chip"><span>'+label+'</span><b>'+fmtTime(value)+'</b></div>':'';
  return '<div class="occ-identity-line"><span class="occ-number">Nº '+esc(o.numero||'—')+'</span><strong class="occ-nature">'+esc(o.natureza||'Natureza não informada')+'</strong></div>'+
   '<div class="card-occurrence-body">'+
-  '<div class="occ-timeline">'+time('Início / saída',o.saida_em||o.acionada_em)+time('Chegada QTH',o.chegada_qth_em)+'<div class="occ-time-chip"><span>Tempo até QTH</span><b>'+fmtMinutes(qthElapsedMinutes(o))+'</b></div>'+time('Início retorno',o.inicio_retorno_em)+'</div>'+
+  '<div class="occ-timeline compact">'+time('Saída',o.saida_em||o.acionada_em)+time('No QTH',o.chegada_qth_em)+(qth?'<div class="occ-time-chip"><span>Até QTH</span><b>'+fmtMinutes(qthElapsedMinutes(o))+'</b></div>':'')+time('Retorno',o.inicio_retorno_em)+'</div>'+
   '<div class="occ-address">'+esc([o.bairro,o.endereco].filter(Boolean).join(' · '))+'</div>'+
   '<div class="card-care-actions">'+
   // O horário da chegada já aparece no quadro "Chegada QTH" (pedido do Leonardo, 05/12).
@@ -1320,7 +1324,7 @@ function occurrenceInfoHtml(v,o){
   (st==='occurrence'?(!qth?'<button type="button" class="qth-not-informed-btn" data-act="qth-not-informed" data-o="'+esc(o.id)+'" '+(missing?'disabled':'')+'>QTH NÃO INFORMADO</button>':'')+
   (!qth&&!missing?'<button type="button" class="qta-btn" data-act="qta" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">QTA / cancelar atendimento</button>':''):'')+
   (st==='returning'?'<button type="button" class="edit-team-btn" data-act="undo-return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Corrigir retorno</button>':'')+
-  (isOperator()?'<button type="button" class="time-edit-btn" data-summary-occ-edit="'+esc(o.id)+'">Editar ocorrência / horários</button>':'')+'</div>'+
+  (isOperator()?'<button type="button" class="time-edit-btn" data-summary-occ-edit="'+esc(o.id)+'">Editar</button>':'')+'</div>'+
   (st==='occurrence'?'<button type="button" class="return-btn card-return-action" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">RETORNAR À BASE</button>':'')+'</div>';
 }
 

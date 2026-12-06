@@ -192,3 +192,27 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 
 /* 06/12: sem botão "Acesso do computador" (evita desautorizar o PC do rádio sem querer). */
 #deviceSessionMenu{display:none!important}
+
+/* Card menor fora do QRV (06/12): em ocorrência, retornando, assepsia, pane... */
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base){padding:8px 10px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .vehicle-top{margin-bottom:4px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .crew-grid{gap:4px!important;margin-top:4px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .crew-slot{padding:4px 7px!important;min-height:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .crew-role{font-size:11px!important;margin:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .crew-name{font-size:14px!important;margin:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-identity-line{padding:4px 8px!important;margin-top:5px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-timeline.compact{display:flex!important;flex-wrap:wrap;gap:4px!important;margin-top:5px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-timeline.compact .occ-time-chip{flex:1 1 0;min-width:60px;padding:3px 6px!important;display:flex;flex-direction:column}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-timeline.compact .occ-time-chip span{font-size:11px!important;line-height:1.2}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-timeline.compact .occ-time-chip b{font-size:15px!important;margin:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-address:empty{display:none}
+:is(#vehicles,#regionalGrid) .vehicle-card .card-care-actions{margin-top:5px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .qth-btn{min-height:34px!important;padding:5px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .card-secondary-actions{display:flex!important;gap:4px!important;margin-top:5px!important;padding-top:0!important;border-top:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .card-secondary-actions>button{flex:1 1 0;min-height:30px!important;padding:3px 6px!important;font-size:12px!important;margin:0!important;width:auto!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .card-secondary-actions>.time-edit-btn{flex:0 0 auto}
+:is(#vehicles,#regionalGrid) .vehicle-card .card-return-action,:is(#vehicles,#regionalGrid) .vehicle-card .arrive-btn{min-height:34px!important;margin-top:5px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .status-strip button{min-height:26px!important;padding:2px 6px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-identity-line .occ-number{font-size:18px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .victim-destination-card{padding:6px 8px!important;margin:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .victim-destination-btn{min-height:30px!important;padding:3px 6px!important;margin-top:4px!important}
