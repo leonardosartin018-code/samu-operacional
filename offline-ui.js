@@ -78,7 +78,21 @@ export function renderOfflineStatus(status) {
   if (app) app.inert = status.busy;
   document.querySelectorAll('.modal').forEach(modal => { modal.inert = status.busy; });
   panel.dataset.mode = status.conflict || status.error ? 'error' :
-    !status.connected || status.pending ? 'pending' : 'ready';
+    !status.connected || status.pending ? (status.onlineOnly && !status.connected ? 'error' : 'pending') : 'ready';
+  if (status.onlineOnly) {
+    // Modo offline desligado (06/12): mensagens simples.
+    if (status.busy || status.syncing) text.textContent = 'Gravando no banco…';
+    else if (!status.connected) text.textContent = 'SEM INTERNET · nada é gravado agora — anote no papel e lance quando voltar';
+    else if (status.error) text.textContent = 'Atenção · ver detalhes';
+    else text.textContent = 'ONLINE · gravando direto no banco';
+    detail.textContent = status.error || 'Cada ação é gravada no banco na hora. Sem internet o sistema não grava.';
+    text.title = text.textContent;
+    renderConflicts(status);
+    document.getElementById('offlineArchive').hidden = !status.conflict;
+    document.getElementById('offlineExport').disabled = !status.pending && !status.archiveCount;
+    document.getElementById('offlineRetry').disabled = status.busy || status.syncing;
+    return;
+  }
   if (status.busy) text.textContent = 'Gravando neste computador…';
   else if (!status.prepared) text.textContent = 'Preparando cópia local do plantão…';
   else if (status.conflict) text.textContent = 'Uma ação precisa de conferência · as demais continuam sendo enviadas';

@@ -66,6 +66,12 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   // preso na cópia local enquanto o computador continua com internet).
   let lastRemoteFailure = 0;
   let conflictsRetriedOnOpen = false;
+  // 06/12 — decisão do Leonardo: OFFLINE DESLIGADO. Toda ação é enviada na hora;
+  // sem internet nada é gravado (sem fila guardada, sem conflito na volta).
+  // Para religar o modo offline: ONLINE_ONLY = false.
+  const ONLINE_ONLY = true;
+  const openedAt = Date.now();
+  const OFFLINE_BLOCK = 'SEM INTERNET: a ação NÃO foi gravada. Anote no papel e lance quando a internet voltar.';
   const REMOTE_RETRY_MS = 15000;
 
   // Revisão compartilhada entre abas: evita reler e regravar todo o banco local
@@ -92,7 +98,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   function status() {
     const conflicts = conflictsOf();
     const first = conflicts[0];
-    return {connected: connected && navigator.onLine, shellReady, prepared: !!state?.prepared, pending: state?.pending.length || 0,
+    return {onlineOnly: ONLINE_ONLY, connected: connected && navigator.onLine, shellReady, prepared: !!state?.prepared, pending: state?.pending.length || 0,
       syncing: flushing, busy: !!action || userActionInFlight, error: lastError,
       conflict: first ? first.label + ': ' + first.error : '', conflicts,
       waiting: (state?.pending || []).filter(item => item.waitingFor && !item.error).length,
@@ -361,7 +367,14 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
   }
   async function transaction(label, callback) {
     if (action) return callback();
+    if (ONLINE_ONLY && (!navigator.onLine || offlineIdentity)) {
+      lastError = OFFLINE_BLOCK;
+      notify();
+      await onRollback?.(lastError, {alreadyNotified: false, changed: false});
+      return localError(lastError);
+    }
     let committedCallbacks = [];
+    let committedId = null;
     try {
       const result = await lockedFresh(async () => {
         const initial = view();
@@ -387,6 +400,7 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
               throw new Error('A ação excede o tamanho permitido. Faça a alteração em grupos menores.');
             }
             // As tabelas confirmadas não mudam aqui; somente a fila recebe a ação.
+            committedId = pending.id;
             const committedState = {...state, pending: [...state.pending, pending]};
             // Nenhuma confirmação local acontece antes deste commit atômico.
             await persist(committedState);
@@ -411,7 +425,16 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
           notify();
         }
       }
-      queueMicrotask(() => synchronize());
+      if (ONLINE_ONLY && committedId) {
+        const failure = await sendNow(committedId);
+        if (failure) {
+          lastError = 'Alteração NÃO gravada: ' + failure;
+          notify();
+          onChange?.();
+          await onRollback?.(lastError, {alreadyNotified: false, changed: true});
+          return localError(lastError);
+        }
+      } else queueMicrotask(() => synchronize());
       return result;
     } catch (error) {
       lastError = 'Alteração cancelada: ' + error.message;
@@ -632,6 +655,12 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
       flushing = false;
       notify();
     }
+    // Modo só online: o que ficou recusado depois da tentativa ao abrir sai da
+    // tela (vai para "Baixar cópia das pendências").
+    if (ONLINE_ONLY && conflictsRetriedOnOpen && !flushing && connected) {
+      const leftover = (state?.pending || []).filter(entry => entry.error && Date.parse(entry.createdAt || 0) < openedAt).map(entry => entry.id);
+      if (leftover.length) { await archiveItems(leftover, 'Recusada (modo offline desligado)'); applied = true; }
+    }
     if (applied || drained || (!wasConnected && connected)) onChange?.({applied});
   }
   async function retryConflicts(id = null) {
@@ -651,6 +680,31 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
     await synchronize();
   }
   // Descarta somente a ação em conflito. Ela fica guardada no arquivo de pendências.
+  // Envia a ação agora e espera o banco. Devolve o motivo da falha (ou '').
+  // Se não entrou, a ação sai da fila e a tela volta ao que está no banco.
+  async function sendNow(id) {
+    const started = Date.now();
+    while (Date.now() - started < 20000) {
+      if (flushing) { await new Promise(r => setTimeout(r, 250)); continue; }
+      await synchronize();
+      const item = (state?.pending || []).find(entry => entry.id === id);
+      if (!item) return '';
+      if (item.error) {
+        await archiveItems([id], 'Recusada pelo banco: ' + item.error);
+        return item.error;
+      }
+      if (!connected || !navigator.onLine) {
+        await archiveItems([id], 'Sem conexão no envio');
+        return 'a conexão caiu antes de o banco confirmar. Confira e faça de novo.';
+      }
+      if (!flushing) {
+        await archiveItems([id], 'Aguardando outra ação');
+        return 'há outra ação na frente esperando conferência.';
+      }
+    }
+    await archiveItems([id], 'Tempo esgotado');
+    return 'o banco demorou a responder. Confira e faça de novo.';
+  }
   async function archiveItems(ids, reason) {
     const set = new Set(ids);
     await lockedFresh(async () => {
