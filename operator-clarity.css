@@ -303,3 +303,14 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 
 /* Etiqueta de pessoal de base descentralizada nas listas de nomes (06/12). */
 .regional-person-tag{display:inline-block;margin:2px 0 2px 6px;padding:1px 6px;border-radius:4px;background:#ffedd5;border:1px solid #f97316;color:#9a3412;font-size:11px;font-weight:900;letter-spacing:.3px;vertical-align:middle}
+
+/* CIENTE pelo Telegram no card da ocorrência (06/12). */
+.occ-telegram{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0;font-size:12px}
+.occ-telegram .tg-label{font-weight:900;color:#0b3d91;background:#fff;border-radius:4px;padding:0 5px}
+.occ-telegram .tg-test{background:#7c3aed;color:#fff;border-radius:4px;padding:0 5px;font-weight:900;font-size:10px}
+.tg-chip{border-radius:999px;padding:1px 8px;font-weight:800;border:1px solid #cbd5e1;background:#f8fafc;color:#334155;white-space:nowrap}
+.tg-chip.ok{background:#dcfce7;border-color:#16a34a;color:#14532d}
+.tg-chip.wait{background:#fef9c3;border-color:#ca8a04;color:#713f12}
+.tg-chip.late{background:#fee2e2;border-color:#dc2626;color:#7f1d1d;animation:tgBlink 1s steps(1,end) infinite}
+.tg-chip.fail{background:#f1f5f9;border-color:#94a3b8;color:#475569}
+@keyframes tgBlink{50%{background:#dc2626;color:#fff;border-color:#fff}}

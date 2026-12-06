@@ -45,6 +45,19 @@
   .count{color:var(--muted);font-size:12px;margin:0 0 6px}
   .login{max-width:520px;margin:40px auto;background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px}
   .login a{color:var(--blue);font-weight:800}
+  .tag.tg{background:#e0f2fe;color:#075985;border:1px solid #7dd3fc}
+  details.tg-panel{background:#fff;border:1px solid var(--line);border-radius:10px;margin:0 0 10px;padding:0}
+  details.tg-panel>summary{cursor:pointer;padding:10px 12px;font-weight:900;color:#075985;list-style:none}
+  details.tg-panel>summary::-webkit-details-marker{display:none}
+  .tg-body{padding:0 12px 12px;display:grid;gap:10px}
+  .tg-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .tg-row code{background:#f1f5f9;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:13px;word-break:break-all}
+  .tg-body button{padding:7px 12px;border-radius:7px;border:1px solid #0284c7;background:#e0f2fe;color:#075985;font-weight:800;cursor:pointer}
+  .tg-body button.main{background:#0284c7;color:#fff}
+  .tg-step{font-size:13px;color:var(--muted)}
+  .tg-ev{font-size:12px;border-collapse:collapse;width:100%}
+  .tg-ev td{padding:4px 6px;border-bottom:1px solid #edf2f5}
+  .tg-ev .undone{text-decoration:line-through;opacity:.6}
   @media (max-width:900px){.bar{position:static}.funcs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
@@ -58,9 +71,14 @@
   <input type="search" id="search" placeholder="Pesquisar nome, nome antigo ou telefone">
   <label class="chk"><input type="checkbox" id="onlyDup"> Só nomes repetidos</label>
   <label class="chk"><input type="checkbox" id="noPhone"> Só sem telefone</label>
+  <label class="chk"><input type="checkbox" id="noTelegram"> Só sem Telegram</label>
   <button type="button" class="save-all" id="saveAll" disabled>SALVAR ALTERAÇÕES (0)</button>
 </div>
 <main>
+  <details class="tg-panel" id="tgPanel" hidden>
+    <summary>✈ Robô do Telegram (acionamento) — <span id="tgSummary">conferindo…</span></summary>
+    <div class="tg-body" id="tgBody"></div>
+  </details>
   <p id="status">Carregando…</p>
   <div id="list"></div>
 </main>
@@ -124,6 +142,7 @@ function render(){
     .filter(p => !q || fold([p.nome_completo, p.nome_de_guerra, p.nome_exibicao, p.telefone, ...(p.nomes_anteriores || [])].join(' ')).includes(q))
     .filter(p => !onlyDup || isDup(current(p)))
     .filter(p => !$('#noPhone').checked || !current(p).telefone)
+    .filter(p => !$('#noTelegram').checked || !p.telegram_chat_id)
     .sort((a, b) => fold(displayed(current(a))).localeCompare(fold(displayed(current(b))), 'pt-BR'));
   $('#list').innerHTML = '<p class="count">' + list.length + ' profissional(is) em ' + esc(g.label) + '. Edite, depois aperte SALVAR na linha ou SALVAR ALTERAÇÕES no topo.</p>' +
     '<table><thead><tr><th style="width:20%">Nome completo</th><th style="width:11%">Nome de guerra</th><th style="width:11%">Nome nos cards</th><th style="width:10%">Função principal</th><th>Também pode atuar como</th><th style="width:150px">Telefone</th><th style="width:170px">Base descentralizada</th><th style="width:60px">Ativo</th><th style="width:80px"></th></tr></thead><tbody>' +
@@ -145,7 +164,7 @@ function rowHtml(p, isDup){
     '<td><select data-f="funcao_sistema" class="' + ch('funcao_sistema') + '">' + FUNCS.map(f => '<option' + (main(c) === f ? ' selected' : '') + '>' + esc(f) + '</option>').join('') +
       (FUNCS.includes(main(c)) ? '' : '<option selected>' + esc(c.funcao_sistema || '') + '</option>') + '</select></td>' +
     '<td><div class="funcs">' + FUNCS.map(f => '<label><input type="checkbox" data-func="' + esc(f) + '"' + (funcs.includes(f) ? ' checked' : '') + (main(c) === f ? ' disabled' : '') + '>' + esc(SHORT[f] || f) + '</label>').join('') + '</div></td>' +
-    '<td><input type="text" data-f="telefone" class="' + ch('telefone') + '" value="' + esc(c.telefone) + '" placeholder="(62) 9…" inputmode="tel"></td>' +
+    '<td><input type="text" data-f="telefone" class="' + ch('telefone') + '" value="' + esc(c.telefone) + '" placeholder="(62) 9…" inputmode="tel">' + (p.telegram_chat_id ? '<span class="tag tg" title="Recebe o acionamento pelo Telegram">✈ Telegram ligado</span>' : '') + '</td>' +
     '<td><div class="bases">' + BASES.map(b => '<label><input type="checkbox" data-base="' + esc(b) + '"' + ((c.bases_atuacao || []).includes(b) ? ' checked' : '') + '>' + esc(b) + '</label>').join('') + '</div></td>' +
     '<td><input type="checkbox" data-f="ativo"' + (c.ativo !== false ? ' checked' : '') + ' title="Desmarque para tirar da lista (não apaga o histórico)"></td>' +
     '<td class="act"><button type="button" data-save' + (dirty ? '' : ' disabled') + '>SALVAR</button></td></tr>';
@@ -242,6 +261,64 @@ $('#saveAll').onclick = () => saveIds([...edits.keys()]);
 $('#search').oninput = render;
 $('#onlyDup').onchange = render;
 $('#noPhone').onchange = render;
+$('#noTelegram').onchange = render;
+
+// ---------- Robô do Telegram (06/12) ----------
+// A chave do robô fica só no Supabase (segredo TELEGRAM_BOT_TOKEN); esta
+// página só pede para a função do servidor ligar/conferir o robô.
+let tgInfo = null, tgCfg = null, tgEvents = [];
+const TG_TIPOS = {vinculo:'ligou o Telegram', telefone_novo:'cadastrou telefone', telefone_trocado:'trocou o telefone', cadastro_novo:'NOVO cadastro pelo robô'};
+const hhmm = v => v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
+
+async function loadTelegram(acao){
+  $('#tgPanel').hidden = false;
+  try {
+    const r = await client.functions.invoke('telegram-admin', {body:{acao: acao || 'status'}});
+    tgInfo = r.data || {ok:false, motivo: r.error?.message || 'sem resposta'};
+  } catch (e) { tgInfo = {ok:false, motivo: e.message}; }
+  const c = await client.from('telegram_config').select('modo_teste,admin_chat_id,admin_codigo,bot_username,configurado_em').eq('id', 1).maybeSingle();
+  tgCfg = c.data || null;
+  const ev = await client.from('telegram_eventos').select('id,criado_em,tipo,profissional_id,telefone,telefone_anterior,nome,desfeito_em').order('criado_em', {ascending:false}).limit(30);
+  tgEvents = ev.data || [];
+  renderTelegram();
+}
+
+function renderTelegram(){
+  const bot = tgInfo?.bot || tgCfg?.bot_username || '';
+  const ok = tgInfo?.ok && tgInfo?.webhook_ok;
+  $('#tgSummary').textContent = !tgInfo?.ok ? 'não ligado' : ok ? '@' + bot + ' ligado · ' + (tgInfo.ligados || 0) + ' pessoa(s) com Telegram' + (tgCfg?.modo_teste ? ' · MODO TESTE' : '') : 'chave aceita, falta LIGAR';
+  const steps = [];
+  if (!tgInfo?.ok) steps.push('<div class="tg-step">⚠️ ' + esc(tgInfo?.motivo || 'Robô ainda não configurado.') + '</div>');
+  steps.push('<div class="tg-row"><button type="button" class="main" id="tgLigar">LIGAR / CONFERIR ROBÔ</button>' +
+    (tgInfo?.ultimo_erro ? '<span class="tg-step">Último erro do Telegram: ' + esc(tgInfo.ultimo_erro) + '</span>' : '') + '</div>');
+  if (bot && tgCfg) {
+    const adminLink = 'https://t.me/' + bot + '?start=admin_' + tgCfg.admin_codigo;
+    const teamLink = 'https://t.me/' + bot + '?start=samu';
+    steps.push('<div class="tg-row"><b>Administrador:</b> ' + (tgCfg.admin_chat_id ? '✅ já ligado' : '❌ ainda não — abra este link no celular do administrador:') +
+      ' <code>' + esc(adminLink) + '</code> <button type="button" data-copy="' + esc(adminLink) + '">COPIAR</button></div>');
+    steps.push('<div class="tg-row"><b>Link para a equipe:</b> <code>' + esc(teamLink) + '</code> <button type="button" data-copy="' + esc(teamLink) + '">COPIAR</button>' +
+      '<span class="tg-step">A pessoa abre, aperta COMPARTILHAR MEU TELEFONE e pronto.</span></div>');
+    steps.push('<div class="tg-row"><label class="chk" style="color:var(--ink);font-weight:800"><input type="checkbox" id="tgTeste"' + (tgCfg.modo_teste ? ' checked' : '') + '> MODO TESTE</label>' +
+      '<span class="tg-step">Ligado: todo acionamento vai SÓ para o administrador, com a etiqueta 🧪 TESTE. Desligado: vai para a equipe de verdade.</span></div>');
+  }
+  steps.push('<div><b>Últimos cadastros pelo robô</b>' + (tgEvents.length ? '<table class="tg-ev"><tbody>' + tgEvents.map(e =>
+    '<tr class="' + (e.desfeito_em ? 'undone' : '') + '"><td>' + esc(hhmm(e.criado_em)) + '</td><td><b>' + esc(e.nome) + '</b></td><td>' + esc(TG_TIPOS[e.tipo] || e.tipo) + '</td><td>' +
+    esc(e.telefone_anterior ? e.telefone_anterior + ' → ' + (e.telefone || '') : e.telefone || '') + '</td><td>' + (e.desfeito_em ? 'desfeito' : '') + '</td></tr>').join('') + '</tbody></table>'
+    : '<div class="tg-step">Nenhum ainda.</div>') + '</div>');
+  $('#tgBody').innerHTML = steps.join('');
+  $('#tgLigar').onclick = async () => { $('#tgLigar').disabled = true; $('#tgSummary').textContent = 'ligando…'; await loadTelegram('configurar'); };
+  $('#tgBody').querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'COPIADO ✓'; } catch { b.textContent = 'copie à mão'; }
+  });
+  const t = $('#tgTeste');
+  if (t) t.onchange = async () => {
+    if (!t.checked && !confirm('Desligar o MODO TESTE?\n\nA partir de agora, todo empenho manda a ocorrência para o Telegram da equipe de verdade.')) { t.checked = true; return; }
+    const {error} = await client.from('telegram_config').update({modo_teste: t.checked, atualizado_em: new Date().toISOString()}).eq('id', 1);
+    if (error) { t.checked = !t.checked; return status('Não foi possível mudar o modo teste: ' + error.message, 'err'); }
+    tgCfg.modo_teste = t.checked; renderTelegram();
+    status(t.checked ? 'Modo teste LIGADO: acionamentos vão só para o administrador.' : 'Modo teste DESLIGADO: acionamentos vão para a equipe.', 'ok');
+  };
+}
 window.addEventListener('beforeunload', e => { if (edits.size) { e.preventDefault(); e.returnValue = ''; } });
 
 async function start(){
@@ -251,13 +328,14 @@ async function start(){
     return;
   }
   const {data, error} = await client.from('profissionais')
-    .select('id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,ativo,telefone,base_descentralizada,bases_atuacao')
+    .select('id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,ativo,telefone,base_descentralizada,bases_atuacao,telegram_chat_id')
     .order('nome_completo');
   if (error) return status('Não foi possível carregar: ' + error.message, 'err');
   rows = data || [];
   $('#bar').hidden = false;
   status(rows.length + ' profissionais carregados. Nada é apagado: para tirar alguém da lista, desmarque "Ativo".');
   render();
+  loadTelegram();
 }
 start();
 </script>

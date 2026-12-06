@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-57';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-57';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-58';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-58';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -77,6 +77,8 @@ let teamLoaded = false;
 let occurrences = [];
 let externalActiveOccurrences = [];
 let occurrenceTeam = [];
+// Acionamento pelo Telegram (06/12): quem recebeu e quem deu CIENTE.
+let occurrenceConfirmations = [];
 let lastKnownBusyPeople = new Set();
 let rotation = [];
 let manualRotation = [];
@@ -865,7 +867,7 @@ async function loadAllContents(preferredDate=null,preferredTurno=null,skipAutoCr
   const sameShift=previous?.data_plantao===date&&normalizeTurno(previous.turno)===turno;
   if(!sameShift){
     currentPlantao=null;
-    vehicles=[];team=[];occurrences=[];externalActiveOccurrences=[];rotation=[];manualRotation=[];occurrenceTeam=[];
+    vehicles=[];team=[];occurrences=[];externalActiveOccurrences=[];rotation=[];manualRotation=[];occurrenceTeam=[];occurrenceConfirmations=[];
   }
   teamLoaded=false;
   const warnings=[];
@@ -961,6 +963,7 @@ async function loadAllContents(preferredDate=null,preferredTurno=null,skipAutoCr
         const et=await supabase.from('equipe_ocorrencia').select('*').in('ocorrencia_id',ids);
         if(et.error){console.warn(et.error);warnings.push('equipe das ocorrências')}
         else{occurrenceTeam=(et.data||[]).map(m=>({...m,profissionais:profMap.get(m.profissional_id)||null}));participationReady=true;}
+        await loadOccurrenceConfirmations(ids);
       }else if(!or.error){
         participationReady=true;
       }
@@ -1466,6 +1469,50 @@ function qthElapsedMinutes(o){
   return !o||o.qth_nao_informado?null:
     minutesBetween(o.saida_em||o.acionada_em,o.chegada_qth_em);
 }
+// ---- Acionamento pelo Telegram (06/12) ----
+// A tabela é nova e fica fora do modo offline: lê direto do servidor e,
+// se falhar, o painel continua igual (sem a linha do Telegram).
+async function loadOccurrenceConfirmations(ids){
+  if(!ids?.length){occurrenceConfirmations=[];return;}
+  try{
+    const r=await remoteSupabase.from('confirmacoes')
+      .select('id,ocorrencia_id,profissional_id,nome_snapshot,status,enviado_em,confirmado_em,teste')
+      .in('ocorrencia_id',ids).eq('canal','telegram');
+    if(!r.error)occurrenceConfirmations=r.data||[];
+  }catch(e){console.warn('confirmações do Telegram',e)}
+}
+function telegramConfirmationsHtml(o){
+  const rows=occurrenceConfirmations.filter(c=>c.ocorrencia_id===o.id);
+  if(!rows.length)return '';
+  const late=c=>!c.confirmado_em&&Date.now()-Date.parse(c.enviado_em||0)>120000;
+  const chip=c=>{
+    const st=norm(c.status);
+    const icon=c.confirmado_em?'✅ '+fmtTime(c.confirmado_em):st==='SEM TELEGRAM'?'sem Telegram':st==='ERRO'?'⚠️ falhou':st==='SEM ADMIN'?'falta o administrador':'⏳';
+    const cls=c.confirmado_em?'ok':(st==='ENVIADO'||st==='ENVIANDO')?(late(c)?'late':'wait'):'fail';
+    return '<span class="tg-chip '+cls+'" title="'+esc(c.status||'')+'">'+esc(c.nome_snapshot||'—')+' '+icon+'</span>';
+  };
+  const test=rows.some(c=>c.teste)?'<span class="tg-test">TESTE</span>':'';
+  return '<div class="occ-telegram" aria-label="Confirmação pelo Telegram"><span class="tg-label">📱 CIENTE</span>'+test+rows.map(chip).join('')+'</div>';
+}
+async function notifyCrewTelegram(occurrenceId){
+  try{
+    const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId}});
+    if(error)throw error;
+    if(data?.ok===false)return; // robô ainda não configurado: o painel segue normal
+    await loadOccurrenceConfirmations([...new Set([...occurrences,...externalActiveOccurrences].map(o=>o.id))]);
+    renderAll();
+  }catch(e){console.warn('Acionamento pelo Telegram',e)}
+}
+// Enquanto alguém não deu CIENTE, confere a cada 15 s (consulta leve).
+setInterval(async()=>{
+  if(!session||document.visibilityState!=='visible')return;
+  const pending=occurrenceConfirmations.some(c=>!c.confirmado_em&&['ENVIADO','ENVIANDO'].includes(norm(c.status))&&Date.now()-Date.parse(c.enviado_em||0)<3600000);
+  if(!pending)return;
+  const before=JSON.stringify(occurrenceConfirmations.map(c=>[c.id,c.confirmado_em,c.status]));
+  await loadOccurrenceConfirmations([...new Set(occurrenceConfirmations.map(c=>c.ocorrencia_id))]);
+  if(JSON.stringify(occurrenceConfirmations.map(c=>[c.id,c.confirmado_em,c.status]))!==before)renderAll();
+},15000);
+
 function occurrenceInfoHtml(v,o){
  if(!o)return '';
  const st=statusInfo(v).key,qth=!!o.chegada_qth_em,missing=o.qth_nao_informado===true;
@@ -1475,6 +1522,7 @@ function occurrenceInfoHtml(v,o){
   '<div class="card-occurrence-body">'+
   '<div class="occ-timeline compact">'+time('Saída',o.saida_em||o.acionada_em)+time('No QTH',o.chegada_qth_em)+(qth?'<div class="occ-time-chip"><span>Até QTH</span><b>'+fmtMinutes(qthElapsedMinutes(o))+'</b></div>':'')+time('Retorno',o.inicio_retorno_em)+'</div>'+
   '<div class="occ-address">'+esc([o.bairro,o.endereco].filter(Boolean).join(' · '))+'</div>'+
+  telegramConfirmationsHtml(o)+
   '<div class="card-care-actions">'+
   // O horário da chegada já aparece no quadro "Chegada QTH" (pedido do Leonardo, 05/12).
   (st==='occurrence'&&!qth?'<button type="button" class="qth-btn" data-act="qth" data-o="'+esc(o.id)+'">CHEGADA AO QTH</button>':'')+
@@ -4637,6 +4685,8 @@ async function saveOccurrenceLocal(){
           viatura_id:vId,viatura_snapshot:v.nome,tipo_escala_no_momento:m.tipo_escala
         })));
         if(er.error)throw er.error;
+        // Manda pelo Telegram sem segurar o rádio esperando (06/12).
+        notifyCrewTelegram(o.id);
       }
     }
     closeModal('occModal');
