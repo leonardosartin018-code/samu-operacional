@@ -5,8 +5,8 @@ import { findAddressConflicts } from './address-conflicts.js';
 import { buildCrewReorganization, rosterRole } from './crew-reorganization.js';
 import { openOccurrenceEditor, datetimeLocal } from './occurrence-time-editor.js';
 import { openNamesReview } from './names-review.js';
-import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-50';
-import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-50';
+import { isOpenShift, shiftContextOf, chooseUnfinishedShift, confirmedHandoffSuccessor, shouldBlockDateNavigation, regionalRosterForNight } from './shift-manual-lifecycle.js?v=20261130-offline-51';
+import { parseRegionalCrewClipboard, resolveRegionalCrewName, regionalCanFillRole, regionalSlotsForVehicle, REGIONAL_ROLE } from './regional-whatsapp-import.js?v=20261130-offline-51';
 import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, professionalCanFillSlot, functionForInternalSlot } from './professional-functions.js';
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
@@ -145,7 +145,7 @@ const modalDraftSnapshots = new Map();
 const TRACKED_DRAFT_MODALS = new Set([
   'crewReorganizationModal',
   'vehicleSubstitutionModal',
-  'teamModal','occModal','occEditModal','occNumberCorrectModal','occCrewCorrectModal','victimDestinationModal','earlyExitModal','manualRotationModal','expressPermutaModal',
+  'avisosModal','teamModal','occModal','occEditModal','occNumberCorrectModal','occCrewCorrectModal','victimDestinationModal','earlyExitModal','manualRotationModal','expressPermutaModal',
   'quickRegisterModal','assignModal','individualOccModal'
 ]);
 
@@ -846,6 +846,7 @@ async function loadAll(...args){
   let complete;
   const pending=new Promise(resolve=>{complete=resolve});
   activeLoads.add(pending);
+  loadAvisos();
   try{return await loadAllContents(...args)}
   finally{activeLoads.delete(pending);complete()}
 }
@@ -993,12 +994,124 @@ async function loadAllContents(preferredDate=null,preferredTurno=null,skipAutoCr
   }
 }
 
+/* ---------- Quadro de avisos do serviço (06/12) ----------
+   Alterações que passam de um plantão para o outro (viatura baixada, etc.).
+   Grava direto no banco (tabela avisos_servico). Sem a tabela, o quadro some. */
+let avisos=[],avisosDisponivel=false;
+async function loadAvisos(){
+  try{
+    const {data,error}=await remoteSupabase.from('avisos_servico').select('*').is('resolvido_em',null).order('criado_em');
+    if(error)throw error;
+    avisos=data||[];avisosDisponivel=true;
+  }catch(error){avisosDisponivel=false;avisos=[];}
+  renderAvisos();
+}
+function avisoPrecisaCiente(a){
+  return !!currentPlantao&&a.plantao_id!==currentPlantao.id&&a.ciente_plantao_id!==currentPlantao.id;
+}
+function avisoQuem(){return profile?.nome||session?.user?.email||'OPERADOR'}
+function avisoHora(iso){return fmtDate(datetimeLocal(iso).slice(0,10))+' '+fmtTime(iso)}
+function renderAvisos(){
+  const bar=$('#avisosBar');if(!bar)return;
+  const canEdit=isOperator()&&isOpenShift(currentPlantao);
+  bar.classList.toggle('hidden',!avisosDisponivel||(!avisos.length&&!canEdit));
+  const pend=avisos.filter(avisoPrecisaCiente).length;
+  bar.classList.toggle('has-avisos',avisos.length>0);
+  bar.classList.toggle('needs-ack',pend>0);
+  bar.innerHTML=avisos.length
+    ? '<b>⚠ '+avisos.length+' AVISO'+(avisos.length>1?'S':'')+' EM ABERTO</b><span class="avisos-preview">'+
+        esc(avisos.slice(0,2).map(a=>(a.viatura_snapshot?a.viatura_snapshot+': ':'')+a.texto).join(' • ')+(avisos.length>2?' • …':''))+'</span>'+
+        (pend?'<em>'+pend+' sem ciente</em>':'')+'<button type="button" class="btn" data-avisos-open>VER AVISOS</button>'
+    : '<span class="avisos-empty">Avisos do serviço: nenhum em aberto</span><button type="button" class="btn" data-avisos-open>+ NOVO AVISO</button>';
+  bar.querySelector('[data-avisos-open]').onclick=openAvisos;
+  if($('#avisosModal')?.classList.contains('show'))renderAvisosList();
+}
+function renderAvisosList(){
+  const canEdit=isOperator()&&isOpenShift(currentPlantao);
+  $('#avisosList').innerHTML=avisos.length?avisos.map(a=>{
+    const pend=avisoPrecisaCiente(a);
+    return '<div class="aviso-item'+(pend?' needs-ack':'')+'">'+
+      '<div class="aviso-text">'+(a.viatura_snapshot?'<b>'+esc(a.viatura_snapshot)+'</b> ':'')+esc(a.texto)+
+      '<small>Lançado por '+esc(a.criado_por||'—')+' em '+esc(avisoHora(a.criado_em))+
+      (a.ciente_em?' • Ciente: '+esc(a.ciente_por||'—')+' em '+esc(avisoHora(a.ciente_em)):'')+'</small></div>'+
+      (canEdit?'<div class="aviso-actions">'+(pend?'<button type="button" class="btn aviso-ciente" data-aviso-ciente="'+esc(a.id)+'">CIENTE</button>':'')+
+        '<button type="button" class="btn aviso-resolvido" data-aviso-resolver="'+esc(a.id)+'">RESOLVIDO</button></div>':'')+
+    '</div>';
+  }).join(''):'<p class="avisos-none">Nenhum aviso em aberto.</p>';
+  $('#avisosNew').classList.toggle('hidden',!canEdit);
+  $$('#avisosList [data-aviso-ciente]').forEach(b=>b.onclick=()=>avisoCiente(b.dataset.avisoCiente));
+  $$('#avisosList [data-aviso-resolver]').forEach(b=>b.onclick=()=>avisoResolver(b.dataset.avisoResolver));
+}
+function openAvisos(){
+  const sel=$('#avisoViatura');
+  sel.innerHTML='<option value="">— sem viatura —</option>'+vehicles.filter(v=>v.ativo!==false)
+    .map(v=>'<option value="'+esc(v.id)+'">'+esc(v.nome||v.codigo)+'</option>').join('');
+  $('#avisoTexto').value='';
+  renderAvisosList();
+  openModal('avisosModal');
+}
+async function appendBookLine(line){
+  return offline.userAction('Lançar aviso no Livro',async()=>{
+    const plantao=await ensurePlantaoForBook();
+    if(bookMeta?.plantao_id!==plantao.id)await loadBookData();
+    if(bookMeta?.plantao_id!==plantao.id)return;
+    const atual=String(bookMeta.observacoes||'').trim();
+    const {data,error}=await supabase.from('livro_plantao').update({
+      observacoes:(atual?atual+'\n':'')+line,atualizado_por:profile?.nome||null,atualizado_em:new Date().toISOString()
+    }).eq('plantao_id',plantao.id).select().single();
+    if(error)throw error;
+    bookMeta=data;
+    const obs=$('#bookObs');
+    if(obs&&unsavedBook)obs.value=(obs.value.trim()?obs.value.trim()+'\n':'')+line;
+    renderBook();
+  });
+}
+async function avisoSalvar(){
+  if(!isOperator()||!isOpenShift(currentPlantao))return;
+  const texto=$('#avisoTexto').value.trim();
+  if(!texto)return alert('Escreva o que aconteceu.');
+  const v=vehicleById($('#avisoViatura').value);
+  const btn=$('#avisoSalvarBtn');btn.disabled=true;
+  try{
+    const {error}=await remoteSupabase.from('avisos_servico').insert({
+      texto,viatura_id:v?.id||null,viatura_snapshot:v?(v.nome||v.codigo):null,
+      criado_por:avisoQuem(),plantao_id:currentPlantao.id
+    });
+    if(error)throw error;
+    await appendBookLine(fmtTime(new Date().toISOString())+' — '+(v?(v.nome||v.codigo)+': ':'')+texto);
+    $('#avisoTexto').value='';
+    await loadAvisos();announceChange();
+  }catch(error){alert('Não foi possível salvar o aviso: '+(error.message||error));}
+  finally{btn.disabled=false}
+}
+async function avisoCiente(id){
+  const {error}=await remoteSupabase.from('avisos_servico').update({
+    ciente_plantao_id:currentPlantao.id,ciente_por:avisoQuem(),ciente_em:new Date().toISOString()
+  }).eq('id',id);
+  if(error)return alert('Não foi possível marcar ciente: '+error.message);
+  await loadAvisos();announceChange();
+}
+async function avisoResolver(id){
+  const a=avisos.find(x=>x.id===id);if(!a)return;
+  const como=prompt('Resolvido: '+(a.viatura_snapshot?a.viatura_snapshot+' — ':'')+a.texto+'\n\nO que foi feito? (pode deixar em branco)','');
+  if(como===null)return;
+  const {error}=await remoteSupabase.from('avisos_servico').update({
+    resolvido_em:new Date().toISOString(),resolvido_por:avisoQuem(),resolvido_plantao_id:currentPlantao.id,resolucao:como.trim()||null
+  }).eq('id',id);
+  if(error)return alert('Não foi possível marcar resolvido: '+error.message);
+  try{await appendBookLine(fmtTime(new Date().toISOString())+' — RESOLVIDO: '+(a.viatura_snapshot?a.viatura_snapshot+': ':'')+a.texto+(como.trim()?' — '+como.trim():''));}
+  catch(error){alert('Aviso resolvido, mas não entrou no Livro: '+(error.message||error));}
+  await loadAvisos();announceChange();
+}
+$('#avisoSalvarBtn').onclick=avisoSalvar;
+
 function renderAll(){
   const expanded=new Set([...document.querySelectorAll('details[data-fold-key][open]')].map(el=>el.dataset.foldKey));
   $('#teamUnassigned').hidden=!(teamLoaded&&norm(currentPlantao?.status)==='ABERTO'&&activeTeamRows().length===0);
   renderSummary();
   renderFleet();
   renderNotArrivedBar();
+  renderAvisos();
   renderDoctorScale();
   renderRotation();
   renderRegional();
@@ -1227,8 +1340,24 @@ function victimDestinationControlsHtml(o,v){
       (recorded?'✎ EDITAR DESTINO':'✎ INFORMAR DESTINO')+'</button>':'')+
   '</div>';
 }
+// Destino em botões (06/12): um clique já grava; OUTROS abre o campo para digitar.
+function renderVictimDestinationButtons(){
+  const box=$('#victimDestinationButtons');if(!box)return;
+  const current=$('#victimDestinationChoice').value;
+  box.innerHTML=[...$('#victimDestinationChoice').options].filter(op=>op.value).map(op=>
+    '<button type="button" class="victim-destination-option'+(op.value==='QTA'?' qta':op.value==='OUTROS'?' other':'')+
+    (op.value===current?' active':'')+'" data-victim-dest="'+esc(op.value)+'">'+esc(op.textContent)+'</button>').join('');
+  box.querySelectorAll('[data-victim-dest]').forEach(b=>b.onclick=()=>{
+    $('#victimDestinationChoice').value=b.dataset.victimDest;
+    refreshVictimDestinationChoice();
+    if(b.dataset.victimDest==='OUTROS'){$('#victimDestinationOther').focus();return}
+    saveVictimDestination();
+  });
+}
 function refreshVictimDestinationChoice(){
   const choice=$('#victimDestinationChoice')?.value;
+  $$('#victimDestinationButtons [data-victim-dest]').forEach(b=>b.classList.toggle('active',b.dataset.victimDest===choice));
+  $('#saveVictimDestinationBtn')?.classList.toggle('hidden',choice!=='OUTROS');
   $('#victimDestinationOtherWrap')?.classList.toggle('hidden',choice!=='OUTROS');
   $('#victimDestinationQtaHint')?.classList.toggle('hidden',choice!=='QTA');
   if($('#saveVictimDestinationBtn'))$('#saveVictimDestinationBtn').textContent=choice==='QTA'?'CONFIRMAR QTA':'SALVAR DESTINO';
@@ -1251,6 +1380,7 @@ function openVictimDestination(occId){
   const preset=VICTIM_DESTINATION_OPTIONS.includes(saved)?saved:(saved?'OUTROS':'');
   $('#victimDestinationChoice').value=preset;
   $('#victimDestinationOther').value=preset==='OUTROS'?saved:'';
+  renderVictimDestinationButtons();
   refreshVictimDestinationChoice();
   openModal('victimDestinationModal');
 }
@@ -1354,7 +1484,9 @@ function vehicleCardHtml(v,options={}){
 
       '</div>';
   }
-  return '<article class="vehicle-card '+st.cls+' readiness-'+readiness.state+(rosterOnly?' roster-only-card':'')+'" data-team-card data-v="'+v.id+'">'+
+  // USA com cor própria para não confundir com USB (06/12).
+  const kind=vehicleType(v).includes('USA')?' kind-usa':'';
+  return '<article class="vehicle-card '+st.cls+' readiness-'+readiness.state+kind+(rosterOnly?' roster-only-card':'')+'" data-team-card data-v="'+v.id+'">'+
     (st.key==='occurrence'
       ? '<div class="vehicle-giroflex" aria-hidden="true"><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span></div>'
       : '')+
@@ -1770,7 +1902,7 @@ function openManualQueue(group){
 function renderManualQueueDraft(){
  const draft=manualRotationDraft,root=$('#manualRotationList');if(!draft||!root)return;
  root.innerHTML=draft.items.map((x,i)=>
-  '<div class="manual-rotation-item"><b class="manual-rotation-position">'+(i+1)+'º</b>'+
+  '<div class="manual-rotation-item" draggable="true" data-manual-index="'+i+'" title="Clique e arraste para mudar a posição"><span class="manual-rotation-grip" aria-hidden="true">⠿</span><b class="manual-rotation-position">'+(i+1)+'º</b>'+
   '<div class="manual-rotation-description"><strong>'+esc(x.label)+'</strong><small>'+esc(x.detail)+'</small></div>'+
   '<div class="manual-rotation-actions"><button type="button" data-manual-move="'+i+'" data-dir="-1" '+(!i?'disabled':'')+'>↑</button>'+
   '<button type="button" data-manual-move="'+i+'" data-dir="1" '+(i===draft.items.length-1?'disabled':'')+'>↓</button></div></div>').join('');
@@ -1779,6 +1911,23 @@ function renderManualQueueDraft(){
   if(j<0||j>=draft.items.length)return;
   [draft.items[i],draft.items[j]]=[draft.items[j],draft.items[i]];
   renderManualQueueDraft();
+ });
+ // Clique e arraste (06/12): solta o nome na posição desejada.
+ let dragFrom=null;
+ root.querySelectorAll('[data-manual-index]').forEach(item=>{
+  item.ondragstart=e=>{dragFrom=Number(item.dataset.manualIndex);item.classList.add('dragging');e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(dragFrom));};
+  item.ondragend=()=>{item.classList.remove('dragging');root.querySelectorAll('.drop-target').forEach(x=>x.classList.remove('drop-target'));};
+  item.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move';root.querySelectorAll('.drop-target').forEach(x=>x!==item&&x.classList.remove('drop-target'));item.classList.add('drop-target');};
+  item.ondragleave=()=>item.classList.remove('drop-target');
+  item.ondrop=e=>{
+   e.preventDefault();
+   const from=dragFrom??Number(e.dataTransfer.getData('text/plain')),to=Number(item.dataset.manualIndex);
+   dragFrom=null;
+   if(!Number.isInteger(from)||from===to)return renderManualQueueDraft();
+   const [moved]=draft.items.splice(from,1);
+   draft.items.splice(to,0,moved);
+   renderManualQueueDraft();
+  };
  });
  $('#manualRotationNotice').textContent='Prioridade temporária: após cada retorno à base, a pessoa ou viatura volta à classificação automática. A saída antecipada e os impedimentos continuam prevalecendo.';
  $('#manualRotationReset').classList.toggle('hidden',!manualRotation.some(x=>x.grupo===draft.group));
@@ -6873,7 +7022,7 @@ function renderBook(){
   });
   perm.forEach((p,i)=>{if(!used.has(i))rows.push(p)});
   $('#bookPermutasBody').innerHTML=rows.map(p=>'<tr><th>'+esc(p.funcao)+'</th><td>'+esc(p.substituto)+'</td><td>'+esc(p.substituido)+'</td></tr>').join('');
-  $('#bookObsPreview').textContent=[bookMeta?.observacoes||'',...bookPermutaObservationLines(),bookUnlistedDriverLine()].filter(Boolean).join('\n');
+  $('#bookObsPreview').textContent=[bookMeta?.observacoes||'',bookUnlistedDriverLine()].filter(Boolean).join('\n');
 }
 async function saveBook(...args){
   return offline.userAction('Salvar Livro do plantão',()=>saveBookLocal(...args));
@@ -6902,7 +7051,7 @@ async function saveBookLocal(){
     bookMeta=data;
     unsavedBook=observations.value!==draft;
     renderBook();
-    setSync('Livro salvo neste computador. Confira a sincronização no aviso superior.','warn');
+    setSync('Livro salvo.');
   }catch(error){
     alert('Não foi possível salvar o Livro: '+(error.message||error));
   }finally{

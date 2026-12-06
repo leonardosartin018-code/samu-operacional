@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#075985">
   <title>Central Operacional SAMU</title>
-  <link rel="stylesheet" href="./styles.css?v=20261130-offline-50">
-  <link rel="stylesheet" href="./offline.css?v=20261130-offline-50">
-  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-50">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-50">
+  <link rel="stylesheet" href="./styles.css?v=20261130-offline-51">
+  <link rel="stylesheet" href="./offline.css?v=20261130-offline-51">
+  <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-51">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-51">
 </head>
 <body>
 
@@ -88,6 +88,7 @@
 
   <main>
     <section id="base" class="page active">
+      <section id="avisosBar" class="avisos-bar hidden" aria-live="polite"></section>
       <section class="operator-notes-panel" aria-labelledby="operatorNotesTitle">
         <div class="operator-notes-heading"><label id="operatorNotesTitle" for="operatorNotes">Anotações do rádio</label><button id="saveOperatorNotes" type="button" class="btn">Salvar agora</button></div>
         <textarea id="operatorNotes" rows="2" maxlength="10000" placeholder="Anote avisos, pendências e informações para este plantão."></textarea>
@@ -534,9 +535,9 @@
       <div><div class="dialog-kicker">REVEZAMENTO • AJUSTE PONTUAL</div><h2 id="manualRotationTitle">Personalizar sequência</h2></div>
       <button class="icon-close" type="button" data-close-modal="manualRotationModal" aria-label="Fechar">×</button>
     </div>
-    <p class="manual-rotation-info">Organize quem será sugerido em 1º, 2º, 3º e assim por diante. Esta ordem vale apenas para os próximos acionamentos: ao voltar à base, cada profissional ou viatura perde sua posição manual e retorna à regra automática de tempo de base e número de ocorrências. Indisponibilidade, equipe mínima e bloqueio por saída antecipada continuam valendo.</p>
+    <p class="manual-rotation-info"><b>Clique no nome e arraste</b> para a posição desejada. Vale só para os próximos acionamentos: ao voltar à base, cada um retorna à regra automática.</p>
     <div id="manualRotationList" class="manual-rotation-list"></div>
-    <p id="manualRotationNotice" class="manual-rotation-notice">Use as setas para alterar a ordem. Nenhuma mudança é aplicada antes de salvar.</p>
+    <p id="manualRotationNotice" class="manual-rotation-notice">Nenhuma mudança é aplicada antes de salvar.</p>
     <div class="modal-actions">
       <button id="manualRotationReset" type="button" class="btn" style="margin-right:auto">VOLTAR AO AUTOMÁTICO</button>
       <button type="button" class="btn" data-close-modal="manualRotationModal">CANCELAR</button>
@@ -809,16 +810,35 @@
   </div>
 </div>
 
+<div id="avisosModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="avisosTitle">
+  <div class="dialog avisos-dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-kicker">PASSAGEM DE SERVIÇO</div><h2 id="avisosTitle">Avisos do serviço</h2></div>
+      <button class="icon-close" type="button" data-close-modal="avisosModal" aria-label="Fechar">×</button>
+    </div>
+    <div id="avisosList" class="avisos-list"></div>
+    <div id="avisosNew" class="avisos-new">
+      <b>NOVO AVISO</b>
+      <div class="avisos-new-grid">
+        <label>Viatura (opcional)<select id="avisoViatura"></select></label>
+        <label>O que aconteceu<input id="avisoTexto" maxlength="300" placeholder="Ex.: baixada das 9h às 12h para troca de freio"></label>
+      </div>
+      <button type="button" class="btn primary" id="avisoSalvarBtn">SALVAR AVISO</button>
+      <small>O aviso também é lançado nas observações do Livro de hoje.</small>
+    </div>
+  </div>
+</div>
+
 <div id="victimDestinationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="victimDestinationTitle">
   <div class="dialog victim-destination-dialog">
     <div class="dialog-head">
       <div><div class="dialog-kicker">DESFECHO DO ATENDIMENTO</div><h2 id="victimDestinationTitle">Destino da vítima</h2></div>
       <button class="icon-close" type="button" data-close-modal="victimDestinationModal" aria-label="Fechar">×</button>
     </div>
-    <p class="victim-destination-intro">Informe onde a vítima ficou. O destino pode ser registrado após a chegada ao QTH, quando o QTH estiver marcado como NÃO INFORMADO ou durante o retorno. Você pode corrigir a escolha enquanto a viatura estiver em ocorrência ou retornando.</p>
+    <p class="victim-destination-intro hidden">Informe onde a vítima ficou. O destino pode ser registrado após a chegada ao QTH, quando o QTH estiver marcado como NÃO INFORMADO ou durante o retorno. Você pode corrigir a escolha enquanto a viatura estiver em ocorrência ou retornando.</p>
     <div id="victimDestinationCurrent" class="victim-destination-current"></div>
-    <label class="victim-destination-label" for="victimDestinationChoice">DESTINO / RESULTADO DO ATENDIMENTO</label>
-    <select id="victimDestinationChoice" class="victim-destination-select">
+    <div id="victimDestinationButtons" class="victim-destination-buttons" aria-label="Escolha o destino"></div>
+    <select id="victimDestinationChoice" class="victim-destination-select hidden" hidden>
       <option value="">SELECIONE O DESTINO</option>
       <option value="UPA">UPA</option>
       <option value="UPA PED">UPA PEDIÁTRICA (UPA PED)</option>
@@ -1022,6 +1042,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-50"></script>
+<script type="module" src="./app.js?v=20261130-offline-51"></script>
 </body>
 </html>
