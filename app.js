@@ -5376,7 +5376,7 @@ function expressRowState(r){
     const isPermuta=current.profissional_id!==r.profissional_id&&
       norm(current.tipo_alteracao_escala)==='PERMUTA';
     if(isPermuta){
-      const mode=isRotationMember(current)?'REVEZ.':'FIXO';
+      const mode=isRotationMember(current)?'REVEZAMENTO':'FIXO';
       return {state:'permuta',label:'PERMUTA • '+mode,v,current};
     }
     const moved=norm(current.tipo_alteracao_escala)==='TROCA_VIATURA'||
@@ -5409,6 +5409,9 @@ function expressCard(r){
         '<path d="m14 6 4 4M4 20l4-1 12-12-4-4L4 15z"/></svg></button>':'')+'</div></div>'+
     '<div class="express-person-line"><span class="express-fixed-label">Titular</span><strong class="express-fixed-name">'+esc(titular||'SEM TITULAR')+'</strong></div>'+
     '<div class="express-person-line"><span class="express-current-label">Em serviço</span><strong class="express-current-name">'+esc(currentName)+'</strong></div>'+
+    (st.state==='permuta'&&current&&canEditOpenShift()?'<div class="express-permuta-quick"><span><strong>'+esc(currentName)+'</strong> no lugar de <strong>'+esc(titular||'titular')+'</strong></span>'+
+      '<div class="express-permuta-quick-btns"><button type="button" class="'+(isRotationMember(current)?'':'is-selected')+'" data-exp-mode="'+esc(r.id)+'" data-mode="FIXO">FIXO</button>'+
+      '<button type="button" class="'+(isRotationMember(current)?'is-selected':'')+'" data-exp-mode="'+esc(r.id)+'" data-mode="REVEZAMENTO">REVEZAMENTO</button></div></div>':'')+
     (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ '+esc(currentName)+' não é o titular: PERMUTA ou EXTRA? Decidir</button>':'')+
     '<div class="express-driver-actions">'+
       '<button title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" class="fixed '+(isFixed?'active':'')+'" data-exp-fixed="'+r.id+'">'+(isFixed?'✓ FIXO':'✓ FIXO')+'</button>'+
@@ -5417,6 +5420,35 @@ function expressCard(r){
       '<button class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">✕ AUSENTE</button>'+
     '</div>'+
   '</article>';
+}
+// v59: na permuta, troca FIXO <-> REVEZAMENTO com um clique, mantendo o titular.
+async function expressQuickPermutaMode(rowId,mode){
+  if(!canEditOpenShift())return;
+  const r=scaleRows.find(x=>x.id===rowId),v=vehicleByCode(r?.codigo_viatura);
+  const st=r?expressRowState(r):null,old=st?.current;
+  if(!r||!v||!old||st.state!=='permuta')return alert('A escala mudou. Clique em ATUALIZAR e tente de novo.');
+  const isRotation=mode==='REVEZAMENTO';
+  if(isRotation===isRotationMember(old))return;
+  if(memberIsBusy(old)||activeOccurrence(v))return alert('Aguarde o fim da ocorrência para alterar a escala.');
+  const type=vehicleType(v).includes('USA')?'USA':'USB';
+  const assignment={
+    tipo_escala:isRotation?'REVEZAMENTO':'FIXO EM VIATURA',
+    viatura_id:isRotation?null:v.id,
+    viatura_snapshot:isRotation?null:v.nome,
+    grupo_revezamento:isRotation?type+'_CONDUTOR':null,
+    revezamento_tipo_viatura:isRotation?type:null
+  };
+  let ok=false;
+  try{
+    ok=await offline.userAction('Permuta: fixo ou revezamento',async()=>{
+      const {error}=await supabase.from('equipe_plantao').update(assignment).eq('id',old.id).eq('status','ATIVO');
+      if(error)throw error;
+      return true;
+    });
+  }catch(e){return alert('Não foi possível alterar: '+(e.message||e));}
+  if(ok===false)return;
+  markOperationalDirty();
+  await loadAll(selectedDate());await loadExpressScale();
 }
 function renderExpressDrivers(){
   const usa=scaleRows.filter(r=>norm(r.codigo_viatura).startsWith('USA'));
@@ -5431,6 +5463,7 @@ function renderExpressDrivers(){
   $('#expressDriverGrid').querySelectorAll('[data-exp-fixed]').forEach(b=>b.onclick=()=>expressUseFixed(b.dataset.expFixed));
   $('#expressDriverGrid').querySelectorAll('[data-exp-rotation]').forEach(b=>b.onclick=()=>expressToggleRotation(b.dataset.expRotation));
   $('#expressDriverGrid').querySelectorAll('[data-exp-swap]').forEach(b=>b.onclick=()=>expressSwap(b.dataset.expSwap));
+  $('#expressDriverGrid').querySelectorAll('[data-exp-mode]').forEach(b=>b.onclick=()=>expressQuickPermutaMode(b.dataset.expMode,b.dataset.mode));
   $('#expressDriverGrid').querySelectorAll('[data-exp-absent]').forEach(b=>b.onclick=()=>expressAbsent(b.dataset.expAbsent));
 }
 async function expressUseFixed(...args){
@@ -5491,13 +5524,24 @@ async function expressUseFixedLocal(rowId){
 }
 // Botões diretos FIXO / REVEZAMENTO mantêm o valor consumido pelo salvamento atual.
 function setExpressPermutaMode(mode){
-  const chosen=mode==='REVEZAMENTO'?'REVEZAMENTO':'FIXO';
+  // v59: nada vem marcado numa permuta nova; o rádio escolhe fixo ou revezamento.
+  const chosen=mode==='REVEZAMENTO'?'REVEZAMENTO':mode==='FIXO'?'FIXO':'';
   $('#expressPermutaMode').value=chosen;
   $$('#expressPermutaModeButtons [data-permuta-mode]').forEach(button=>{
     const active=button.dataset.permutaMode===chosen;
     button.classList.toggle('is-selected',active);
     button.setAttribute('aria-pressed',String(active));
   });
+}
+function updateExpressPermutaModeLabels(){
+  const r=selectedExpressPermutaRow,v=vehicleByCode(r?.codigo_viatura);
+  if(!v)return;
+  const type=vehicleType(v).includes('USA')?'USA':'USB';
+  const pro=professionals.find(p=>p.id===$('#expressPermutaProId').value);
+  const name=pro?(displayName(pro)||pro.nome_completo):'';
+  const fixed=$('#expressPermutaModeButtons [data-permuta-mode="FIXO"]'),rot=$('#expressPermutaModeButtons [data-permuta-mode="REVEZAMENTO"]');
+  if(fixed)fixed.textContent=name?name+' fica FIXO na '+(v.nome||r.codigo_viatura):'FIXO NA '+(v.nome||r.codigo_viatura);
+  if(rot)rot.textContent=name?name+' vai para o REVEZAMENTO '+type:'REVEZAMENTO '+type;
 }
 function expressSwap(rowId,editing=false){
   if(!canEditOpenShift())return;
@@ -5518,7 +5562,8 @@ function expressSwap(rowId,editing=false){
   $('#expressPermutaTitular').innerHTML='<b>Titular:</b> '+esc(fixedReferenceName(r));
   $('#expressPermutaSearch').value=pro?professionalLabel(pro,'driver'):(current?.nome_snapshot||'');
   $('#expressPermutaProId').value=current?.profissional_id||'';
-  setExpressPermutaMode(isRotationMember(current)?'REVEZAMENTO':'FIXO');
+  setExpressPermutaMode(current?(isRotationMember(current)?'REVEZAMENTO':'FIXO'):'');
+  updateExpressPermutaModeLabels();
   $('#expressPermutaResults').innerHTML='';
   $('#expressPermutaResults').classList.remove('show');
   openModal('expressPermutaModal');
@@ -5528,6 +5573,7 @@ function expressPermutaAutocomplete(){
   const q=norm($('#expressPermutaSearch').value);
   const box=$('#expressPermutaResults');
   $('#expressPermutaProId').value='';
+  updateExpressPermutaModeLabels();
   if(q.length<3){box.classList.remove('show');box.innerHTML='';return}
   const titularId=selectedExpressPermutaRow?.profissional_id;
   const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&teamSearchText(p).includes(q));
@@ -5540,6 +5586,7 @@ function expressPermutaAutocomplete(){
     $('#expressPermutaSearch').value=professionalLabel(p,'driver');
     $('#expressPermutaProId').value=p.id;
     box.classList.remove('show');
+    updateExpressPermutaModeLabels();
   });
   const add=box.querySelector('[data-register-new]');
   if(add)add.onclick=()=>openQuickRegistration($('#expressPermutaSearch').value,'driver',$('#expressPermutaSearch'),$('#expressPermutaProId'));
@@ -5558,6 +5605,7 @@ async function saveExpressPermutaLocal(){
   const mode=$('#expressPermutaMode').value;
   const pro=professionals.find(p=>p.id===proId);
   if(!pro)return alert('Selecione o condutor substituto.');
+  if(!mode)return alert('Escolha no topo da janela: FIXO NA VIATURA ou REVEZAMENTO.');
 
   if(!v)return alert('Viatura não encontrada.');
   saveButton.disabled=true;

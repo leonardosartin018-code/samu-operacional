@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-59">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-59b">
 </head>
 <body>
 
@@ -947,6 +947,14 @@
       <button class="icon-close" data-close-modal="expressPermutaModal">×</button>
     </div>
     <div id="expressPermutaTitular" class="assign-person"></div>
+    <fieldset class="express-permuta-mode-field express-permuta-mode-top">
+      <legend>Como ele fica no serviço?</legend>
+      <input id="expressPermutaMode" type="hidden" value="">
+      <div id="expressPermutaModeButtons" class="express-permuta-mode-buttons" role="group" aria-label="Fixo na viatura ou revezamento">
+        <button type="button" class="express-permuta-mode-btn" data-permuta-mode="FIXO" aria-pressed="false">FIXO NA VIATURA</button>
+        <button type="button" class="express-permuta-mode-btn" data-permuta-mode="REVEZAMENTO" aria-pressed="false">REVEZAMENTO</button>
+      </div>
+    </fieldset>
     <div class="form-grid">
       <label class="full"><span id="expressPermutaPersonLabel">Quem está substituindo</span>
         <div class="autocomplete-shell">
@@ -955,14 +963,6 @@
           <div id="expressPermutaResults" class="autocomplete-results floating"></div>
         </div>
       </label>
-      <fieldset class="full express-permuta-mode-field">
-        <legend>Como escalar</legend>
-        <input id="expressPermutaMode" type="hidden" value="FIXO">
-        <div id="expressPermutaModeButtons" class="express-permuta-mode-buttons" role="group" aria-label="Como escalar o condutor">
-          <button type="button" class="express-permuta-mode-btn is-selected" data-permuta-mode="FIXO" aria-pressed="true">FIXO NA VIATURA</button>
-          <button type="button" class="express-permuta-mode-btn" data-permuta-mode="REVEZAMENTO" aria-pressed="false">REVEZAMENTO</button>
-        </div>
-      </fieldset>
     </div>
     <div class="team-modal-note">O Livro só registra a permuta quando o titular está fora de serviço no plantão.</div>
     <div class="modal-actions">
@@ -1047,6 +1047,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-59"></script>
+<script type="module" src="./app.js?v=20261130-offline-59b"></script>
 </body>
 </html>
