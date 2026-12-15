@@ -342,3 +342,7 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .express-picker-title{padding:8px 10px;font-weight:800;color:#0f3550;background:#eef6fb;border-bottom:1px solid #cfe0ea}
 .express-picker-opt b{display:block}
 .express-picker-opt small{color:#5b6b76}
+/* v59: na pergunta fixo/revezamento e na escolha da viatura, o destaque é laranja (15/12). */
+.autocomplete-results .express-picker-opt.is-kbd{background:#f59e0b!important;outline:2px solid #c2410c;outline-offset:-2px;color:#fff}
+.autocomplete-results .express-picker-opt.is-kbd b,.autocomplete-results .express-picker-opt.is-kbd small{color:#fff!important}
+.express-picker-title{background:#fff4d6;color:#7c4a03;border-bottom-color:#f3c969}
