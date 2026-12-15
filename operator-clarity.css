@@ -337,3 +337,8 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 
 /* v59: item escolhido pelas setas do teclado (15/12). */
 .autocomplete-results button.is-kbd,.team-search-results button.is-kbd{background:#dbeafe!important;outline:2px solid #2563eb;outline-offset:-2px}
+
+/* v59: depois do nome, FIXO ou REVEZAMENTO e a viatura, pelo teclado (15/12). */
+.express-picker-title{padding:8px 10px;font-weight:800;color:#0f3550;background:#eef6fb;border-bottom:1px solid #cfe0ea}
+.express-picker-opt b{display:block}
+.express-picker-opt small{color:#5b6b76}

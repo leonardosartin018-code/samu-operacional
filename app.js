@@ -5816,12 +5816,55 @@ function selectExpressProfessional(p,role){
   if(!confirmTechInNurseSlot(p,role))return;
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
   const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
-  if(!selected.has(p.id))selected.set(p.id,{professional:p,mode:'REVEZAMENTO',vehicleId:''});
+  // v59: logo depois do nome, pergunta FIXO (primeira opção) ou REVEZAMENTO.
+  showExpressModePicker(p,role);
+}
+function addExpressSelection(p,role,mode,vehicleId){
+  const selected=role==='tech'?expressTechSelected:expressNurseSelected;
+  const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
+  const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
+  selected.set(p.id,{professional:p,mode,vehicleId:vehicleId||''});
+  delete box.dataset.picker;
   input.value='';
   box.innerHTML='';
   box.classList.remove('show');
   markOperationalDirty();
   renderExpressSelected();
+  setTimeout(()=>input.focus(),0);
+}
+function showExpressModePicker(p,role){
+  const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
+  const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
+  const type=role==='tech'?'USB':'USA';
+  box.dataset.picker='mode';
+  input.value=displayName(p);
+  box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+': como fica no serviço?</div>'+
+    '<button type="button" class="autocomplete-result express-picker-opt is-kbd" data-pick-mode="FIXO"><b>FIXO EM VIATURA</b><small>escolher a '+type+' em seguida</small></button>'+
+    '<button type="button" class="autocomplete-result express-picker-opt" data-pick-mode="REVEZAMENTO"><b>REVEZAMENTO</b><small>fila '+type+' de revezamento</small></button>';
+  box.classList.add('show');
+  box.querySelector('[data-pick-mode="FIXO"]').onclick=()=>showExpressVehiclePicker(p,role);
+  box.querySelector('[data-pick-mode="REVEZAMENTO"]').onclick=()=>addExpressSelection(p,role,'REVEZAMENTO','');
+  setTimeout(()=>input.focus(),0);
+}
+function showExpressVehiclePicker(p,role){
+  const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
+  const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
+  const chosen=new Set([...expressTechSelected.values(),...expressNurseSelected.values()].filter(x=>x.mode==='FIXO'&&x.vehicleId).map(x=>x.vehicleId));
+  const list=expressFixedVehicles(role);
+  box.dataset.picker='vehicle';
+  const occupant=v=>{
+    const m=activeTeamRows().find(x=>x.viatura_id===v.id&&['tech','nurse'].includes(teamRoleKey(x)));
+    if(m)return 'já tem '+(displayName(m.profissionais)||m.nome_snapshot||'alguém');
+    return chosen.has(v.id)?'já selecionada nesta lista':'livre';
+  };
+  const firstFree=list.findIndex(v=>occupant(v)==='livre');
+  box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+': FIXO em qual viatura?</div>'+
+    list.map((v,i)=>'<button type="button" class="autocomplete-result express-picker-opt'+(i===(firstFree<0?0:firstFree)?' is-kbd':'')+'" data-pick-vehicle="'+esc(v.id)+'"><b>'+esc(v.nome||v.codigo)+'</b><small>'+esc(occupant(v))+'</small></button>').join('')+
+    '<button type="button" class="autocomplete-result express-picker-opt" data-pick-back="1"><b>← voltar</b></button>';
+  box.classList.add('show');
+  box.querySelectorAll('[data-pick-vehicle]').forEach(b=>b.onclick=()=>addExpressSelection(p,role,'FIXO',b.dataset.pickVehicle));
+  box.querySelector('[data-pick-back]').onclick=()=>showExpressModePicker(p,role);
+  setTimeout(()=>input.focus(),0);
 }
 function openExpressRegistration(role){
   if(!isOperator())return alert('Somente operadores podem cadastrar profissionais.');
@@ -8451,8 +8494,9 @@ $('#bulkRotationAcknowledge').onchange=()=>{
   $('#bulkRotationApplyBtn').disabled=!$('#bulkRotationAcknowledge').checked||!bulkRotationDraft?.ids.length;
 };
 $('#bulkRotationApplyBtn').onclick=applyBulkRotation;
-$('#expressTechSearch').oninput=e=>expressSearch('tech',e.target.value);$('#expressNurseSearch').oninput=e=>expressSearch('nurse',e.target.value);
-$('#expressTechSearch').onfocus=e=>expressSearch('tech',e.target.value);$('#expressNurseSearch').onfocus=e=>expressSearch('nurse',e.target.value);
+// v59: digitar cancela a pergunta fixo/revezamento; o foco não apaga a pergunta aberta.
+$('#expressTechSearch').oninput=e=>{delete $('#expressTechResults').dataset.picker;expressSearch('tech',e.target.value);};$('#expressNurseSearch').oninput=e=>{delete $('#expressNurseResults').dataset.picker;expressSearch('nurse',e.target.value);};
+$('#expressTechSearch').onfocus=e=>{if(!$('#expressTechResults').dataset.picker)expressSearch('tech',e.target.value);};$('#expressNurseSearch').onfocus=e=>{if(!$('#expressNurseResults').dataset.picker)expressSearch('nurse',e.target.value);};
 $('#expressTechAddBtn').onclick=()=>openExpressRegistration('tech');
 $('#expressNurseAddBtn').onclick=()=>openExpressRegistration('nurse');
 $('#applyExpressPreviewBtn').onclick=()=>{$('#expressStatus').className='express-status ok';$('#expressStatus').innerHTML='<b>Prévia preparada:</b> '+expressTechSelected.size+' técnico(s)/enfermeiro(s) para USB e '+expressNurseSelected.size+' enfermeiro(s) para USA. Clique em CONFIRMAR para gravar.'};
@@ -8592,7 +8636,7 @@ document.addEventListener('keydown',e=>{
   const items=[...box.querySelectorAll('button')].filter(b=>!b.disabled&&b.offsetParent!==null);
   if(!items.length)return;
   let index=items.findIndex(b=>b.classList.contains('is-kbd'));
-  if(e.key==='Escape'){box.classList.remove('show');items.forEach(b=>b.classList.remove('is-kbd'));return;}
+  if(e.key==='Escape'){box.classList.remove('show');items.forEach(b=>b.classList.remove('is-kbd'));if(box.dataset.picker){delete box.dataset.picker;input.value='';}return;}
   if(e.key==='Enter'){
     const pick=index>=0?items[index]:(items.filter(b=>b.classList.contains('autocomplete-result')).length===1?items.find(b=>b.classList.contains('autocomplete-result')):null);
     if(!pick)return;
