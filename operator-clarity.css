@@ -226,9 +226,9 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .victim-destination-option.other{background:#fff;border-style:dashed}
 @media (max-width:640px){.victim-destination-buttons{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-/* USA na base: verde-azulado escuro em qualquer situação (sem equipe, parcial ou completa), diferente das USB (15/12). */
-:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.kind-usa.status-base{--state:#0a4c59;--state-bg:#0e5e6f;border-color:#0a4c59!important}
-.vehicle-card.kind-usa.status-base :is(.dispatch-btn,.status-badge){color:#0e5e6f!important}
+/* USA na base: verde #14e873 em qualquer situação (sem equipe, parcial ou completa), diferente das USB (15/12). */
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card.kind-usa.status-base{--state:#0c9a4b;--state-bg:#14e873;border-color:#0c9a4b!important}
+.vehicle-card.kind-usa.status-base :is(.dispatch-btn,.status-badge){color:#086b34!important}
 .vehicle-card.kind-usa .vehicle-name::after{content:"AVANÇADA";display:inline-block;margin-left:6px;padding:1px 6px;border-radius:4px;background:#fde047;color:#0b3d61;font-size:10px;font-weight:900;letter-spacing:.5px;vertical-align:middle}
 
 /* Fila personalizada: clique e arraste (06/12). */
