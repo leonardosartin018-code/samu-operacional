@@ -3035,8 +3035,11 @@ function bindVehicleActions(root){
       if(o&&o.plantao_id!==currentPlantao?.id)return;
       if(o&&['EM OCORRENCIA','RETORNANDO'].includes(norm(o.status))){
         openOccurrenceCrewCorrection(o.id);
-      }else{
-        openTeamModal(card.dataset.v);
+      }else if(isOperator()){
+        // v59: a equipe é montada só na aba MONTAR OU ALTERAR EQUIPE DO DIA.
+        // Sem equipe/parcial: vai direto. Completa: mostra só "Alterar equipe".
+        if(card.classList.contains('readiness-complete'))showCardTeamMenu(card,card.dataset.v);
+        else goToTeamForVehicle(card.dataset.v);
       }
     };
   });
@@ -3574,7 +3577,7 @@ function cachedDriverScale(){
   // Carrega a escala do dia uma vez e redesenha (selo no card e observações do Livro).
   if(!driverScaleLoading&&session&&currentPlantao){
     driverScaleLoading=true;
-    todayDriverScale().then(()=>{renderAll();if($('#book')?.classList.contains('active'))renderBook();})
+    todayDriverScale().then(()=>{renderAll();refreshExpressDriversIfVisible();if($('#book')?.classList.contains('active'))renderBook();})
       .catch(()=>{}).finally(()=>{driverScaleLoading=false;});
   }
   return null;
@@ -3595,8 +3598,69 @@ function permutaBadgeHtml(m){
   const c=classifyDriverRow(m,scale);
   if(c.state==='permuta')return '<small class="crew-permuta-badge">⇄ permuta de '+esc(professionalNameById(c.scaleRow.profissional_id)||c.scaleRow.nome_referencia||'')+'</small>';
   if(c.state==='extra')return '<small class="crew-permuta-badge is-extra">extra / reforço</small>';
-  if(c.state==='decide'&&canEditOpenShift())return '<button type="button" class="crew-permuta-badge is-pending" data-permuta-review="1">⚠ fora da escala: permuta?</button>';
+  if(c.state==='decide'&&canEditOpenShift())return '<button type="button" class="crew-permuta-badge is-pending" data-permuta-review="1">⚠ permuta ou extra? resolver na escala</button>';
   return '';
+}
+// Condutores de Anápolis fora da escala de hoje que ainda pedem decisão (v59).
+function pendingDecisionDrivers(){
+  const scale=cachedDriverScale();
+  if(!scale)return [];
+  return anapolisDriverRows().filter(m=>classifyDriverRow(m,scale).state==='decide');
+}
+function expressPendingDriversHtml(){
+  const onCard=id=>!!id&&scaleRows.some(r=>vehicleByCode(r.codigo_viatura)?.id===id);
+  const rows=canEditOpenShift()?pendingDecisionDrivers().filter(m=>!onCard(m.viatura_id)):[];
+  if(!rows.length)return '';
+  return '<section class="express-pending-drivers" id="expressPendingDrivers"><b>⚠ Condutor fora da escala de hoje: é permuta ou extra?</b>'+
+    rows.map(m=>'<div class="express-pending-row" data-exp-pending-vehicle="'+esc(m.viatura_id||'')+'"><span><strong>'+
+      esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</strong> · '+esc(driverRowVehicleLabel(m))+'</span>'+
+      '<button type="button" class="btn primary" data-permuta-review="1">DECIDIR</button></div>').join('')+'</section>';
+}
+/* ---------- v59: card do painel leva para a aba MONTAR OU ALTERAR EQUIPE DO DIA ---------- */
+function closeCardTeamMenu(){
+  document.querySelectorAll('.card-team-menu').forEach(x=>x.remove());
+}
+function showCardTeamMenu(card,vId){
+  const had=card.querySelector('.card-team-menu');
+  closeCardTeamMenu();
+  if(had)return;
+  const v=vehicleById(vId);
+  const menu=document.createElement('div');
+  menu.className='card-team-menu';
+  menu.innerHTML='<button type="button" class="card-team-menu-btn">✎ Alterar equipe da '+esc(v?.nome||'viatura')+'</button>';
+  menu.querySelector('button').onclick=e=>{e.stopPropagation();closeCardTeamMenu();goToTeamForVehicle(vId);};
+  menu.onclick=e=>e.stopPropagation();
+  card.appendChild(menu);
+}
+document.addEventListener('click',e=>{if(!e.target.closest('.card-team-menu,[data-team-card]'))closeCardTeamMenu();});
+function teamTargetForVehicle(v){
+  if(!v)return $('#expressDriverGrid');
+  if(!isAnapolisVehicle(v)){
+    const card=document.querySelector('#regionalQuickScaleGrid [data-v="'+v.id+'"]');
+    return card?.closest('.regional-quick-base')||card||null;
+  }
+  return document.querySelector('#expressDriverGrid [data-exp-vehicle="'+v.id+'"]')||
+    document.querySelector('#expressPendingDrivers [data-exp-pending-vehicle="'+v.id+'"]')||
+    document.querySelector('#expressDriverGrid [data-exp-type="'+(vehicleType(v).includes('USA')?'USA':'USB')+'"]');
+}
+async function goToTeamForVehicle(vId,{review=false}={}){
+  closeCardTeamMenu();
+  if(!isOperator())return;
+  if(openPage('team',{teamView:'edit'})===false)return;
+  if(activeTeamScope()!=='operational'&&showTeamScope('operational')===false)return;
+  const v=vehicleById(vId);
+  let target=null;
+  for(let i=0;i<50&&!target;i++){
+    await new Promise(r=>setTimeout(r,i?100:350));
+    target=teamTargetForVehicle(v);
+  }
+  if(target){
+    target.scrollIntoView({behavior:'smooth',block:'center'});
+    target.classList.remove('team-goto-highlight');void target.offsetWidth;
+    target.classList.add('team-goto-highlight');
+    setTimeout(()=>target.classList.remove('team-goto-highlight'),4500);
+  }
+  if(review)reviewDriverPermutas({force:true});
 }
 function askDriverPermuta(m,options){
   return new Promise(resolve=>{
@@ -3662,6 +3726,10 @@ async function reviewDriverPermutas({force=false,interactive=!scaleAutosaveRunni
   finally{driverPermutaReviewBusy=false;}
   if(changed){markOperationalDirty();await loadAll(selectedDate());await refreshBookProjection().catch(()=>{});}
   else renderAll();
+  refreshExpressDriversIfVisible();
+}
+function refreshExpressDriversIfVisible(){
+  if($('#team')?.classList.contains('active')&&scaleRows.length)renderExpressDrivers();
 }
 // Condutores em serviço que não aparecem no quadro de viaturas do Livro
 // (revezamento sem viatura vinculada, extra): uma linha nas observações (05/12).
@@ -5327,7 +5395,9 @@ function expressCard(r){
   const titular=fixedReferenceName(r);
   const currentName=current?displayName(current.profissionais):'—';
   const isFixed=st.state==='fixed';
-  return '<article class="express-driver-card '+st.state+'">'+
+  const scaleNow=current&&canEditOpenShift()?cachedDriverScale():null;
+  const needsDecision=!!(scaleNow&&classifyDriverRow(current,scaleNow).state==='decide');
+  return '<article class="express-driver-card '+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v?.nome||r.codigo_viatura)+'</div>'+
       '<div class="express-driver-tools"><span class="express-row-badge '+st.state+'">'+st.label+'</span>'+
       (current&&isOperator()&&norm(currentPlantao?.status)==='ABERTO'?
@@ -5339,6 +5409,7 @@ function expressCard(r){
         '<path d="m14 6 4 4M4 20l4-1 12-12-4-4L4 15z"/></svg></button>':'')+'</div></div>'+
     '<div class="express-person-line"><span class="express-fixed-label">Titular</span><strong class="express-fixed-name">'+esc(titular||'SEM TITULAR')+'</strong></div>'+
     '<div class="express-person-line"><span class="express-current-label">Em serviço</span><strong class="express-current-name">'+esc(currentName)+'</strong></div>'+
+    (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ '+esc(currentName)+' não é o titular: PERMUTA ou EXTRA? Decidir</button>':'')+
     '<div class="express-driver-actions">'+
       '<button title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" class="fixed '+(isFixed?'active':'')+'" data-exp-fixed="'+r.id+'">'+(isFixed?'✓ FIXO':'✓ FIXO')+'</button>'+
       '<button class="rotation '+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">↻ REVEZAR</button>'+
@@ -5352,9 +5423,9 @@ function renderExpressDrivers(){
   const usb=scaleRows.filter(r=>norm(r.codigo_viatura).startsWith('USB'));
   const group=(type,title,sub,list)=>{
     const ready=list.filter(r=>['fixed','rotation','permuta'].includes(expressRowState(r).state)).length;
-    return '<section class="express-vehicle-section"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div><span>'+ready+' de '+list.length+' escalados</span></div><div class="express-driver-grid">'+(list.length?list.map(expressCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
+    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div><span>'+ready+' de '+list.length+' escalados</span></div><div class="express-driver-grid">'+(list.length?list.map(expressCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
   };
-  $('#expressDriverGrid').innerHTML=group('USA','USA — SUPORTE AVANÇADO','Condutores das Unidades de Suporte Avançado',usa)+group('USB','USB — SUPORTE BÁSICO','Condutores das Unidades de Suporte Básico',usb);
+  $('#expressDriverGrid').innerHTML=expressPendingDriversHtml()+group('USA','USA — SUPORTE AVANÇADO','Condutores das Unidades de Suporte Avançado',usa)+group('USB','USB — SUPORTE BÁSICO','Condutores das Unidades de Suporte Básico',usb);
   bindUnassignButtons($('#expressDriverGrid'));
   $('#expressDriverGrid').querySelectorAll('[data-exp-edit]').forEach(b=>b.onclick=()=>expressSwap(b.dataset.expEdit,true));
   $('#expressDriverGrid').querySelectorAll('[data-exp-fixed]').forEach(b=>b.onclick=()=>expressUseFixed(b.dataset.expFixed));
@@ -8337,7 +8408,14 @@ $$('#expressPermutaModeButtons [data-permuta-mode]').forEach(button=>{
   button.onclick=()=>setExpressPermutaMode(button.dataset.permutaMode);
 });
 $('#saveExpressPermutaBtn').onclick=saveExpressPermuta;
-document.addEventListener('click',e=>{if(e.target.closest('[data-permuta-review]')){e.preventDefault();e.stopPropagation();reviewDriverPermutas({force:true});}},true);
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-permuta-review]');
+  if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  // v59: a decisão de permuta/extra é feita na aba de montar equipe.
+  if(b.closest('#team,.modal,dialog,[role="dialog"]'))reviewDriverPermutas({force:true});
+  else goToTeamForVehicle(b.closest('[data-v]')?.dataset.v||'',{review:true});
+},true);
 $('#removeExpressDriverBtn').onclick=removeExpressDriver;
 $('#regionalWhatsappParse').onclick=parseRegionalWhatsappIntoTeam;
 $('#regionalWhatsappApply').onclick=saveRegionalWhatsappIntoTeam;
@@ -8413,7 +8491,7 @@ function bindSummaryEditors(root){
  root.querySelectorAll('[data-summary-occ-edit]').forEach(b=>b.onclick=()=>editOccurrenceTimes(b.dataset.summaryOccEdit));
  root.querySelectorAll('[data-summary-team-edit]').forEach(b=>b.onclick=()=>{
   const v=vehicleById(b.dataset.summaryTeamEdit),o=v?activeOccurrence(v):null;
-  if(o)openOccurrenceCrewCorrection(o.id);else openTeamModal(b.dataset.summaryTeamEdit);
+  if(o)openOccurrenceCrewCorrection(o.id);else goToTeamForVehicle(b.dataset.summaryTeamEdit);
  });
 }
 function editOccurrenceTimes(id){
