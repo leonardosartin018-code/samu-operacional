@@ -5850,17 +5850,19 @@ function showExpressVehiclePicker(p,role){
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
   const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
   const chosen=new Set([...expressTechSelected.values(),...expressNurseSelected.values()].filter(x=>x.mode==='FIXO'&&x.vehicleId).map(x=>x.vehicleId));
-  const list=expressFixedVehicles(role);
   box.dataset.picker='vehicle';
   const occupant=v=>{
     const m=activeTeamRows().find(x=>x.viatura_id===v.id&&['tech','nurse'].includes(teamRoleKey(x)));
     if(m)return 'já tem '+(displayName(m.profissionais)||m.nome_snapshot||'alguém');
     return chosen.has(v.id)?'já selecionada nesta lista':'livre';
   };
-  const firstFree=list.findIndex(v=>occupant(v)==='livre');
+  // v59: só aparecem as viaturas livres (sem ninguém escalado nem já escolhida nesta lista).
+  const list=expressFixedVehicles(role).filter(v=>occupant(v)==='livre');
+  const firstFree=0;
   box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+': FIXO em qual viatura?</div>'+
-    list.map((v,i)=>'<button type="button" class="autocomplete-result express-picker-opt'+(i===(firstFree<0?0:firstFree)?' is-kbd':'')+'" data-pick-vehicle="'+esc(v.id)+'"><b>'+esc(v.nome||v.codigo)+'</b><small>'+esc(occupant(v))+'</small></button>').join('')+
-    '<button type="button" class="autocomplete-result express-picker-opt" data-pick-back="1"><b>← voltar</b></button>';
+    (list.length?list.map((v,i)=>'<button type="button" class="autocomplete-result express-picker-opt'+(i===firstFree?' is-kbd':'')+'" data-pick-vehicle="'+esc(v.id)+'"><b>'+esc(v.nome||v.codigo)+'</b><small>livre</small></button>').join('')
+      :'<div class="express-picker-empty">Todas as viaturas já têm alguém. Escolha REVEZAMENTO.</div>')+
+    '<button type="button" class="autocomplete-result express-picker-opt'+(list.length?'':' is-kbd')+'" data-pick-back="1"><b>← voltar</b></button>';
   box.classList.add('show');
   box.querySelectorAll('[data-pick-vehicle]').forEach(b=>b.onclick=()=>addExpressSelection(p,role,'FIXO',b.dataset.pickVehicle));
   box.querySelector('[data-pick-back]').onclick=()=>showExpressModePicker(p,role);
