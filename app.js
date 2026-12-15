@@ -8576,3 +8576,37 @@ function editOccurrenceTimes(id){
   });if(result?.error)throw new Error(result.error.message);
  });
 }
+
+/* v59: navegar nas listas de busca pelo teclado (setas + Enter), sem mouse (15/12).
+   Vale para todo campo de busca com lista suspensa. Depois de escolher,
+   o cursor continua no mesmo campo para buscar o próximo nome. */
+function keyboardResultsBox(input){
+  if(input.id==='teamSearch')return $('#teamSearchResults');
+  return input.closest('.autocomplete-shell')?.querySelector('.autocomplete-results')||null;
+}
+document.addEventListener('keydown',e=>{
+  const input=e.target;
+  if(!(input instanceof HTMLInputElement)||!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return;
+  const box=keyboardResultsBox(input);
+  if(!box)return;
+  const items=[...box.querySelectorAll('button')].filter(b=>!b.disabled&&b.offsetParent!==null);
+  if(!items.length)return;
+  let index=items.findIndex(b=>b.classList.contains('is-kbd'));
+  if(e.key==='Escape'){box.classList.remove('show');items.forEach(b=>b.classList.remove('is-kbd'));return;}
+  if(e.key==='Enter'){
+    const pick=index>=0?items[index]:(items.filter(b=>b.classList.contains('autocomplete-result')).length===1?items.find(b=>b.classList.contains('autocomplete-result')):null);
+    if(!pick)return;
+    e.preventDefault();e.stopPropagation();
+    pick.click();
+    setTimeout(()=>{
+      if(!document.body.contains(input))return;
+      const otherModal=[...document.querySelectorAll('.modal.show')].some(m=>!m.contains(input));
+      if(!otherModal)input.focus();
+    },0);
+    return;
+  }
+  e.preventDefault();
+  index=e.key==='ArrowDown'?(index+1)%items.length:(index<=0?items.length-1:index-1);
+  items.forEach((b,i)=>b.classList.toggle('is-kbd',i===index));
+  items[index].scrollIntoView({block:'nearest'});
+},true);

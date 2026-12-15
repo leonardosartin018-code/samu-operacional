@@ -334,3 +334,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 /* v59: quantos já estão escalados na enfermagem (15/12). */
 .nursing-serving{display:inline-flex;gap:4px;align-items:center;margin-left:6px;padding:4px 8px;border-radius:999px;background:#eef2f5;color:#4b5b66;font-size:12px}
 .nursing-serving.has-serving{background:#fff4d6;color:#7c4a03;border:1px solid #f3c969}
+
+/* v59: item escolhido pelas setas do teclado (15/12). */
+.autocomplete-results button.is-kbd,.team-search-results button.is-kbd{background:#dbeafe!important;outline:2px solid #2563eb;outline-offset:-2px}
