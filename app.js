@@ -2804,6 +2804,7 @@ function rosterPersonHtml(m,individualOccurrences){
     '</div></div>';
 }
 function renderTeamPreview(){
+  try{updateNursingServingCounts();}catch{}
   const active=activeTeamRows();
   const individualByProfessional=individualOccurrencesByProfessional(currentPlantao?.id);
   $('#teamShiftRosterCount').textContent=active.length+' escalado(s)';
@@ -5885,6 +5886,32 @@ function renderExpressSelected(){
   $('#confirmExpressBtn')?.classList.toggle('hidden',!(expressTechSelected.size||expressNurseSelected.size));
   $('#expressTechCount').textContent=expressTechSelected.size;
   $('#expressNurseCount').textContent=expressNurseSelected.size;
+  updateNursingServingCounts();
+}
+// v59: mostra quantos já estão escalados em Anápolis, para não escalar a mais.
+function updateNursingServingCounts(){
+  const rows=activeTeamRows().filter(m=>{
+    const v=m.viatura_id?vehicleById(m.viatura_id):null;
+    return v?isAnapolisVehicle(v):isRotationMember(m);
+  });
+  const kindOf=m=>{
+    const v=m.viatura_id?vehicleById(m.viatura_id):null;
+    if(v)return vehicleType(v).includes('USA')?'USA':'USB';
+    return norm(m.grupo_revezamento).startsWith('USA')||norm(m.revezamento_tipo_viatura)==='USA'?'USA':'USB';
+  };
+  const usb=rows.filter(m=>['tech','nurse'].includes(teamRoleKey(m))&&kindOf(m)==='USB');
+  const usa=rows.filter(m=>teamRoleKey(m)==='nurse'&&kindOf(m)==='USA');
+  const show=(id,list,label)=>{
+    const head=$('#'+id)?.closest('.nursing-card-head');
+    if(!head)return;
+    let box=head.querySelector('.nursing-serving');
+    if(!box){box=document.createElement('span');box.className='nursing-serving';head.appendChild(box);}
+    box.classList.toggle('has-serving',list.length>0);
+    box.innerHTML='<strong>'+list.length+'</strong> '+label;
+    box.title=list.map(m=>displayName(m.profissionais)||m.nome_snapshot).join(', ');
+  };
+  show('expressTechCount',usb,'já escalado(s) nas USB');
+  show('expressNurseCount',usa,'enfermeiro(s) já escalado(s) nas USA');
 }
 function preparedExpressSelections(){
   return [
@@ -8342,13 +8369,7 @@ $('#toggleScaleReferenceBtn')?.addEventListener('click',()=>{
   const box=$('#toggleScaleReferenceBtn').closest('.express-controls');
   box?.classList.toggle('is-open');
 });
-$('#toggleTeamListBtn')?.addEventListener('click',()=>{
-  const wrap=$('#toggleTeamListBtn').closest('.team-preview-wrap');
-  const open=!wrap.classList.contains('is-open');
-  wrap.classList.toggle('is-open',open);
-  $('.team-search-wrap')?.classList.toggle('is-open',open);
-  $('#toggleTeamListBtn').textContent=open?'Esconder lista':'Mostrar lista';
-});
+// v59: a lista da equipe escalada fica sempre aberta (botão Mostrar/Esconder retirado).
 $$('[data-open-page]').forEach(b=>b.onclick=()=>openPage(b.dataset.openPage));
 $$('[data-close-modal]').forEach(b=>b.onclick=()=>requestCloseModal(b.dataset.closeModal));
 $$('.modal').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)requestCloseModal(m.id)}));
