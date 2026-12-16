@@ -360,3 +360,12 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .express-saved-badge{display:inline-block;margin:2px 0 6px;padding:2px 8px;border-radius:999px;background:#16a34a;color:#fff;font-size:11px;font-weight:800}
 .express-saved-grid:empty::before{content:none!important}
 .express-quick-card:has(.express-saved-list .express-person-card) #expressTechSelected:empty::before,.express-quick-card:has(.express-saved-list .express-person-card) #expressNurseSelected:empty::before{display:none}
+
+/* v59: TODOS EM REVEZAMENTO / VOLTAR AO NORMAL por grupo (16/12). */
+.group-rotation-actions{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:auto;margin-right:8px}
+.roster-role-head{display:flex;align-items:center;gap:8px}
+.group-rotation-btn,.group-restore-btn{min-height:30px;padding:4px 12px;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer}
+.group-rotation-btn{border:2px solid #d97706;background:#f59e0b;color:#fff}
+.group-restore-btn{border:2px solid #1d4ed8;background:#fff;color:#1d4ed8}
+.express-group-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.express-group-actions:empty{display:none}

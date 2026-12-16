@@ -2811,9 +2811,10 @@ function renderTeamPreview(){
   const an=active.filter(m=>!m.viatura_id||isAnapolisVehicle(vehicleById(m.viatura_id)));
   const rg=active.filter(m=>m.viatura_id&&!isAnapolisVehicle(vehicleById(m.viatura_id)));
   const displayPersons=arr=>arr.map(m=>rosterPersonHtml(m,individualByProfessional.get(m.profissional_id))).join('');
-  const roleHeader=(title,subtitle,size,body,cls)=>{
-    if(!size)return '';
+  const roleHeader=(title,subtitle,size,body,cls,actions='')=>{
+    if(!size&&!actions)return '';
     return '<section class="roster-role-group role-'+cls+'"><div class="roster-role-head"><b>'+esc(title)+'</b>'+
+      (actions?'<span class="group-rotation-actions">'+actions+'</span>':'')+
       '<span>'+size+' escalado(s)</span></div>'+
       (subtitle?'<div class="roster-role-sub">'+esc(subtitle)+'</div>':'')+
       '<div class="roster-list">'+body+'</div></section>';
@@ -2839,7 +2840,8 @@ function renderTeamPreview(){
   ];
   const anHtml='<section class="roster-region"><div class="roster-region-head"><b>ANÁPOLIS</b>'+
     '<span>Equipes separadas por viatura e função. Contagens por participação confirmada na ocorrência.</span></div>'+
-    anRoles.map(([name,note,list,cls])=>roleHeader(name,note,list.length,displayPersons(list),cls)).join('')+
+    anRoles.map(([name,note,list,cls])=>roleHeader(name,note,list.length,displayPersons(list),cls,
+      groupRotationButtonsHtml({'usa-driver':'USA_CONDUTOR','usb-driver':'USB_CONDUTOR',tech:'USB_TECNICO',nurse:'USA_ENFERMEIRO'}[cls]||'')||'')).join('')+
     (!an.length?'<div class="priority-empty">Sem profissionais escalados.</div>':'')+'</section>';
   const bases=new Map();
   rg.forEach(m=>{
@@ -6034,7 +6036,14 @@ function updateNursingServingCounts(){
   renderExpressSavedList(usb,'tech');
   renderExpressSavedList(usa,'nurse');
   const allRot=$('#expressTechAllRotationBtn');
-  if(allRot)allRot.hidden=!(fixedUsbNursingRows().length||[...expressTechSelected.values()].some(x=>x.mode!=='REVEZAMENTO'))||!canEditOpenShift();
+  if(allRot)allRot.hidden=true;
+  [['expressTechSelected','USB_TECNICO'],['expressNurseSelected','USA_ENFERMEIRO']].forEach(([id,key])=>{
+    const anchor=$('#'+id);
+    if(!anchor)return;
+    let bar=anchor.parentNode.querySelector('.express-group-actions[data-key="'+key+'"]');
+    if(!bar){bar=document.createElement('div');bar.className='express-group-actions';bar.dataset.key=key;anchor.before(bar);}
+    bar.innerHTML=groupRotationButtonsHtml(key);
+  });
   show('expressNurseCount',usa,'enfermeiro(s) já escalado(s) nas USA');
 }
 function preparedExpressSelections(){
@@ -8773,4 +8782,93 @@ document.addEventListener('keydown',e=>{
 // v59: clicar com o mouse num nome/opção da lista não tira o cursor do campo de busca.
 document.addEventListener('mousedown',e=>{
   if(e.button===0&&e.target.closest('.autocomplete-results button,.team-search-results button'))e.preventDefault();
+},true);
+
+/* ---------- v59: TODOS EM REVEZAMENTO / VOLTAR AO NORMAL por grupo (16/12) ----------
+   Grupos de Anápolis: USA_CONDUTOR, USB_CONDUTOR, USB_TECNICO, USA_ENFERMEIRO.
+   Ao ir para o revezamento, a viatura de cada um fica anotada na observação
+   ([ANTES-REV:id]); "voltar ao normal" devolve cada um para a mesma viatura.
+   Quem está em ocorrência fica como está. A marca de permuta é preservada. */
+const GROUP_ROTATION_LABELS={USA_CONDUTOR:'condutores das USA',USB_CONDUTOR:'condutores das USB',USB_TECNICO:'técnicos e técnicas das USB',USA_ENFERMEIRO:'enfermeiros e enfermeiras das USA'};
+function groupFixedRows(key){return activeTeamRows().filter(m=>bulkRotationGroup(m)===key);}
+function rotationGroupKeyOf(m){
+  if(!isRotationMember(m))return null;
+  const g=String(m.grupo_revezamento||'').toUpperCase();
+  if(teamRoleKey(m)==='driver')return g.startsWith('USA')?'USA_CONDUTOR':g.startsWith('USB')?'USB_CONDUTOR':null;
+  if(g.includes('USB_TECNICO'))return 'USB_TECNICO';
+  if(teamRoleKey(m)==='nurse'&&g.startsWith('USA'))return 'USA_ENFERMEIRO';
+  return null;
+}
+function previousFixedVehicle(m){
+  const marks=[...String(m.observacao||'').matchAll(/\[ANTES-REV:([0-9a-f-]{36})\]/gi)];
+  const last=marks.length?vehicleById(marks[marks.length-1][1]):null;
+  if(last)return last;
+  return teamRoleKey(m)==='driver'?previousVehicleOf(m):null;
+}
+function groupRestorableRows(key){
+  return activeTeamRows().filter(m=>rotationGroupKeyOf(m)===key&&previousFixedVehicle(m));
+}
+function groupRotationButtonsHtml(key){
+  if(!canEditOpenShift())return '';
+  const fixed=groupFixedRows(key).length,back=groupRestorableRows(key).length;
+  return (fixed?'<button type="button" class="group-rotation-btn" data-group-rotate="'+key+'">↻ TODOS EM REVEZAMENTO ('+fixed+')</button>':'')+
+    (back?'<button type="button" class="group-restore-btn" data-group-restore="'+key+'">↩ VOLTAR AO NORMAL ('+back+')</button>':'');
+}
+function rotationStamp(){
+  return '['+new Date().toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' — Brasília]';
+}
+function sameSeatRole(m,key){
+  const r=teamRoleKey(m);
+  if(key.endsWith('_CONDUTOR'))return r==='driver';
+  if(key==='USB_TECNICO')return r==='tech'||r==='nurse';
+  return r==='nurse';
+}
+async function applyGroupRotation(key,restore){
+  if(!canEditOpenShift())return;
+  const busy=busyVehicleByPerson();
+  const label=GROUP_ROTATION_LABELS[key]||key;
+  const rows=restore?groupRestorableRows(key):groupFixedRows(key);
+  const free=rows.filter(m=>!busy.has(m.profissional_id)),held=rows.filter(m=>busy.has(m.profissional_id));
+  const name=m=>displayName(m.profissionais)||m.nome_snapshot||'—';
+  const plan=[],blocked=[];
+  if(restore){
+    const taken=new Set();
+    for(const m of free){
+      const v=previousFixedVehicle(m);
+      const occupied=activeTeamRows().some(x=>x.id!==m.id&&x.viatura_id===v.id&&!isRotationMember(x)&&sameSeatRole(x,key));
+      if(occupied||taken.has(v.id)){blocked.push(name(m)+' (a '+v.nome+' já tem alguém)');continue;}
+      taken.add(v.id);plan.push({m,v});
+    }
+  }else free.forEach(m=>plan.push({m,v:vehicleById(m.viatura_id)}));
+  if(!plan.length)return alert('Nada para alterar nos '+label+'.'+(held.length?'\n\nEm ocorrência (ficam como estão): '+held.map(name).join(', '):'')+(blocked.length?'\n\nNão voltaram: '+blocked.join(', '):''));
+  const text=(restore?'VOLTAR AO NORMAL — '+label+'\n\n':'TODOS EM REVEZAMENTO — '+label+'\n\n')+
+    plan.map(({m,v})=>restore?name(m)+' → volta fixo na '+(v.nome||v.codigo):name(m)+' (sai da '+(v?.nome||'viatura')+') → revezamento').join('\n')+
+    (held.length?'\n\nFicam como estão (em ocorrência): '+held.map(name).join(', '):'')+
+    (blocked.length?'\n\nNão voltam agora: '+blocked.join(', '):'')+'\n\nConfirma?';
+  if(!confirm(text))return;
+  const type=key.slice(0,3);
+  try{
+    await offline.userAction(restore?'Voltar ao normal ('+label+')':'Todos em revezamento ('+label+')',async()=>{
+      for(const {m,v} of plan){
+        const obs=(m.observacao?m.observacao+'\n':'')+rotationStamp()+(restore
+          ?' Voltou do revezamento para '+(v.nome||v.codigo)+'.'
+          :' Fixo em '+(v?.nome||'viatura')+' → revezamento '+type+' [ANTES-REV:'+(v?.id||'')+']');
+        const patch=restore
+          ?{tipo_escala:'FIXO EM VIATURA',viatura_id:v.id,viatura_snapshot:v.nome,grupo_revezamento:null,revezamento_tipo_viatura:null,observacao:obs}
+          :{tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,grupo_revezamento:key,revezamento_tipo_viatura:type,observacao:obs};
+        const {data,error}=await supabase.from('equipe_plantao').update(patch).eq('id',m.id).eq('status','ATIVO').select('id').maybeSingle();
+        if(error||!data)throw error||new Error('A escala de '+name(m)+' foi alterada. Atualize e tente de novo.');
+      }
+      return true;
+    });
+  }catch(e){alert('Não foi possível concluir: '+(e.message||e)+'\n\nAtualize a escala e confira.');}
+  markOperationalDirty();
+  await loadAll(selectedDate());await loadExpressScale();
+  await refreshBookProjection().catch(()=>{});
+}
+document.addEventListener('click',e=>{
+  const rot=e.target.closest('[data-group-rotate]'),back=e.target.closest('[data-group-restore]');
+  if(!rot&&!back)return;
+  e.preventDefault();e.stopPropagation();
+  applyGroupRotation((rot||back).dataset.groupRotate||(rot||back).dataset.groupRestore,!!back);
 },true);

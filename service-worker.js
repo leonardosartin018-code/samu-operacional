@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samu-shell-20261130-58';
+const CACHE_NAME = 'samu-shell-20261130-59l';
 const SHELL = [
   './crew-reorganization.js',
   './address-conflicts.js',
@@ -24,7 +24,11 @@ self.addEventListener('install', event => {
   })());
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(self.clients.claim());
+  // Apaga as cópias antigas do site para o F5 nunca abrir uma versão velha.
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) if (key.startsWith('samu-shell-') && key !== CACHE_NAME) await caches.delete(key);
+    await self.clients.claim();
+  })());
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
