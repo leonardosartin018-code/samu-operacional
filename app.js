@@ -5458,7 +5458,8 @@ function renderExpressDrivers(){
   const usb=scaleRows.filter(r=>norm(r.codigo_viatura).startsWith('USB'));
   const group=(type,title,sub,list)=>{
     const ready=list.filter(r=>['fixed','rotation','permuta'].includes(expressRowState(r).state)).length;
-    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div><span>'+ready+' de '+list.length+' escalados</span></div><div class="express-driver-grid">'+(list.length?list.map(expressCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
+    const groupBtns=groupRotationButtonsHtml(type+'_CONDUTOR');
+    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div>'+(groupBtns?'<span class="group-rotation-actions">'+groupBtns+'</span>':'')+'<span>'+ready+' de '+list.length+' escalados</span></div><div class="express-driver-grid">'+(list.length?list.map(expressCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
   };
   $('#expressDriverGrid').innerHTML=expressPendingDriversHtml()+group('USA','USA — SUPORTE AVANÇADO','Condutores das Unidades de Suporte Avançado',usa)+group('USB','USB — SUPORTE BÁSICO','Condutores das Unidades de Suporte Básico',usb);
   bindUnassignButtons($('#expressDriverGrid'));

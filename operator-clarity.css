@@ -369,3 +369,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .group-restore-btn{border:2px solid #1d4ed8;background:#fff;color:#1d4ed8}
 .express-group-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .express-group-actions:empty{display:none}
+/* v59: REORGANIZAR EQUIPE substituído pelos botões de cada grupo (16/12). */
+#openBulkRotationBtn{display:none!important}
+.express-vehicle-section-head{display:flex;align-items:center;gap:8px}
