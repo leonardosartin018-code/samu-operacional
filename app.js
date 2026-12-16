@@ -5951,6 +5951,50 @@ function renderExpressSelected(){
   updateNursingServingCounts();
 }
 // v59: mostra quantos já estão escalados em Anápolis, para não escalar a mais.
+// v59: abaixo da busca, a equipe de enfermagem já gravada, para ver e ajustar.
+function renderExpressSavedList(rows,role){
+  const anchor=role==='tech'?$('#expressTechSelected'):$('#expressNurseSelected');
+  if(!anchor)return;
+  let box=anchor.parentNode.querySelector('.express-saved-list[data-role="'+role+'"]');
+  if(!box){box=document.createElement('div');box.className='express-saved-list';box.dataset.role=role;anchor.after(box);}
+  const pending=role==='tech'?expressTechSelected:expressNurseSelected;
+  const list=rows.filter(m=>!pending.has(m.profissional_id)).sort((a,b)=>{
+    const va=a.viatura_id?vehicleById(a.viatura_id):null,vb=b.viatura_id?vehicleById(b.viatura_id):null;
+    return (va?0:1)-(vb?0:1)||String(va?.nome||'').localeCompare(String(vb?.nome||''),'pt-BR',{numeric:true})||String(displayName(a.profissionais)||a.nome_snapshot).localeCompare(String(displayName(b.profissionais)||b.nome_snapshot),'pt-BR');
+  });
+  if(!list.length){box.innerHTML='';return;}
+  const busy=busyVehicleByPerson();
+  const editable=canEditOpenShift();
+  const vehiclesForRole=expressFixedVehicles(role);
+  box.innerHTML='<div class="express-saved-title">✓ Já escalados ('+list.length+')</div><div class="selected-chips express-saved-grid">'+list.map(m=>{
+    const name=displayName(m.profissionais)||m.nome_snapshot||'—';
+    const fixed=!isRotationMember(m)&&!!m.viatura_id;
+    const lock=!editable||busy.has(m.profissional_id);
+    const choices=vehiclesForRole.map(v=>'<option value="'+esc(v.id)+'"'+(m.viatura_id===v.id?' selected':'')+'>'+esc(v.nome||v.codigo)+'</option>').join('');
+    return '<div class="express-person-card is-saved">'+
+      '<div class="express-person-card-head"><strong>'+esc(name)+'</strong>'+
+      (editable?'<button type="button" class="express-person-remove" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(m.viatura_id||'')+'" title="Desescalar '+esc(name)+'"'+(lock?' disabled':'')+'>×</button>':'')+'</div>'+
+      '<span class="express-saved-badge">✓ ESCALADO'+(busy.has(m.profissional_id)?' · EM OCORRÊNCIA':'')+'</span>'+
+      '<label class="express-person-field"><span>TIPO DE ESCALA</span><select data-saved-mode="'+esc(m.id)+'"'+(lock?' disabled':'')+'>'+
+        '<option value="FIXO"'+(fixed?' selected':'')+'>FIXO EM VIATURA</option><option value="REVEZAMENTO"'+(!fixed?' selected':'')+'>REVEZAMENTO</option></select></label>'+
+      (fixed?'<label class="express-person-field"><span>VIATURA FIXA</span><select data-saved-vehicle="'+esc(m.id)+'"'+(lock?' disabled':'')+'>'+choices+'</select></label>'
+        :'<span class="express-person-hint">Fila '+(role==='tech'?'USB':'USA')+' de revezamento</span>')+
+    '</div>';
+  }).join('')+'</div>';
+  bindUnassignButtons(box);
+  const proOf=id=>{const m=list.find(x=>x.id===id);return m&&(professionals.find(p=>p.id===m.profissional_id)||null);};
+  box.querySelectorAll('[data-saved-mode]').forEach(sel=>sel.onchange=()=>{
+    const p=proOf(sel.dataset.savedMode);
+    if(!p)return alert('Profissional não encontrado no cadastro. Atualize a página.');
+    if(sel.value==='REVEZAMENTO')addExpressSelection(p,role,'REVEZAMENTO','');
+    else showExpressVehiclePicker(p,role);
+  });
+  box.querySelectorAll('[data-saved-vehicle]').forEach(sel=>sel.onchange=()=>{
+    const p=proOf(sel.dataset.savedVehicle);
+    if(!p)return alert('Profissional não encontrado no cadastro. Atualize a página.');
+    addExpressSelection(p,role,'FIXO',sel.value);
+  });
+}
 function updateNursingServingCounts(){
   const rows=activeTeamRows().filter(m=>{
     const v=m.viatura_id?vehicleById(m.viatura_id):null;
@@ -5973,6 +6017,8 @@ function updateNursingServingCounts(){
     box.title=list.map(m=>displayName(m.profissionais)||m.nome_snapshot).join(', ');
   };
   show('expressTechCount',usb,'já escalado(s) nas USB');
+  renderExpressSavedList(usb,'tech');
+  renderExpressSavedList(usa,'nurse');
   const allRot=$('#expressTechAllRotationBtn');
   if(allRot)allRot.hidden=!(fixedUsbNursingRows().length||[...expressTechSelected.values()].some(x=>x.mode!=='REVEZAMENTO'))||!canEditOpenShift();
   show('expressNurseCount',usa,'enfermeiro(s) já escalado(s) nas USA');

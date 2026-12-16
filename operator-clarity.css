@@ -352,3 +352,11 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .express-register-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .express-all-rotation-btn{min-height:38px;padding:6px 14px;border:2px solid #d97706;border-radius:8px;background:#f59e0b;color:#fff;font-weight:800;cursor:pointer}
 .express-all-rotation-btn:hover{background:#d97706}
+
+/* v59: equipe de enfermagem já gravada, abaixo da busca (16/12). */
+.express-saved-list{margin-top:10px}
+.express-saved-title{font-weight:800;color:#166534;margin:4px 0 6px}
+.express-person-card.is-saved{background:#f0fdf4!important;border-color:#86efac!important}
+.express-saved-badge{display:inline-block;margin:2px 0 6px;padding:2px 8px;border-radius:999px;background:#16a34a;color:#fff;font-size:11px;font-weight:800}
+.express-saved-grid:empty::before{content:none!important}
+.express-quick-card:has(.express-saved-list .express-person-card) #expressTechSelected:empty::before,.express-quick-card:has(.express-saved-list .express-person-card) #expressNurseSelected:empty::before{display:none}
