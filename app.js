@@ -5819,6 +5819,20 @@ function selectExpressProfessional(p,role){
   // v59: logo depois do nome, pergunta FIXO (primeira opção) ou REVEZAMENTO.
   showExpressModePicker(p,role);
 }
+let expressAutoSaving=false,expressAutoSaveAgain=false;
+// v59: grava sozinho quando todos os nomes da prévia estão completos (fixo com viatura ou revezamento).
+async function maybeAutoSaveExpress(){
+  const prepared=preparedExpressSelections();
+  if(!prepared.length||!canEditOpenShift())return;
+  if(prepared.some(item=>item.mode==='FIXO'&&!item.vehicleId))return;
+  if(expressAutoSaving){expressAutoSaveAgain=true;return;}
+  expressAutoSaving=true;
+  try{await confirmExpress({auto:true});}
+  finally{
+    expressAutoSaving=false;
+    if(expressAutoSaveAgain){expressAutoSaveAgain=false;maybeAutoSaveExpress();}
+  }
+}
 function addExpressSelection(p,role,mode,vehicleId){
   const selected=role==='tech'?expressTechSelected:expressNurseSelected;
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
@@ -5831,6 +5845,7 @@ function addExpressSelection(p,role,mode,vehicleId){
   markOperationalDirty();
   renderExpressSelected();
   setTimeout(()=>input.focus(),0);
+  maybeAutoSaveExpress();
 }
 function showExpressModePicker(p,role){
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
@@ -5917,6 +5932,7 @@ function renderExpressSelected(){
       if(item.mode!=='FIXO')item.vehicleId='';
       markOperationalDirty();
       renderExpressSelected();
+      maybeAutoSaveExpress();
     });
     element.querySelectorAll('[data-exp-vehicle]').forEach(select=>select.onchange=()=>{
       const item=map.get(select.dataset.expVehicle);
@@ -5924,14 +5940,13 @@ function renderExpressSelected(){
       item.vehicleId=select.value;
       markOperationalDirty();
       renderExpressSelected();
+      maybeAutoSaveExpress();
     });
   };
   render(expressTechSelected,$('#expressTechSelected'),'tech');
   render(expressNurseSelected,$('#expressNurseSelected'),'nurse');
   $('#confirmExpressBtn')?.classList.toggle('hidden',!(expressTechSelected.size||expressNurseSelected.size));
   $('#expressTechCount').textContent=expressTechSelected.size;
-  const allRot=$('#expressTechAllRotationBtn');
-  if(allRot)allRot.hidden=![...expressTechSelected.values()].some(x=>x.mode!=='REVEZAMENTO');
   $('#expressNurseCount').textContent=expressNurseSelected.size;
   updateNursingServingCounts();
 }
@@ -5958,6 +5973,8 @@ function updateNursingServingCounts(){
     box.title=list.map(m=>displayName(m.profissionais)||m.nome_snapshot).join(', ');
   };
   show('expressTechCount',usb,'já escalado(s) nas USB');
+  const allRot=$('#expressTechAllRotationBtn');
+  if(allRot)allRot.hidden=!(fixedUsbNursingRows().length||[...expressTechSelected.values()].some(x=>x.mode!=='REVEZAMENTO'))||!canEditOpenShift();
   show('expressNurseCount',usa,'enfermeiro(s) já escalado(s) nas USA');
 }
 function preparedExpressSelections(){
@@ -6022,9 +6039,11 @@ async function confirmExpress(...args){
   await reviewDriverPermutas();
   return result;
 }
-async function confirmExpressLocal(){
+async function confirmExpressLocal(opts={}){
+  const auto=opts?.auto===true;
   if(!canEditOpenShift())return;
   const prepared=preparedExpressSelections();
+  if(!prepared.length)return;
   try{
     if(!validateExpressSelections(prepared))return;
   }catch(e){alert('Verifique a seleção de profissionais: '+(e.message||e));return}
@@ -6046,26 +6065,28 @@ async function confirmExpressLocal(){
     }
 
     const now=new Date().toISOString();
-    const {error}=await supabase.from('plantoes').update({
+    // v59: no salvamento automático não marca a escala como confirmada.
+    const {error}=auto?{error:null}:await supabase.from('plantoes').update({
       escala_operacional_confirmada_em:now,
       escala_operacional_confirmada_por:profile?.nome||session?.user?.email||'OPERADOR'
     }).eq('id',currentPlantao.id);
     if(error)throw error;
 
-    currentPlantao={...currentPlantao,
+    if(!auto)currentPlantao={...currentPlantao,
       escala_operacional_confirmada_em:now,
       escala_operacional_confirmada_por:profile?.nome||session?.user?.email||'OPERADOR'
     };
     await loadAll(selectedDate());
     await loadExpressScale();
     await refreshBookProjection();
-    expressTechSelected.clear();
-    expressNurseSelected.clear();
+    // Só tira da prévia quem foi gravado agora (quem entrou durante o salvamento fica).
+    prepared.forEach(item=>(item.role==='tech'?expressTechSelected:expressNurseSelected).delete(item.professional.id));
     renderExpressSelected();
-    clearOperationalDirty();
+    if(!expressTechSelected.size&&!expressNurseSelected.size)clearOperationalDirty();
     renderScaleConfirmationStates();
     $('#expressStatus').className='express-status ok';
-    $('#expressStatus').innerHTML='<b>Escala operacional confirmada.</b> Profissionais fixos e em revezamento registrados; LIVRO sincronizado.';
+    $('#expressStatus').innerHTML=auto?'<b>Salvo automaticamente:</b> '+esc(prepared.map(item=>displayName(item.professional)+' ('+(item.mode==='FIXO'?(vehicleById(item.vehicleId)?.nome||'fixo'):'revezamento')+')').join(', '))+'.'
+      :'<b>Escala operacional confirmada.</b> Profissionais fixos e em revezamento registrados; LIVRO sincronizado.';
   }catch(e){
     if(assignmentsApplied){
       try{await loadAll(selectedDate());await loadExpressScale()}catch(refreshError){console.error('Falha ao recarregar equipe após erro',refreshError)}
@@ -8500,10 +8521,35 @@ $('#bulkRotationAcknowledge').onchange=()=>{
 $('#bulkRotationApplyBtn').onclick=applyBulkRotation;
 // v59: digitar cancela a pergunta fixo/revezamento; o foco não apaga a pergunta aberta.
 // v59: um clique põe todos os técnicos selecionados em revezamento.
-$('#expressTechAllRotationBtn')?.addEventListener('click',()=>{
+// v59: TODOS EM REVEZAMENTO vale para os técnicos já gravados fixos nas USB de Anápolis
+// e para os que ainda estão na prévia. Quem está em ocorrência fica como está.
+function fixedUsbNursingRows(){
+  return activeTeamRows().filter(m=>{
+    const v=m.viatura_id?vehicleById(m.viatura_id):null;
+    return v&&isAnapolisVehicle(v)&&vehicleType(v).includes('USB')&&['tech','nurse'].includes(teamRoleKey(m))&&!isRotationMember(m);
+  });
+}
+$('#expressTechAllRotationBtn')?.addEventListener('click',async()=>{
+  if(!canEditOpenShift())return;
   expressTechSelected.forEach(item=>{item.mode='REVEZAMENTO';item.vehicleId='';});
-  markOperationalDirty();
+  const busy=busyVehicleByPerson();
+  const rows=fixedUsbNursingRows();
+  const free=rows.filter(m=>!busy.has(m.profissional_id));
+  const held=rows.filter(m=>busy.has(m.profissional_id));
+  if(free.length&&!confirm('Colocar em REVEZAMENTO:\n\n'+free.map(m=>(displayName(m.profissionais)||m.nome_snapshot)+' ('+(vehicleById(m.viatura_id)?.nome||'')+')').join('\n')+
+    (held.length?'\n\nFicam como estão (em ocorrência): '+held.map(m=>displayName(m.profissionais)||m.nome_snapshot).join(', '):'')+'\n\nConfirma?'))return;
+  try{
+    await offline.userAction('Técnicos em revezamento',async()=>{
+      for(const m of free){
+        const pro=professionals.find(p=>p.id===m.profissional_id)||{id:m.profissional_id,nome_completo:m.nome_snapshot};
+        await putProfessionalInRotation(pro,'USB_TECNICO',m.funcao||'Técnico de Enfermagem');
+      }
+      return true;
+    });
+  }catch(e){alert('Não foi possível colocar em revezamento: '+(e.message||e));}
   renderExpressSelected();
+  if(free.length){await loadAll(selectedDate());await loadExpressScale();}
+  maybeAutoSaveExpress();
 });
 $('#expressTechSearch').oninput=e=>{delete $('#expressTechResults').dataset.picker;expressSearch('tech',e.target.value);};$('#expressNurseSearch').oninput=e=>{delete $('#expressNurseResults').dataset.picker;expressSearch('nurse',e.target.value);};
 $('#expressTechSearch').onfocus=e=>{if(!$('#expressTechResults').dataset.picker)expressSearch('tech',e.target.value);};$('#expressNurseSearch').onfocus=e=>{if(!$('#expressNurseResults').dataset.picker)expressSearch('nurse',e.target.value);};
