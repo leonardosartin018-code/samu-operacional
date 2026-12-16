@@ -5930,6 +5930,8 @@ function renderExpressSelected(){
   render(expressNurseSelected,$('#expressNurseSelected'),'nurse');
   $('#confirmExpressBtn')?.classList.toggle('hidden',!(expressTechSelected.size||expressNurseSelected.size));
   $('#expressTechCount').textContent=expressTechSelected.size;
+  const allRot=$('#expressTechAllRotationBtn');
+  if(allRot)allRot.hidden=![...expressTechSelected.values()].some(x=>x.mode!=='REVEZAMENTO');
   $('#expressNurseCount').textContent=expressNurseSelected.size;
   updateNursingServingCounts();
 }
@@ -8497,6 +8499,12 @@ $('#bulkRotationAcknowledge').onchange=()=>{
 };
 $('#bulkRotationApplyBtn').onclick=applyBulkRotation;
 // v59: digitar cancela a pergunta fixo/revezamento; o foco não apaga a pergunta aberta.
+// v59: um clique põe todos os técnicos selecionados em revezamento.
+$('#expressTechAllRotationBtn')?.addEventListener('click',()=>{
+  expressTechSelected.forEach(item=>{item.mode='REVEZAMENTO';item.vehicleId='';});
+  markOperationalDirty();
+  renderExpressSelected();
+});
 $('#expressTechSearch').oninput=e=>{delete $('#expressTechResults').dataset.picker;expressSearch('tech',e.target.value);};$('#expressNurseSearch').oninput=e=>{delete $('#expressNurseResults').dataset.picker;expressSearch('nurse',e.target.value);};
 $('#expressTechSearch').onfocus=e=>{if(!$('#expressTechResults').dataset.picker)expressSearch('tech',e.target.value);};$('#expressNurseSearch').onfocus=e=>{if(!$('#expressNurseResults').dataset.picker)expressSearch('nurse',e.target.value);};
 $('#expressTechAddBtn').onclick=()=>openExpressRegistration('tech');

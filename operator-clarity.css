@@ -347,3 +347,8 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .autocomplete-results .express-picker-opt.is-kbd b,.autocomplete-results .express-picker-opt.is-kbd small{color:#fff!important}
 .express-picker-title{background:#fff4d6;color:#7c4a03;border-bottom-color:#f3c969}
 .express-picker-empty{padding:10px;color:#7c4a03;font-weight:700}
+
+/* v59: botão TODOS EM REVEZAMENTO ao lado de Cadastrar (16/12). */
+.express-register-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.express-all-rotation-btn{min-height:38px;padding:6px 14px;border:2px solid #d97706;border-radius:8px;background:#f59e0b;color:#fff;font-weight:800;cursor:pointer}
+.express-all-rotation-btn:hover{background:#d97706}
