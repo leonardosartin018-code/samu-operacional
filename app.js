@@ -5819,7 +5819,18 @@ function selectExpressProfessional(p,role){
   // v59: logo depois do nome, pergunta FIXO (primeira opção) ou REVEZAMENTO.
   showExpressModePicker(p,role);
 }
-let expressAutoSaving=false,expressAutoSaveAgain=false;
+let expressAutoSaving=false,expressAutoSaveAgain=false,expressLastSearchInput=null;
+// v59: depois de escolher (teclado ou mouse) e de gravar, o cursor volta para a busca,
+// a menos que o rádio já esteja digitando em outro campo ou com uma janela aberta.
+function restoreExpressSearchFocus(){
+  const input=expressLastSearchInput;
+  if(!input||!document.body.contains(input)||!$('#team')?.classList.contains('active'))return;
+  if(document.querySelector('.modal.show'))return;
+  const a=document.activeElement;
+  if(a===input)return;
+  if(a&&a!==document.body&&a.matches('input,select,textarea,[contenteditable="true"]'))return;
+  input.focus({preventScroll:true});
+}
 // v59: grava sozinho quando todos os nomes da prévia estão completos (fixo com viatura ou revezamento).
 async function maybeAutoSaveExpress(){
   const prepared=preparedExpressSelections();
@@ -5831,6 +5842,8 @@ async function maybeAutoSaveExpress(){
   finally{
     expressAutoSaving=false;
     if(expressAutoSaveAgain){expressAutoSaveAgain=false;maybeAutoSaveExpress();}
+    setTimeout(restoreExpressSearchFocus,0);
+    setTimeout(restoreExpressSearchFocus,400);
   }
 }
 function addExpressSelection(p,role,mode,vehicleId){
@@ -5844,7 +5857,8 @@ function addExpressSelection(p,role,mode,vehicleId){
   box.classList.remove('show');
   markOperationalDirty();
   renderExpressSelected();
-  setTimeout(()=>input.focus(),0);
+  expressLastSearchInput=input;
+  setTimeout(restoreExpressSearchFocus,0);
   maybeAutoSaveExpress();
 }
 function showExpressModePicker(p,role){
@@ -8755,4 +8769,8 @@ document.addEventListener('keydown',e=>{
   index=e.key==='ArrowDown'?(index+1)%items.length:(index<=0?items.length-1:index-1);
   items.forEach((b,i)=>b.classList.toggle('is-kbd',i===index));
   items[index].scrollIntoView({block:'nearest'});
+},true);
+// v59: clicar com o mouse num nome/opção da lista não tira o cursor do campo de busca.
+document.addEventListener('mousedown',e=>{
+  if(e.button===0&&e.target.closest('.autocomplete-results button,.team-search-results button'))e.preventDefault();
 },true);
