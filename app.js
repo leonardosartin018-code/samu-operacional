@@ -2201,7 +2201,19 @@ function usbRotationPairs(){
   const drivers=rotationMembersForDisplay('driver','USB').sort(scaleOrder);
   const techs=rotationMembersForDisplay('tech','USB').sort(scaleOrder);
   if(!drivers.length||drivers.length!==techs.length)return [];
-  return drivers.map((driver,index)=>({driver,tech:techs[index]}));
+  // v59: quem estava junto na mesma viatura antes do revezamento continua
+  // formando a mesma dupla ([ANTES-REV]); os demais seguem a ordem de escala.
+  const prevId=m=>{const marks=[...String(m.observacao||'').matchAll(/\[ANTES-REV:([0-9a-f-]{36})\]/gi)];return marks.length?marks[marks.length-1][1]:null;};
+  const pairs=[],freeTechs=[...techs];
+  const loose=[];
+  for(const driver of drivers){
+    const id=prevId(driver);
+    const i=id?freeTechs.findIndex(t=>prevId(t)===id):-1;
+    if(i>=0)pairs.push({driver,tech:freeTechs.splice(i,1)[0]});
+    else loose.push(driver);
+  }
+  loose.forEach((driver,index)=>pairs.push({driver,tech:freeTechs[index]}));
+  return pairs.filter(p=>p.tech);
 }
 function usbPairsForVehicle(v){
   if(!v||!isAnapolisVehicle(v)||vehicleType(v)!=='USB'||vehicleMembers(v).length)return [];
@@ -8856,7 +8868,8 @@ async function applyGroupRotation(key,restore){
           :' Fixo em '+(v?.nome||'viatura')+' → revezamento '+type+' [ANTES-REV:'+(v?.id||'')+']');
         const patch=restore
           ?{tipo_escala:'FIXO EM VIATURA',viatura_id:v.id,viatura_snapshot:v.nome,grupo_revezamento:null,revezamento_tipo_viatura:null,observacao:obs}
-          :{tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,grupo_revezamento:key,revezamento_tipo_viatura:type,observacao:obs};
+          :{tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,grupo_revezamento:key,revezamento_tipo_viatura:type,observacao:obs,
+            ordem_inicial:m.ordem_inicial??(Number.isFinite(Number(v?.ordem_exibicao))?Number(v.ordem_exibicao):null)};
         const {data,error}=await supabase.from('equipe_plantao').update(patch).eq('id',m.id).eq('status','ATIVO').select('id').maybeSingle();
         if(error||!data)throw error||new Error('A escala de '+name(m)+' foi alterada. Atualize e tente de novo.');
       }
