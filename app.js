@@ -1481,9 +1481,16 @@ async function loadOccurrenceConfirmations(ids){
     if(!r.error)occurrenceConfirmations=r.data||[];
   }catch(e){console.warn('confirmações do Telegram',e)}
 }
+const telegramSending=new Set();
 function telegramConfirmationsHtml(o){
   const rows=occurrenceConfirmations.filter(c=>c.ocorrencia_id===o.id);
-  if(!rows.length)return '';
+  // v59: sem registro de envio, o card avisa e oferece enviar de novo.
+  if(!rows.length){
+    if(norm(o.status)!=='EM OCORRENCIA')return '';
+    if(telegramSending.has(o.id))return '<div class="occ-telegram"><span class="tg-label">📱 CIENTE</span><span class="tg-chip wait">enviando aos celulares…</span></div>';
+    return '<div class="occ-telegram"><span class="tg-label">📱 CIENTE</span><span class="tg-chip fail">acionamento não enviado</span>'+
+      (isOperator()?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'">ENVIAR AGORA</button>':'')+'</div>';
+  }
   const late=c=>!c.confirmado_em&&Date.now()-Date.parse(c.enviado_em||0)>120000;
   const chip=c=>{
     const st=norm(c.status);
@@ -1495,14 +1502,35 @@ function telegramConfirmationsHtml(o){
   return '<div class="occ-telegram" aria-label="Confirmação pelo Telegram"><span class="tg-label">📱 CIENTE</span>'+test+rows.map(chip).join('')+'</div>';
 }
 async function notifyCrewTelegram(occurrenceId){
+  // v59: a ocorrência pode ainda estar sendo gravada quando o envio começa
+  // (o robô responde "não encontrada"). Tenta de novo algumas vezes.
+  telegramSending.add(occurrenceId);renderAll();
+  const waits=[0,1500,3000,5000,8000];
   try{
-    const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId}});
-    if(error)throw error;
-    if(data?.ok===false)return; // robô ainda não configurado: o painel segue normal
-    await loadOccurrenceConfirmations([...new Set([...occurrences,...externalActiveOccurrences].map(o=>o.id))]);
+    for(let i=0;i<waits.length;i++){
+      if(waits[i])await new Promise(r=>setTimeout(r,waits[i]));
+      try{
+        const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId}});
+        if(error)throw error;
+        if(data?.ok===false&&/não encontrada/i.test(data?.motivo||''))throw new Error(data.motivo);
+        break;
+      }catch(e){
+        if(i===waits.length-1)console.warn('Acionamento pelo Telegram',e);
+      }
+    }
+  }finally{
+    telegramSending.delete(occurrenceId);
+    await loadOccurrenceConfirmations([...new Set([...occurrences,...externalActiveOccurrences].map(o=>o.id))]).catch(()=>{});
     renderAll();
-  }catch(e){console.warn('Acionamento pelo Telegram',e)}
+  }
 }
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-tg-send]');
+  if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  if(telegramSending.has(b.dataset.tgSend))return;
+  notifyCrewTelegram(b.dataset.tgSend);
+},true);
 // Enquanto alguém não deu CIENTE, confere a cada 15 s (consulta leve).
 setInterval(async()=>{
   if(!session||document.visibilityState!=='visible')return;

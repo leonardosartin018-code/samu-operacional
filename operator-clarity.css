@@ -372,3 +372,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 /* v59: REORGANIZAR EQUIPE substituído pelos botões de cada grupo (16/12). */
 #openBulkRotationBtn{display:none!important}
 .express-vehicle-section-head{display:flex;align-items:center;gap:8px}
+
+/* v59: acionamento não enviado — botão ENVIAR AGORA no card (16/12). */
+.tg-resend-btn{margin-left:6px;min-height:26px;padding:2px 10px;border:2px solid #fff;border-radius:7px;background:#1d4ed8;color:#fff;font-weight:800;font-size:12px;cursor:pointer}
