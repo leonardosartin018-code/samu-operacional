@@ -7628,7 +7628,12 @@ function renderBook(){
   $('#bookDriversBody').innerHTML=driverRows.map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td></tr>').join('');
 
   const central=BOOK_INTERNAL_SLOTS.filter(x=>x.setor==='CENTRAL');
-  $('#bookInternalBody').innerHTML=central.map(s=>'<tr><td>'+esc(s.label)+'</td><td>'+esc(internalDisplayNameByCode(s.code))+'</td></tr>').join('');
+  // v59z5: as linhas do rádio saem por horário (quem o operador marcou no 1º/2º).
+  $('#bookInternalBody').innerHTML=central.map(s=>{
+    const h=s.code==='RADIO-01'?1:s.code==='RADIO-02'?2:0;
+    const code=h?radioCodeForHorario(h):s.code;
+    return '<tr><td>'+esc(h?'RADIO '+h+'º HORÁRIO':s.label)+'</td><td>'+esc(internalDisplayNameByCode(code))+'</td></tr>';
+  }).join('');
 
   const perm=collectPermutas(),template=['CONDUTOR','CONDUTOR','RADIO','RADIO','SANITARIA','SANITARIA','LAVADOR','LAVADOR'];
   const used=new Set();
@@ -8319,9 +8324,11 @@ function samuBookPdf(shift,model,libs){
     anapolis.map(m=>[m.viatura_snapshot||m.viaturas?.nome||m.grupo_revezamento||'Revezamento',
       memberName(m),m.funcao||'—',m.tipo_escala||'—']));
   const internal=BOOK_INTERNAL_SLOTS.filter(s=>s.setor==='CENTRAL').map(slot=>{
-    const m=record.internal.find(x=>x.codigo_posicao===slot.code&&norm(x.status)==='ATIVO'&&
+    const h=slot.code==='RADIO-01'?1:slot.code==='RADIO-02'?2:0;
+    const code=h?radioCodeForHorario(h,record.internal):slot.code;
+    const m=record.internal.find(x=>x.codigo_posicao===code&&norm(x.status)==='ATIVO'&&
       !['AUSENTE','VAGO','DESESCALADO'].includes(norm(x.tipo_alteracao)));
-    return [slot.label,m?memberName(m):'—'];
+    return [h?'RADIO '+h+'º HORÁRIO':slot.label,m?memberName(m):'—'];
   });
   samuPdfSection(st,'C) RÁDIO-OPERADORES, TARM E LAVADORES',['Função','Profissional'],internal);
   const isServing=new Set([...activeMembers,...record.internal.filter(m=>norm(m.status)==='ATIVO')].map(m=>m.profissional_id));
