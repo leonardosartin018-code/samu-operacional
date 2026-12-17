@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-59u">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-59v">
 </head>
 <body>
 
@@ -235,11 +235,12 @@
             <p class="doctor-scale-hint">Médico não fica fixo em viatura: no acionamento da USA o sistema sugere o médico com mais tempo na base.</p>
             <div class="autocomplete-shell"><input id="doctorScaleSearch" autocomplete="off" placeholder="Digite 3 letras do nome do médico"><div id="doctorScaleResults" class="autocomplete-results floating"></div></div>
             <div id="doctorScaleList" class="doctor-scale-list"></div>
+            <div class="section-save-row"><button type="button" class="section-save-btn" data-section-save="doctors"></button><span class="section-save-note" data-section-save-note="doctors"></span></div>
           </div>
 
           <div class="express-quick-wrap">
             <div class="express-quick-title">Escalar equipe de enfermagem</div>
-            <div class="express-quick-sub">Digite o nome, aperte Enter e escolha FIXO (com a viatura) ou REVEZAMENTO. O sistema salva sozinho.</div>
+            <div class="express-quick-sub">Digite o nome, aperte Enter e escolha FIXO (com a viatura) ou REVEZAMENTO. Ao terminar cada parte, clique em SALVAR.</div>
             <div class="express-quick-grid">
               <div class="express-quick-card">
                 <div class="nursing-card-head"><span class="nursing-unit">USB</span><div><h3>Escala dos técnicos e técnicas de enfermagem</h3><p>Unidades de Suporte Básico</p></div><span class="nursing-count"><strong id="expressTechCount">0</strong> selecionados</span></div>
@@ -250,6 +251,7 @@
                 </div>
                 <div class="express-register-row"><button id="expressTechAddBtn" type="button" class="express-register-btn">+ Cadastrar novo técnico / enfermeiro</button><button id="expressTechAllRotationBtn" type="button" class="express-all-rotation-btn" hidden>↻ TODOS EM REVEZAMENTO</button></div>
                 <div id="expressTechSelected" class="selected-chips"></div>
+                <div class="section-save-row"><button type="button" class="section-save-btn" data-section-save="tech"></button><span class="section-save-note" data-section-save-note="tech"></span></div>
               </div>
               <div class="express-quick-card">
                 <div class="nursing-card-head"><span class="nursing-unit">USA</span><div><h3>Escala dos enfermeiros e enfermeiras</h3><p>Unidades de Suporte Avançado</p></div><span class="nursing-count"><strong id="expressNurseCount">0</strong> selecionados</span></div>
@@ -260,6 +262,7 @@
                 </div>
                 <button id="expressNurseAddBtn" type="button" class="express-register-btn">+ Cadastrar novo enfermeiro</button>
                 <div id="expressNurseSelected" class="selected-chips"></div>
+                <div class="section-save-row"><button type="button" class="section-save-btn" data-section-save="nurse"></button><span class="section-save-note" data-section-save-note="nurse"></span></div>
               </div>
             </div>
           </div>
@@ -1047,6 +1050,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-59u"></script>
+<script type="module" src="./app.js?v=20261130-offline-59v"></script>
 </body>
 </html>

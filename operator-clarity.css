@@ -421,3 +421,14 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .support-dispatch-cancel{background:#fff!important;color:#374151!important;border:1px solid #9ca3af!important}
 .support-dispatch-ok{background:#c2410c!important;color:#fff!important;border:1px solid #9a3412!important}
 .support-dispatch-ok:focus-visible{outline:3px solid #fdba74;outline-offset:2px}
+
+/* v59v: botão SALVAR em cada parte da escala */
+.section-save-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 4px;padding-top:10px;border-top:2px dashed #cbd5e1}
+.section-save-btn{min-height:46px;min-width:240px;padding:8px 20px;border-radius:10px;border:2px solid #1d4ed8;background:#2563eb;color:#fff;font-size:15px;font-weight:900;letter-spacing:.4px;cursor:pointer;box-shadow:0 2px 6px rgba(37,99,235,.3)}
+.section-save-btn:hover{filter:brightness(1.07)}
+.section-save-btn.is-pending{background:#ea580c;border-color:#c2410c;box-shadow:0 0 0 4px rgba(234,88,12,.25);animation:sectionSavePulse 1.3s ease-in-out infinite}
+.section-save-btn.is-busy{background:#64748b;border-color:#475569;animation:none;cursor:progress}
+.section-save-btn.is-saved{background:#16a34a;border-color:#15803d;box-shadow:none}
+.section-save-btn:disabled{opacity:.85}
+.section-save-note{font-size:13px;font-weight:700;color:#475569}
+@keyframes sectionSavePulse{0%,100%{box-shadow:0 0 0 3px rgba(234,88,12,.25)}50%{box-shadow:0 0 0 7px rgba(234,88,12,.12)}}
