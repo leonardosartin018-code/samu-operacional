@@ -12,7 +12,8 @@ import { parseRegulationClipboard, formatImportedAddress, formatImportedObservat
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
 import { createSamuPdfArchive, downloadSamuFile } from './samu-report-download.js?v=20261115-90-pdf-equipes-relatorio';
 import { buildSamuCompleteReport } from './samu-report-structure.js?v=20261115-90-pdf-equipes-relatorio';
-import { classifyOccurrence, summarizeAgravos } from './agravos-classifier.js?v=20261217-agravos';
+import { classifyOccurrence, summarizeAgravos } from './agravos-classifier.js?v=20261217-agravos2';
+import { NATUREZAS_RAPIDAS, searchNaturezas, VIOLENCIA_DOMESTICA_TAG } from './naturezas-samu.js?v=20261217-nat';
 import { occurrenceEffortWeight, effortRestMinutes, weightedCompletedScore, restTimeRemaining, lastCompletedOccurrence, effortAdjustmentNote } from './rotation-weight-rules.js?v=20261115-91-peso-descanso';
 import { createOfflineClient } from './offline-client.js';
 import { prepareOfflineShell } from './offline-shell.js';
@@ -4705,6 +4706,83 @@ function confirmSupportDispatch(matches,v){
     ov.querySelector('.support-dispatch-ok').focus();
   });
 }
+/* v59z7: janela rápida para confirmar a natureza antes de empenhar (17/12).
+   Atalhos com as naturezas mais comuns + campo livre com sugestões e exemplo.
+   Lista base: naturezas oficiais do Manual CBMGO (Anexo 2) + naturezas do SAMU. */
+function natureShortLabel(nome){const i=nome.indexOf('– ');return i>=0?nome.slice(i+2):nome;}
+function confirmNaturePopup(v){
+  return new Promise(resolve=>{
+    if(document.querySelector('.nature-confirm-overlay'))return resolve(false);
+    const current=$('#occNature').value.trim();
+    const hasVd=new RegExp(VIOLENCIA_DOMESTICA_TAG.normalize('NFD').replace(/[\u0300-\u036f]/g,''),'i')
+      .test(current.normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+    const startValue=current.replace(/\s*•\s*VIOL[EÊ]NCIA DOM[EÉ]STICA/i,'').trim();
+    const ov=document.createElement('div');
+    ov.className='nature-confirm-overlay';
+    ov.innerHTML='<div class="nature-confirm-card" role="dialog" aria-modal="true" aria-labelledby="natureConfirmTitle">'+
+      '<div class="nature-confirm-head"><div><div class="nature-confirm-kicker">ANTES DE EMPENHAR'+(v?' • '+esc(v.nome||v.codigo||''):'')+'</div>'+
+      '<h3 id="natureConfirmTitle">CONFIRMAR NATUREZA</h3></div></div>'+
+      '<div class="nature-confirm-quick">'+NATUREZAS_RAPIDAS.map(n=>'<button type="button" data-nat="'+esc(n.nome)+'" title="Ex.: '+esc(n.ex)+'">'+esc(natureShortLabel(n.nome))+'</button>').join('')+'</div>'+
+      '<label class="nature-confirm-label" for="natureConfirmInput">Outra natureza? Digite (ex.: facada, carro x moto, falta de ar)</label>'+
+      '<input id="natureConfirmInput" autocomplete="off" value="'+esc(startValue)+'" placeholder="Digite a natureza…">'+
+      '<div class="nature-confirm-results" role="listbox"></div>'+
+      '<div class="nature-confirm-preview"></div>'+
+      '<label class="nature-confirm-vd"><input type="checkbox" id="natureConfirmVd"'+(hasVd?' checked':'')+'> Violência doméstica / possível Lei Maria da Penha</label>'+
+      '<div class="nature-confirm-actions"><button type="button" class="btn nature-confirm-cancel">VOLTAR</button>'+
+      '<button type="button" class="btn primary nature-confirm-ok">CONFIRMAR E EMPENHAR</button></div></div>';
+    const input=ov.querySelector('#natureConfirmInput'),results=ov.querySelector('.nature-confirm-results'),preview=ov.querySelector('.nature-confirm-preview');
+    let kbd=-1;
+    const items=()=>[...results.querySelectorAll('button')];
+    const paint=()=>{
+      const val=input.value.trim();
+      ov.querySelectorAll('.nature-confirm-quick button').forEach(b=>b.classList.toggle('active',b.dataset.nat===val));
+      const list=val?searchNaturezas(val,6).filter(n=>n.nome!==val):[];
+      kbd=-1;
+      results.innerHTML=list.map(n=>'<button type="button" data-nat="'+esc(n.nome)+'"><b>'+esc(n.nome)+'</b><small>Ex.: '+esc(n.ex)+'</small></button>').join('');
+      results.classList.toggle('show',!!list.length);
+      const c=val?classifyOccurrence({natureza:val}):null;
+      preview.innerHTML=!val?'<span class="warn">Escolha um atalho ou digite a natureza.</span>':
+        'Vai contar no relatório como: <b>'+esc(c.categoria)+'</b>'+(c.grupo==='NÃO CLASSIFICADO'?' <span class="warn">— escolha uma opção da lista para contar certo</span>':'');
+    };
+    const pick=nome=>{input.value=nome;paint();input.focus();};
+    const close=ok=>{
+      document.removeEventListener('keydown',onKey,true);ov.remove();
+      if(ok){
+        let val=input.value.trim();
+        if(ov.querySelector('#natureConfirmVd').checked)val+=' • '+VIOLENCIA_DOMESTICA_TAG;
+        $('#occNature').value=val;
+      }
+      resolve(ok);
+    };
+    const confirmNow=()=>{if(!input.value.trim()){paint();input.focus();return;}close(true);};
+    const onKey=e=>{
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(false);return;}
+      const list=items();
+      if((e.key==='ArrowDown'||e.key==='ArrowUp')&&list.length){
+        e.preventDefault();e.stopPropagation();
+        kbd=e.key==='ArrowDown'?(kbd+1)%list.length:(kbd<=0?list.length-1:kbd-1);
+        list.forEach((b,i)=>b.classList.toggle('is-kbd',i===kbd));list[kbd].scrollIntoView({block:'nearest'});return;
+      }
+      if(e.key==='Enter'&&(e.target===input||e.target===ov.querySelector('.nature-confirm-ok'))){
+        e.preventDefault();e.stopPropagation();
+        if(kbd>=0&&list[kbd]){pick(list[kbd].dataset.nat);return;}
+        confirmNow();
+      }
+    };
+    ov.addEventListener('mousedown',e=>{if(e.target.closest('.nature-confirm-results button'))e.preventDefault();});
+    ov.addEventListener('click',e=>{
+      const b=e.target.closest('[data-nat]');
+      if(b){pick(b.dataset.nat);return;}
+      if(e.target===ov)close(false);
+    });
+    ov.querySelector('.nature-confirm-cancel').onclick=()=>close(false);
+    ov.querySelector('.nature-confirm-ok').onclick=confirmNow;
+    input.addEventListener('input',paint);
+    document.addEventListener('keydown',onKey,true);
+    document.body.appendChild(ov);
+    paint();input.focus();input.select();
+  });
+}
 async function saveOccurrence(...args){
   return offline.userAction('Acionar ocorrência',()=>saveOccurrenceLocal(...args));
 }
@@ -4757,6 +4835,7 @@ async function saveOccurrenceLocal(){
       }
     }
   }
+  if(!await confirmNaturePopup(v))return;
   const payload={
     plantao_id:currentPlantao.id,viatura_id:vId,numero:$('#occNumber').value.trim()||null,natureza:$('#occNature').value.trim()||null,
     bairro:$('#occBairro').value.trim()||null,destino:$('#occDestino').value.trim()||null,endereco:$('#occEndereco').value.trim()||null,

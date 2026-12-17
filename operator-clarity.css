@@ -462,3 +462,25 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .monthly-report-box b{font-size:12px;color:#0a5382;letter-spacing:.04em}
 .monthly-report-box label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
 .monthly-report-box input{padding:4px 6px;border:1px solid #94a3b8;border-radius:6px}
+
+/* v59z7: janela de confirmar natureza no empenho */
+.nature-confirm-overlay{position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.nature-confirm-card{width:min(760px,100%);max-height:92vh;overflow:auto;background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:18px 20px;border-top:6px solid #0a5382}
+.nature-confirm-kicker{font-size:11px;font-weight:800;letter-spacing:.06em;color:#0a5382}
+.nature-confirm-head h3{margin:2px 0 12px;font-size:20px;color:#0f172a}
+.nature-confirm-quick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+.nature-confirm-quick button{border:1px solid #cbd5e1;background:#f8fafc;border-radius:8px;padding:8px 6px;font-size:12px;font-weight:700;color:#0f172a;cursor:pointer;text-align:center;line-height:1.2}
+.nature-confirm-quick button:hover{border-color:#0a5382;background:#e0f2fe}
+.nature-confirm-quick button.active{background:#0a5382;border-color:#0a5382;color:#fff}
+.nature-confirm-label{display:block;font-size:12px;font-weight:700;color:#334155;margin-bottom:4px}
+#natureConfirmInput{width:100%;box-sizing:border-box;font-size:16px;font-weight:700;padding:10px 12px;border:2px solid #0a5382;border-radius:8px;text-transform:none}
+.nature-confirm-results{display:none;flex-direction:column;border:1px solid #cbd5e1;border-radius:8px;margin-top:4px;max-height:240px;overflow:auto}
+.nature-confirm-results.show{display:flex}
+.nature-confirm-results button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:0;border-bottom:1px solid #e2e8f0;background:#fff;padding:8px 10px;cursor:pointer}
+.nature-confirm-results button:hover,.nature-confirm-results button.is-kbd{background:#dbeafe;outline:2px solid #2563eb;outline-offset:-2px}
+.nature-confirm-results small{color:#475569;font-size:12px}
+.nature-confirm-preview{margin:8px 0;font-size:13px;color:#0f172a}
+.nature-confirm-preview .warn{color:#b45309;font-weight:700}
+.nature-confirm-vd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#7f1d1d;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}
+.nature-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+@media (max-width:700px){.nature-confirm-quick{grid-template-columns:repeat(2,1fr)}}

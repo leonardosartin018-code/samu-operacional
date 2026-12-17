@@ -61,3 +61,26 @@ test('resumo conta por categoria e grupo', () => {
   assert.equal(s.mariaDaPenha, 1);
   assert.deepEqual(s.groups.map(g => g.grupo), ['CAUSAS EXTERNAS', 'CLÍNICO']);
 });
+
+import { NATUREZAS_SAMU, searchNaturezas } from '../naturezas-samu.js';
+test('toda natureza pré-definida cai numa categoria (nunca "não classificado")', () => {
+  for (const n of NATUREZAS_SAMU) {
+    const c = classifyOccurrence({ natureza: n.nome });
+    assert.notEqual(c.grupo, 'NÃO CLASSIFICADO', n.nome);
+  }
+});
+test('naturezas da lista caem na categoria certa', () => {
+  assert.equal(cat('Queda de altura – Da própria altura'), 'Queda da própria altura');
+  assert.equal(cat('Tentativa de autoextermínio – Por arma branca'), 'Tentativa de suicídio / autoagressão');
+  assert.equal(cat('Agressão – Por animal (picada, mordida)'), 'Acidente com animal');
+  assert.equal(cat('Agressão – Sexual'), 'Violência sexual');
+  assert.equal(cat('Acidente de trânsito – Veículo de grande porte x moto'), 'Acidente de trânsito — carro x moto');
+  assert.equal(cat('Emergência clínica – Problemas respiratórios'), 'Respiratório');
+  assert.equal(cat('Transporte – Hospital x residência'), 'Transferência inter-hospitalar');
+  assert.equal(classifyOccurrence({ natureza: 'Agressão – Física • VIOLÊNCIA DOMÉSTICA' }).mariaDaPenha, true);
+});
+test('busca acha pelo exemplo', () => {
+  assert.equal(searchNaturezas('facada')[0].nome, 'Agressão – Por arma branca');
+  assert.equal(searchNaturezas('carro moto')[0].nome, 'Acidente de trânsito – Carro x moto');
+  assert.ok(searchNaturezas('').length > 0);
+});
