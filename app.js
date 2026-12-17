@@ -8865,7 +8865,9 @@ document.addEventListener('mousedown',e=>{
    Grupos de Anápolis: USA_CONDUTOR, USB_CONDUTOR, USB_TECNICO, USA_ENFERMEIRO.
    Ao ir para o revezamento, a viatura de cada um fica anotada na observação
    ([ANTES-REV:id]); "voltar ao normal" devolve cada um para a mesma viatura.
-   Quem está em ocorrência fica como está. A marca de permuta é preservada. */
+   v59t: quem está em ocorrência também vai para o revezamento; a ocorrência
+   em andamento conta para ele ao finalizar (creditOccurrence, por profissional).
+   No "voltar ao normal" quem está em ocorrência fica como está. A marca de permuta é preservada. */
 const GROUP_ROTATION_LABELS={USA_CONDUTOR:'condutores das USA',USB_CONDUTOR:'condutores das USB',USB_TECNICO:'técnicos e técnicas das USB',USA_ENFERMEIRO:'enfermeiros e enfermeiras das USA'};
 function groupFixedRows(key){return activeTeamRows().filter(m=>bulkRotationGroup(m)===key);}
 function rotationGroupKeyOf(m){
@@ -8905,7 +8907,7 @@ async function applyGroupRotation(key,restore){
   const busy=busyVehicleByPerson();
   const label=GROUP_ROTATION_LABELS[key]||key;
   const rows=restore?groupRestorableRows(key):groupFixedRows(key);
-  const free=rows.filter(m=>!busy.has(m.profissional_id)),held=rows.filter(m=>busy.has(m.profissional_id));
+  const free=restore?rows.filter(m=>!busy.has(m.profissional_id)):rows,held=restore?rows.filter(m=>busy.has(m.profissional_id)):[];
   const name=m=>displayName(m.profissionais)||m.nome_snapshot||'—';
   const plan=[],blocked=[];
   if(restore){
@@ -8919,7 +8921,8 @@ async function applyGroupRotation(key,restore){
   }else free.forEach(m=>plan.push({m,v:vehicleById(m.viatura_id)}));
   if(!plan.length)return alert('Nada para alterar nos '+label+'.'+(held.length?'\n\nEm ocorrência (ficam como estão): '+held.map(name).join(', '):'')+(blocked.length?'\n\nNão voltaram: '+blocked.join(', '):''));
   const text=(restore?'VOLTAR AO NORMAL — '+label+'\n\n':'TODOS EM REVEZAMENTO — '+label+'\n\n')+
-    plan.map(({m,v})=>restore?name(m)+' → volta fixo na '+(v.nome||v.codigo):name(m)+' (sai da '+(v?.nome||'viatura')+') → revezamento').join('\n')+
+    plan.map(({m,v})=>restore?name(m)+' → volta fixo na '+(v.nome||v.codigo):name(m)+' (sai da '+(v?.nome||'viatura')+') → revezamento'+
+      (busy.has(m.profissional_id)?'  — EM OCORRÊNCIA: entra na fila quando voltar, já contando esta ocorrência':'')).join('\n')+
     (held.length?'\n\nFicam como estão (em ocorrência): '+held.map(name).join(', '):'')+
     (blocked.length?'\n\nNão voltam agora: '+blocked.join(', '):'')+'\n\nConfirma?';
   if(!confirm(text))return;
