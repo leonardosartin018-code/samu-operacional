@@ -3480,7 +3480,8 @@ function configureQuickTeamFields(v){
     const select=element?.querySelector('[data-quick-placement] select');
     const wrapper=element?.querySelector('[data-quick-placement]');
     if(!select||!wrapper)continue;
-    const canRotate=(mode==='usa'||mode==='usb')&&(
+    // v59z2: base descentralizada não tem revezamento: some o 'Como escalar' (sempre fixo).
+    const canRotate=isAnapolisVehicle(v)&&(mode==='usa'||mode==='usb')&&(
       key==='driver'||(mode==='usa'&&key==='nurse')||(mode==='usb'&&key==='tech')
     );
     wrapper.classList.toggle('hidden',!canRotate);
@@ -4199,6 +4200,8 @@ async function saveQuickTeamLocal(){
   }
   $('#saveTeam').disabled=true;$('#saveTeam').textContent='SALVANDO...';
   try{
+    // v59z2: a lista de profissionais pode ter sido esvaziada pela atualização de 10 em 10 min.
+    await ensureProfessionals();
     for(const [key,idSel,funcao,allowedKey] of rows){
       let value=$(idSel).value;
       const cfg=quickCfg()[key];
@@ -8453,7 +8456,7 @@ let lastProfessionalRefresh=Date.now();
 // Com o tempo real ativo, as mudanças chegam na hora; a recarga periódica é só
 // rede de segurança (60 s). Sem tempo real, volta a cada 10 s. Banco pequeno (Nano).
 let realtimeLive=false,lastPeriodicReload=Date.now();
-setInterval(()=>{if(session&&navigator.onLine&&document.visibilityState==='visible'){const every=realtimeLive?60000:10000;if(Date.now()-lastPeriodicReload<every)return;lastPeriodicReload=Date.now();if(Date.now()-lastProfessionalRefresh>=600000){professionals=[];lastProfessionalRefresh=Date.now();}scheduleReload();}},10000);
+setInterval(()=>{if(session&&navigator.onLine&&document.visibilityState==='visible'){const every=realtimeLive?60000:10000;if(Date.now()-lastPeriodicReload<every)return;lastPeriodicReload=Date.now();if(Date.now()-lastProfessionalRefresh>=600000&&!document.querySelector('.modal.show,dialog[open]')){professionals=[];lastProfessionalRefresh=Date.now();}scheduleReload();}},10000);
 window.addEventListener('focus',()=>{if(session)scheduleReload();});
 window.addEventListener('online',()=>{if(session){offline.synchronize().then(scheduleReload);}});
 
