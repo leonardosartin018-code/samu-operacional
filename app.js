@@ -8918,7 +8918,10 @@ function editOccurrenceTimes(id){
    o cursor continua no mesmo campo para buscar o próximo nome. */
 function keyboardResultsBox(input){
   if(input.id==='teamSearch')return $('#teamSearchResults');
-  return input.closest('.autocomplete-shell')?.querySelector('.autocomplete-results')||null;
+  const shell=input.closest('.autocomplete-shell')?.querySelector('.autocomplete-results');
+  if(shell)return shell;
+  // v59y: janela "Editar equipe" (inclusive bases descentralizadas): lista fica no mesmo quadro do campo.
+  return input.closest('.quick-team-field')?.querySelector('.autocomplete-results')||null;
 }
 document.addEventListener('keydown',e=>{
   const input=e.target;
