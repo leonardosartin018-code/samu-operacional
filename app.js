@@ -2933,30 +2933,50 @@ function renderTeamPreview(){
           '<div class="roster-list">'+displayPersons(people)+'</div></div>';
       }).join('')+'</div></div>').join('')+
     (!rg.length?'<div class="priority-empty">Sem profissionais escalados.</div>':'')+'</section>';
-  const quickVehicles=(title,items)=>'<section class="roster-quick-area">'+
-    '<header><b>'+esc(title)+'</b><span>'+items.length+' viatura(s)</span></header>'+
-    '<div class="roster-quick-vehicles">'+items.map(v=>{
-      const members=active.filter(m=>m.viatura_id===v.id);
-      const finished=occurrences.filter(o=>o.viatura_id===v.id&&norm(o.status)==='FINALIZADA');
-      const attended=occurrences.filter(o=>o.viatura_id===v.id);
-      const oNums=attended.map(o=>'<button type="button" data-summary-occ-edit="'+esc(o.id)+'">Nº '+esc(o.numero||'não informado')+' · '+esc(o.status)+'</button>').join(' ')||'Nenhuma ocorrência registrada';
-      return '<article class="roster-quick-vehicle">'+
-        '<div class="roster-quick-vtr-head"><b>'+esc(v.nome||v.codigo||'—')+'</b>'+
-          '<span>'+esc(statusInfo(v).label)+'</span>'+(isOperator()?'<button type="button" data-summary-team-edit="'+esc(v.id)+'">✎ Editar equipe</button>':'')+'</div>'+
-        '<div class="roster-quick-vtr-stats"><strong>'+finished.length+'</strong>'+
-          '<span>ocorrência(s) finalizada(s) pela viatura</span></div>'+
-        '<div class="roster-quick-vtr-occ">'+oNums+'</div>'+
-        '<div class="roster-quick-members">'+(members.length?members.map(m=>{
-          const attendance=completedOccurrencesForMember(m);
-          const participated=occurrences.filter(o=>occurrenceMembers(o.id).some(link=>link.profissional_id===m.profissional_id));
-          const numbers=participated.map(o=>'<button type="button" data-summary-occ-edit="'+esc(o.id)+'">Nº '+esc(o.numero||'não informado')+' · '+esc(o.status)+'</button>').join(' ')||'Sem participação registrada';
-          return '<div class="roster-quick-member"><div><small>'+esc(m.funcao||'EQUIPE')+'</small>'+
-            '<b>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+(isOperator()?'<button type="button" data-individual-occ="'+esc(m.id)+'">Lançar nº individual</button>':'')+(isOperator()?'<button type="button" data-edit-member="'+esc(m.id)+'">✎ Editar escala</button>':'')+'</div>'+
-            '<strong>'+attendance.length+' ocorrência(s)</strong>'+
-            '<span>'+numbers+'</span></div>';
-        }).join(''):'<div class="roster-quick-vacant">Nenhum profissional fixo vinculado. Confira a fila de revezamento ou a escala.</div>')+
-        '</div></article>';
-    }).join('')+'</div></section>';
+  /* v59z9: Resumo da equipe redesenhado (17/12) — indicadores no topo, cards limpos,
+     ocorrências como etiquetas coloridas por situação, equipe em linhas compactas. */
+  const occTone=o=>{const st=norm(o.status);return st==='FINALIZADA'?'ok':st==='QTA'||st.includes('CANCEL')?'qta':'live';};
+  const occChip=o=>'<button type="button" class="rq-occ '+occTone(o)+'" data-summary-occ-edit="'+esc(o.id)+'" title="Abrir ocorrência">'+
+    'Nº '+esc(o.numero||'s/ nº')+'<em>'+esc(o.status||'—')+'</em></button>';
+  const roleTone=m=>{const r=teamRoleKey(m);return r==='driver'||r==='moto'?'drv':r==='doctor'?'doc':r==='nurse'?'nur':'tec';};
+  const memberRow=m=>{
+    const attendance=completedOccurrencesForMember(m);
+    const participated=occurrences.filter(o=>occurrenceMembers(o.id).some(link=>link.profissional_id===m.profissional_id));
+    const shortRole={drv:'CONDUTOR',tec:'TÉCNICO',nur:'ENFERMEIRO',doc:'MÉDICO'}[roleTone(m)];
+    const roleLabel=teamRoleKey(m)==='moto'?'MOTOLÂNCIA':teamRoleKey(m)==='nurse'&&norm(m.funcao).includes('TECNIC')?'TÉCNICO':(teamRoleKey(m)==='tech'&&norm(m.funcao).includes('ENFERMEIR')&&!norm(m.funcao).includes('TECNIC')?'ENFERMEIRO':shortRole||m.funcao||'EQUIPE');
+    return '<div class="rq-member"><span class="rq-role '+roleTone(m)+'" title="'+esc(m.funcao||'')+'">'+esc(roleLabel)+'</span>'+
+      '<b class="rq-name">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+
+      '<span class="rq-count'+(attendance.length?' has':'')+'" title="Ocorrências finalizadas com participação">'+attendance.length+'</span>'+
+      (isOperator()?'<span class="rq-actions"><button type="button" data-individual-occ="'+esc(m.id)+'" title="Lançar nº individual">+ Nº</button>'+
+        '<button type="button" data-edit-member="'+esc(m.id)+'" title="Editar escala">✎</button></span>':'')+
+      (participated.length?'<div class="rq-member-occ">'+participated.map(occChip).join('')+'</div>':'')+
+    '</div>';
+  };
+  const vehicleCard=v=>{
+    const members=active.filter(m=>m.viatura_id===v.id);
+    const finished=occurrences.filter(o=>o.viatura_id===v.id&&norm(o.status)==='FINALIZADA');
+    const attended=occurrences.filter(o=>o.viatura_id===v.id);
+    const st=statusInfo(v);
+    const t=vehicleType(v).includes('USA')?'usa':vehicleType(v).includes('MOTO')?'moto':'usb';
+    return '<article class="rq-card rq-'+t+'">'+
+      '<header><div><b>'+esc(v.nome||v.codigo||'—')+'</b><span class="rq-status s-'+esc(st.key)+'">'+esc(st.label)+'</span></div>'+
+        (isOperator()?'<button type="button" class="rq-edit" data-summary-team-edit="'+esc(v.id)+'">✎ Equipe</button>':'')+'</header>'+
+      '<div class="rq-kpi"><strong>'+finished.length+'</strong><span>finalizada(s)</span>'+
+        (attended.length?'<div class="rq-occs">'+attended.map(occChip).join('')+'</div>':'<small>Sem ocorrências neste plantão</small>')+'</div>'+
+      '<div class="rq-members">'+(members.length?members.map(memberRow).join(''):
+        '<div class="rq-empty">Sem equipe fixa. Confira a fila de revezamento.</div>')+'</div>'+
+    '</article>';
+  };
+  const quickVehicles=(title,items,grouped=false)=>{
+    if(!items.length)return '';
+    let body;
+    if(grouped){
+      const byBase=new Map();items.forEach(v=>{const b=v.bases?.nome||'—';if(!byBase.has(b))byBase.set(b,[]);byBase.get(b).push(v);});
+      body=[...byBase.entries()].map(([b,list])=>'<div class="rq-base"><h4>'+esc(b)+'</h4><div class="rq-grid">'+list.map(vehicleCard).join('')+'</div></div>').join('');
+      body='<div class="rq-bases">'+body+'</div>';
+    }else body='<div class="rq-grid">'+items.map(vehicleCard).join('')+'</div>';
+    return '<section class="rq-section"><header><b>'+esc(title)+'</b><span>'+items.length+' viatura(s)</span></header>'+body+'</section>';
+  };
   const anVehicles=vehicles.filter(isAnapolisVehicle).sort((a,b)=>
     (vehicleType(a)==='USA'?0:vehicleType(a)==='USB'?1:2)-
     (vehicleType(b)==='USA'?0:vehicleType(b)==='USB'?1:2)||
@@ -2968,16 +2988,22 @@ function renderTeamPreview(){
   const rotationGroups=new Map();
   shared.forEach(m=>{const group=norm(m.grupo_revezamento||m.revezamento_tipo_viatura);const type=group.includes('USA')?'USA':group.includes('USB')?'USB':'Outras filas';const key=type+' — '+(m.funcao||'Profissionais');if(!rotationGroups.has(key))rotationGroups.set(key,[]);rotationGroups.get(key).push(m);});
   const sharedBlock=[...rotationGroups.entries()].sort(([a],[b])=>a.localeCompare(b,'pt-BR')).map(([label,list])=>
-    '<section class="roster-quick-area"><header><b>REVEZAMENTO '+esc(label)+'</b><span>'+list.length+' escalado(s)</span></header><div class="roster-quick-shared">'+list.map(m=>{
-      const participation=completedOccurrencesForMember(m);
-      const linked=occurrences.filter(o=>occurrenceMembers(o.id).some(link=>link.profissional_id===m.profissional_id));
-      return '<div class="roster-quick-member"><div><small>'+esc(m.funcao||'PROFISSIONAL')+'</small><b>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+(isOperator()?'<button type="button" data-individual-occ="'+esc(m.id)+'">Lançar nº individual</button>':'')+(isOperator()?'<button type="button" data-edit-member="'+esc(m.id)+'">✎ Editar escala</button>':'')+'</div><strong>'+participation.length+' finalizada(s)</strong><span>'+linked.map(o=>'<button type="button" data-summary-occ-edit="'+esc(o.id)+'">Nº '+esc(o.numero||'não informado')+' · '+esc(o.status)+'</button>').join(' ')+'</span></div>';
-    }).join('')+'</div></section>').join('');
-  const quick='<div class="roster-quick-dashboard">'+
-    '<div class="roster-quick-intro">RESUMO DO PLANTÃO • Profissionais em cada viatura e participações finalizadas registradas. '+
-    'Profissionais do revezamento aparecem separadamente; a equipe escolhida em cada ocorrência é registrada no histórico.</div>'+
-    ['USA','USB','MOTO','OUTRAS VIATURAS'].map(type=>quickVehicles(type==='MOTO'?'MOTOLÂNCIA':type,anVehicles.filter(v=>type==='MOTO'?vehicleType(v).includes('MOTO'):type==='OUTRAS VIATURAS'?!['USA','USB'].includes(vehicleType(v))&&!vehicleType(v).includes('MOTO'):vehicleType(v)===type))).join('')+sharedBlock+
-    quickVehicles('BASES DESCENTRALIZADAS',regionalVehicles)+'</div>';
+    '<section class="rq-section rq-rotation"><header><b>REVEZAMENTO '+esc(label)+'</b><span>'+list.length+' na fila</span></header>'+
+    '<div class="rq-rotation-list">'+list.map(memberRow).join('')+'</div></section>').join('');
+  const allOcc=occurrences;
+  const kpi=(n,l,c)=>'<div class="rq-top-kpi '+c+'"><strong>'+n+'</strong><span>'+l+'</span></div>';
+  const quick='<div class="roster-quick-dashboard rq">'+
+    '<div class="rq-top">'+
+      kpi(active.length,'profissionais escalados','k1')+
+      kpi(vehicles.length,'viaturas','k2')+
+      kpi(allOcc.filter(o=>norm(o.status)==='FINALIZADA').length,'ocorrências finalizadas','k3')+
+      kpi(allOcc.filter(o=>!['FINALIZADA','QTA'].includes(norm(o.status))&&!norm(o.status).includes('CANCEL')).length,'em andamento','k4')+
+      kpi(allOcc.filter(o=>norm(o.status)==='QTA').length,'QTA','k5')+
+    '</div>'+
+    '<div class="rq-legend"><span><i class="ok"></i>Finalizada</span><span><i class="live"></i>Em andamento</span><span><i class="qta"></i>QTA / cancelada</span>'+
+      '<span class="rq-legend-note">Clique no número para abrir a ocorrência. O número ao lado do nome = ocorrências finalizadas com participação.</span></div>'+
+    ['USA','USB','MOTO','OUTRAS VIATURAS'].map(type=>quickVehicles(type==='MOTO'?'MOTOLÂNCIA':type==='USA'?'USA — SUPORTE AVANÇADO':type==='USB'?'USB — SUPORTE BÁSICO':type,anVehicles.filter(v=>type==='MOTO'?vehicleType(v).includes('MOTO'):type==='OUTRAS VIATURAS'?!['USA','USB'].includes(vehicleType(v))&&!vehicleType(v).includes('MOTO'):vehicleType(v)===type))).join('')+sharedBlock+
+    quickVehicles('BASES DESCENTRALIZADAS',regionalVehicles,true)+'</div>';
   const regionalSection=$('#regionalQuickScale');if(regionalSection)regionalSection.remove();
   $('#teamPreview').innerHTML=quick+'<div class="roster-detail-anapolis">'+anHtml+'</div><div id="regionalRosterDetails">'+regionalHtml+'</div>';
   const regionalDetails=$('#regionalRosterDetails');if(regionalSection&&regionalDetails)regionalDetails.before(regionalSection);
