@@ -7254,6 +7254,51 @@ const INTERNAL_BOOK_STATUS={
   AUSENTE:{style:'absent',label:'AUSENTE'},
   PERMUTA:{style:'permuta',label:'PERMUTA'}
 };
+/* v59z4: o operador escolhe qual rádio faz o 1º e o 2º horário.
+   A escolha fica na observação da linha do plantão ([HORARIO:1]/[HORARIO:2]).
+   Sem marca: RADIO 01 = 1º, RADIO 02 = 2º (como sempre foi). */
+const RADIO_CODES=['RADIO-01','RADIO-02'];
+function radioHorarioOf(code,rows=internalScaleRows){
+  const row=(rows||[]).find(x=>x.codigo_posicao===code&&norm(x.status||'ATIVO')==='ATIVO');
+  const m=/\[HORARIO:([12])\]/.exec(row?.observacao||'');
+  if(m)return Number(m[1]);
+  const other=RADIO_CODES.find(c=>c!==code);
+  const om=/\[HORARIO:([12])\]/.exec((rows||[]).find(x=>x.codigo_posicao===other&&norm(x.status||'ATIVO')==='ATIVO')?.observacao||'');
+  if(om)return 3-Number(om[1]);
+  return code==='RADIO-02'?2:1;
+}
+function radioCodeForHorario(h,rows=internalScaleRows){
+  return RADIO_CODES.find(c=>radioHorarioOf(c,rows)===h)||(h===1?'RADIO-01':'RADIO-02');
+}
+function radioHorarioPickerHtml(code){
+  const h=radioHorarioOf(code);
+  const btn=n=>'<button type="button" class="'+(h===n?'active h'+n:'')+'" data-radio-horario="'+code+'" data-h="'+n+'">'+n+'º HORÁRIO</button>';
+  return '<div class="radio-horario-pick h'+h+'"><span>QUEM FAZ:</span>'+btn(1)+btn(2)+
+    '<small>'+(h===1?'Abre o plantão':'Fecha e salva o livro')+'</small></div>';
+}
+async function setRadioHorario(code,h){
+  if(radioHorarioOf(code)===h)return;
+  if(!canEditOpenShift())return alert('Reabra o plantão para mudar o horário do rádio.');
+  await ensurePlantaoForBook();
+  const rows=RADIO_CODES.map(c=>internalRow(c));
+  if(rows.some(r=>!r?.id))return alert('Escale os dois rádios antes de escolher os horários.');
+  const now=new Date().toISOString();
+  for(const r of rows){
+    const nh=r.codigo_posicao===code?h:3-h;
+    const obs=(String(r.observacao||'').replace(/\s*\[HORARIO:[12]\]/g,'').trim()+' [HORARIO:'+nh+']').trim();
+    const {error}=await supabase.from('escala_interna_plantao').update({observacao:obs,atualizado_em:now}).eq('id',r.id);
+    if(error)return alert('Não foi possível salvar o horário do rádio: '+error.message);
+  }
+  await loadBookData();
+  await syncBookScaleMetadata();
+  renderInternalEditors();renderBook();
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest?.('[data-radio-horario]');
+  if(!b)return;
+  e.preventDefault();
+  setRadioHorario(b.dataset.radioHorario,Number(b.dataset.h)).catch(err=>alert(err.message||err));
+});
 function internalSlotHtml(slot,bookLayout=false){
   const row=internalRow(slot.code),fixed=fixedInternalRow(slot.code);
   const titular=fixed?fixedReferenceName(fixed):'SEM TITULAR PREVISTO';
@@ -7265,7 +7310,7 @@ function internalSlotHtml(slot,bookLayout=false){
     ? professionalNameById(row?.profissional_id)||row?.nome_snapshot||(status==='ESCALADO'?titular:'—')
     : '—';
   // v59z3: rádio mostra de qual horário é (1º abre, 2º fecha e salva o livro).
-  const horarioTag=slot.horario?'<div class="radio-horario-tag h'+(slot.code==='RADIO-02'?'2':'1')+'"><b>'+esc(slot.horario)+'</b><small>'+esc(slot.horarioNota||'')+'</small></div>':'';
+  const horarioTag=slot.funcao==='RADIO'?radioHorarioPickerHtml(slot.code):'';
   const header=(bookLayout
     ? '<div class="express-driver-top"><div class="express-vtr">'+esc(slot.label)+'</div>'+
       '<span class="express-row-badge '+badge.style+'" data-int-badge>'+badge.label+'</span></div>'+
@@ -7475,14 +7520,15 @@ async function syncBookScaleMetadata(){
   if(!plantao)return;
   if(bookMeta?.plantao_id!==plantao.id)await loadBookData();
   if(currentPlantao?.id!==plantao.id||bookMeta?.plantao_id!==plantao.id)return;
-  const r1=confirmedInternalRow('RADIO-01');
-  const r2=confirmedInternalRow('RADIO-02');
+  const c1=radioCodeForHorario(1),c2=radioCodeForHorario(2);
+  const r1=confirmedInternalRow(c1);
+  const r2=confirmedInternalRow(c2);
   const payload={
     chefe_servico:BOOK_SERVICE_CHIEF,
     radio_1_profissional_id:r1?.profissional_id||null,
-    radio_1_nome_snapshot:r1?internalDisplayNameByCode('RADIO-01'):null,
+    radio_1_nome_snapshot:r1?internalDisplayNameByCode(c1):null,
     radio_2_profissional_id:r2?.profissional_id||null,
-    radio_2_nome_snapshot:r2?internalDisplayNameByCode('RADIO-02'):null,
+    radio_2_nome_snapshot:r2?internalDisplayNameByCode(c2):null,
     atualizado_por:profile?.nome||session?.user?.email||null,
     atualizado_em:new Date().toISOString()
   };
@@ -7568,8 +7614,8 @@ function renderBook(){
   $('#bookMonthPreview').textContent=monthNamePt(date);
   $('#bookChefePreview').textContent=BOOK_SERVICE_CHIEF;
 
-  $('#bookRadio1').textContent=internalDisplayNameByCode('RADIO-01');
-  $('#bookRadio2').textContent=internalDisplayNameByCode('RADIO-02');
+  $('#bookRadio1').textContent=internalDisplayNameByCode(radioCodeForHorario(1));
+  $('#bookRadio2').textContent=internalDisplayNameByCode(radioCodeForHorario(2));
 
   const driverRows=[
     ['MOTOLANCIA',bookDriverName('MOTOLANCIA',0)],['MOTOLANCIA',bookDriverName('MOTOLANCIA',1)],
@@ -8250,8 +8296,8 @@ function samuBookPdf(shift,model,libs){
     'ESTADO DE GOIÁS • PREFEITURA DE ANÁPOLIS • CBM-GO / SAMU 192\n'+
     shiftTitle(shift)+' • Parte Diária Nº '+(record.book?.parte_diaria||'Não informado'));
   samuPdfParagraph(st,'Responsável pelo serviço: '+BOOK_SERVICE_CHIEF+' | Rádio 1º: '+
-    (record.internal.find(m=>m.codigo_posicao==='RADIO-01'&&norm(m.status)==='ATIVO')?.nome_snapshot||'—')+
-    ' | Rádio 2º: '+(record.internal.find(m=>m.codigo_posicao==='RADIO-02'&&norm(m.status)==='ATIVO')?.nome_snapshot||'—'));
+    (record.internal.find(m=>m.codigo_posicao===radioCodeForHorario(1,record.internal)&&norm(m.status)==='ATIVO')?.nome_snapshot||'—')+
+    ' | Rádio 2º: '+(record.internal.find(m=>m.codigo_posicao===radioCodeForHorario(2,record.internal)&&norm(m.status)==='ATIVO')?.nome_snapshot||'—'));
   samuPdfParagraph(st,'I — PARTE: SERVIÇO INTERNO. Escala e alterações verificadas no decorrer do serviço.');
   const anapolis=activeMembers.filter(m=>norm(memberBase(m))==='ANAPOLIS');
   const canon=v=>norm(v||'').replace(/[^A-Z0-9]/g,'').replace(/0(\d)$/,'$1');
