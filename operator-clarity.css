@@ -401,3 +401,23 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 
 /* v59r: endereço repetido só avisa; confirmar de novo empenha (apoio) */
 .duplicate-address-consent{display:none!important}
+
+/* v59s: janela de empenho de apoio (endereço repetido) */
+.support-dispatch-overlay{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.55);display:grid;place-items:center;padding:16px}
+.support-dispatch-dialog{width:min(520px,100%);background:#fff;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.35);overflow:hidden;border:2px solid #f59e0b}
+.support-dispatch-head{display:flex;align-items:center;gap:12px;background:#f59e0b;color:#3b1d00;padding:12px 16px}
+.support-dispatch-head b{display:block;font-size:16px;font-weight:900;letter-spacing:.4px}
+.support-dispatch-head small{display:block;font-size:12px;font-weight:700;opacity:.85}
+.support-dispatch-icon{font-size:28px;line-height:1}
+.support-dispatch-body{padding:14px 16px;display:grid;gap:8px}
+.support-dispatch-body p{margin:0;font-size:13px;color:#4b5563;font-weight:700}
+.support-dispatch-match{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid #fcd34d;border-left:6px solid #f59e0b;border-radius:8px;background:#fffbeb}
+.support-dispatch-vtr{flex:0 0 auto;background:#1f2937;color:#fff;font-weight:900;font-size:14px;border-radius:6px;padding:4px 8px}
+.support-dispatch-match b{display:block;font-size:14px;color:#1f2937}
+.support-dispatch-match span:not(.support-dispatch-vtr){display:block;font-size:13px;color:#4b5563;margin-top:2px}
+.support-dispatch-body .support-dispatch-question{font-size:15px;color:#1f2937;font-weight:600;margin-top:4px}
+.support-dispatch-actions{display:flex;justify-content:flex-end;gap:10px;padding:12px 16px;background:#f8fafc;border-top:1px solid #e5e7eb}
+.support-dispatch-actions .btn{min-height:42px;padding:6px 18px;font-weight:900;font-size:14px}
+.support-dispatch-cancel{background:#fff!important;color:#374151!important;border:1px solid #9ca3af!important}
+.support-dispatch-ok{background:#c2410c!important;color:#fff!important;border:1px solid #9a3412!important}
+.support-dispatch-ok:focus-visible{outline:3px solid #fdba74;outline-offset:2px}

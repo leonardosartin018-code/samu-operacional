@@ -4653,6 +4653,33 @@ function openOccurrenceModal(vId=null){
   renderDispatchCrewPanel();
   openModal('occModal');
 }
+function confirmSupportDispatch(matches,v){
+  return new Promise(resolve=>{
+    document.querySelector('.support-dispatch-overlay')?.remove();
+    const ov=document.createElement('div');
+    ov.className='support-dispatch-overlay';
+    ov.innerHTML='<div class="support-dispatch-dialog" role="alertdialog" aria-modal="true" aria-labelledby="supportDispatchTitle">'+
+      '<div class="support-dispatch-head"><span class="support-dispatch-icon" aria-hidden="true">⚠</span>'+
+        '<div><b id="supportDispatchTitle">VIATURA JÁ EMPENHADA NESTE ENDEREÇO</b><small>Mesmo local ou local parecido</small></div></div>'+
+      '<div class="support-dispatch-body">'+
+        '<p>Atendimento em andamento:</p>'+
+        matches.map(o=>'<div class="support-dispatch-match"><span class="support-dispatch-vtr">'+esc(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'Viatura')+'</span>'+
+          '<div><b>Nº '+esc(o.numero||'não informado')+' · '+esc(o.status==='RETORNANDO'?'em retorno':'em atendimento')+'</b>'+
+          '<span>'+esc([o.endereco,o.bairro].filter(Boolean).join(' · ')||'Endereço não informado')+'</span></div></div>').join('')+
+        '<p class="support-dispatch-question">Empenhar a <b>'+esc(v?.nome||'viatura')+'</b> como <b>APOIO</b> neste mesmo endereço?</p>'+
+      '</div>'+
+      '<div class="support-dispatch-actions"><button type="button" class="btn support-dispatch-cancel">CANCELAR</button>'+
+        '<button type="button" class="btn support-dispatch-ok">EMPENHAR COMO APOIO</button></div></div>';
+    const close=ok=>{document.removeEventListener('keydown',onKey,true);ov.remove();resolve(ok);};
+    const onKey=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(false);}};
+    ov.querySelector('.support-dispatch-cancel').onclick=()=>close(false);
+    ov.querySelector('.support-dispatch-ok').onclick=()=>close(true);
+    ov.addEventListener('click',e=>{if(e.target===ov)close(false);});
+    document.addEventListener('keydown',onKey,true);
+    document.body.appendChild(ov);
+    ov.querySelector('.support-dispatch-ok').focus();
+  });
+}
 async function saveOccurrence(...args){
   return offline.userAction('Acionar ocorrência',()=>saveOccurrenceLocal(...args));
 }
@@ -4698,12 +4725,10 @@ async function saveOccurrenceLocal(){
     await refreshDuplicateAddressCheck();
     const matches=currentAddressConflicts();
     if(matches.length){
-      // v59r: não trava. Avisa uma vez; se o rádio confirmar de novo, empenha (apoio).
+      // v59s: não trava. Janela própria; 'EMPENHAR COMO APOIO' segue com o empenho.
       if(duplicateAddressApproval!==duplicateAddressSignature){
+        if(!await confirmSupportDispatch(matches,v))return;
         duplicateAddressApproval=duplicateAddressSignature;
-        return alert('ATENÇÃO: já existe viatura empenhada neste endereço ou em local parecido:\n\n'+
-          matches.map(o=>'• '+(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'Viatura')+' — Nº '+(o.numero||'não informado')+' — '+[o.endereco,o.bairro].filter(Boolean).join(', ')).join('\n')+
-          '\n\nSe for APOIO, aperte OK e clique em CONFIRMAR de novo para empenhar esta viatura também.');
       }
     }
   }
