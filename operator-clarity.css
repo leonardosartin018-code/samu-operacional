@@ -398,3 +398,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .aviso-item.compact .aviso-actions{flex-direction:column;gap:5px;flex:0 0 auto}
 .aviso-item.compact .aviso-actions .btn{flex:0 0 auto;min-height:30px;padding:3px 10px;font-size:12px;white-space:nowrap}
 .aviso-item.compact .aviso-ciente{min-height:34px;font-size:13px}
+
+/* v59r: endereço repetido só avisa; confirmar de novo empenha (apoio) */
+.duplicate-address-consent{display:none!important}

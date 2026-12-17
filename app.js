@@ -4698,10 +4698,13 @@ async function saveOccurrenceLocal(){
     await refreshDuplicateAddressCheck();
     const matches=currentAddressConflicts();
     if(matches.length){
-      if(!$('#duplicateAddressApproved').checked||duplicateAddressApproval!==duplicateAddressSignature){
-        return alert('Já há atendimento com endereço correspondente ou semelhante. Confira o aviso e confirme um envio adicional somente se for necessário.');
+      // v59r: não trava. Avisa uma vez; se o rádio confirmar de novo, empenha (apoio).
+      if(duplicateAddressApproval!==duplicateAddressSignature){
+        duplicateAddressApproval=duplicateAddressSignature;
+        return alert('ATENÇÃO: já existe viatura empenhada neste endereço ou em local parecido:\n\n'+
+          matches.map(o=>'• '+(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'Viatura')+' — Nº '+(o.numero||'não informado')+' — '+[o.endereco,o.bairro].filter(Boolean).join(', ')).join('\n')+
+          '\n\nSe for APOIO, aperte OK e clique em CONFIRMAR de novo para empenhar esta viatura também.');
       }
-      if($('#duplicateAddressReason').value.trim().length<8)return alert('Informe o motivo do envio adicional, com pelo menos 8 caracteres.');
     }
   }
   const payload={
@@ -4716,7 +4719,7 @@ async function saveOccurrenceLocal(){
   };
   const addressMatches=v?currentAddressConflicts():[];
   if(addressMatches.length)payload.observacao=[payload.observacao,
-    'ENVIO ADICIONAL CONFIRMADO PELO RÁDIO: '+$('#duplicateAddressReason').value.trim()+
+    'ENVIO ADICIONAL (APOIO) CONFIRMADO PELO RÁDIO'+($('#duplicateAddressReason').value.trim()?': '+$('#duplicateAddressReason').value.trim():'')+
     '\nAtendimentos relacionados: '+addressMatches.map(o=>'Nº '+(o.numero||'não informado')+' — '+(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'viatura')+' ['+o.id+']').join('; ')
   ].filter(Boolean).join('\n\n');
   $('#saveOcc').disabled=true;
