@@ -1524,6 +1524,13 @@ async function notifyCrewTelegram(occurrenceId){
     renderAll();
   }
 }
+// v59p: QTA avisa pelo Telegram quem recebeu o acionamento (e tira o botão CIENTE).
+async function notifyQtaTelegram(occurrenceId){
+  try{
+    const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId,aviso:'QTA'}});
+    if(error||data?.ok===false)console.warn('Aviso de QTA pelo Telegram',error||data);
+  }catch(e){console.warn('Aviso de QTA pelo Telegram',e);}
+}
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-tg-send]');
   if(!b)return;
@@ -4861,6 +4868,7 @@ async function setOccurrenceQtaLocal(oid,vid){
   const now=new Date().toISOString();
   const r=await supabase.from('ocorrencias').update({status:'QTA',destino:'QTA',qta_em:now,finalizado_em:now,finalizado_por:profile?.nome||null,creditou_revezamento:false}).eq('id',oid);
   if(r.error){alert(r.error.message);return false;}
+  notifyQtaTelegram(oid);
 
   // QTA não soma ocorrência, mas reinicia o relógio de tempo na base
   // para quem chegou a ser empenhado.
