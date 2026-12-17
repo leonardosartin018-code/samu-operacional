@@ -160,8 +160,8 @@ const BOOK_INTERNAL_SLOTS = [
   {code:'AMB-S2',label:'S 02 - EXTRA',bookLabel:'AMB - S2',setor:'SANITARIA',funcao:'SANITARIA',order:20},
   {code:'AMB-03-EXTRA',label:'AMB - 03 EXTRA',bookLabel:'AMB - 03 EXTRA',setor:'SANITARIA',funcao:'SANITARIA',order:30},
   {code:'AMB-S4-EXTRA',label:'AMB - S4 EXTRA',bookLabel:'AMB - S4 EXTRA',setor:'SANITARIA',funcao:'SANITARIA',order:40},
-  {code:'RADIO-01',label:'RADIO 01',setor:'CENTRAL',funcao:'RADIO',order:100},
-  {code:'RADIO-02',label:'RADIO 02',setor:'CENTRAL',funcao:'RADIO',order:110},
+  {code:'RADIO-01',label:'RADIO 01',horario:'1º HORÁRIO',horarioNota:'Abre o plantão',setor:'CENTRAL',funcao:'RADIO',order:100},
+  {code:'RADIO-02',label:'RADIO 02',horario:'2º HORÁRIO',horarioNota:'Fecha e salva o livro',setor:'CENTRAL',funcao:'RADIO',order:110},
   {code:'TARM-01',label:'TARM 01',setor:'CENTRAL',funcao:'TARM',order:120},
   {code:'TARM-02',label:'TARM 02',setor:'CENTRAL',funcao:'TARM',order:130},
   {code:'TARM-03',label:'TARM 03',setor:'CENTRAL',funcao:'TARM',order:140},
@@ -7264,7 +7264,9 @@ function internalSlotHtml(slot,bookLayout=false){
   const onDuty=['ESCALADO','PERMUTA'].includes(status)
     ? professionalNameById(row?.profissional_id)||row?.nome_snapshot||(status==='ESCALADO'?titular:'—')
     : '—';
-  const header=bookLayout
+  // v59z3: rádio mostra de qual horário é (1º abre, 2º fecha e salva o livro).
+  const horarioTag=slot.horario?'<div class="radio-horario-tag h'+(slot.code==='RADIO-02'?'2':'1')+'"><b>'+esc(slot.horario)+'</b><small>'+esc(slot.horarioNota||'')+'</small></div>':'';
+  const header=(bookLayout
     ? '<div class="express-driver-top"><div class="express-vtr">'+esc(slot.label)+'</div>'+
       '<span class="express-row-badge '+badge.style+'" data-int-badge>'+badge.label+'</span></div>'+
       '<div class="express-person-line"><span class="express-fixed-label">Titular</span><strong class="express-fixed-name">'+
@@ -7273,10 +7275,11 @@ function internalSlotHtml(slot,bookLayout=false){
         esc(onDuty)+'</strong></div>'
     : '<div class="internal-slot-head"><b>'+esc(slot.label)+'</b><span>'+esc(slot.funcao)+'</span></div>'+
       '<div class="internal-fixed-label">ESCALADO NA ESCALA FIXA</div>'+
-      '<div class="internal-fixed-name '+(!fixed?'internal-empty-fixed':'')+'">'+esc(titular)+'</div>';
+      '<div class="internal-fixed-name '+(!fixed?'internal-empty-fixed':'')+'">'+esc(titular)+'</div>');
+  const headerHtml=horarioTag+header;
   return '<div class="internal-slot '+slot.funcao.toLowerCase()+' status-'+statusClass+
     (bookLayout?' express-driver-card '+badge.style:'')+'" data-internal-slot="'+slot.code+'">'+
-    header+
+    headerHtml+
     '<input type="hidden" data-int-type="'+slot.code+'" value="'+status+'">'+
     '<input type="hidden" data-int-id="'+slot.code+'" value="'+esc(row?.profissional_id||'')+'">'+
     '<div class="internal-status-actions'+(bookLayout?' express-driver-actions':'')+'">'+

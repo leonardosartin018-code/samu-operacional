@@ -440,3 +440,10 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #avisoTexto{text-transform:uppercase}
 #avisoTexto::placeholder{text-transform:none}
 .aviso-msg{letter-spacing:.2px}
+
+/* v59z3: horário do rádio em cima do card */
+.radio-horario-tag{display:flex;align-items:baseline;gap:8px;margin:-2px 0 8px;padding:6px 10px;border-radius:8px;color:#fff;font-size:13px;letter-spacing:.04em}
+.radio-horario-tag.h1{background:#2563eb}
+.radio-horario-tag.h2{background:#b91c1c}
+.radio-horario-tag b{font-weight:800}
+.radio-horario-tag small{font-size:11px;opacity:.9;font-weight:600;text-transform:uppercase}
