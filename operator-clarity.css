@@ -435,3 +435,8 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 
 /* v59w: quem entrou no meio do plantão */
 .late-joiner-note{display:block;font-size:11px;font-weight:800;color:#9a3412}
+
+/* v59x: aviso digitado em caixa alta */
+#avisoTexto{text-transform:uppercase}
+#avisoTexto::placeholder{text-transform:none}
+.aviso-msg{letter-spacing:.2px}

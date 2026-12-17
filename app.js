@@ -1039,7 +1039,7 @@ function avisoItemHtml(a,canEdit,compact=false){
   const pend=avisoPrecisaCiente(a);
   return '<div class="aviso-item'+(pend?' needs-ack':'')+(compact?' compact':'')+'">'+
     '<div class="aviso-icon" aria-hidden="true">'+(pend?'❗':'⚠')+'</div>'+
-    '<div class="aviso-text">'+(pend?'<span class="aviso-tag">NOVO — DÊ CIENTE</span>':'')+'<span class="aviso-msg">'+(a.viatura_snapshot?'<b class="aviso-vtr">'+esc(a.viatura_snapshot)+'</b> ':'')+esc(a.texto)+'</span>'+
+    '<div class="aviso-text">'+(pend?'<span class="aviso-tag">NOVO — DÊ CIENTE</span>':'')+'<span class="aviso-msg">'+(a.viatura_snapshot?'<b class="aviso-vtr">'+esc(a.viatura_snapshot)+'</b> ':'')+esc(String(a.texto||'').toLocaleUpperCase('pt-BR'))+'</span>'+
     '<small>'+esc(a.criado_por||'—')+' • '+esc(avisoHora(a.criado_em))+
     (a.ciente_em?' • ciente: '+esc(a.ciente_por||'—')+' '+esc(fmtTime(a.ciente_em)):'')+'</small></div>'+
     (canEdit?'<div class="aviso-actions">'+(pend?'<button type="button" class="btn aviso-ciente" data-aviso-ciente="'+esc(a.id)+'">CIENTE</button>':'')+
@@ -1083,6 +1083,7 @@ async function appendBookLine(line){
 }
 // Registra a alteração: entra no Livro com a hora e, se o quadro existir, vira aviso.
 async function avisoCriar(texto,v=null){
+  texto=String(texto||'').trim().toLocaleUpperCase('pt-BR'); // v59x: aviso sempre em caixa alta
   if(avisosDisponivel){
     const {error}=await remoteSupabase.from('avisos_servico').insert({
       texto,viatura_id:v?.id||null,viatura_snapshot:v?(v.nome||v.codigo):null,
@@ -1131,10 +1132,10 @@ async function avisoResolver(id){
   const como=prompt('Resolvido: '+(a.viatura_snapshot?a.viatura_snapshot+' — ':'')+a.texto+'\n\nO que foi feito? (pode deixar em branco)','');
   if(como===null)return;
   const {error}=await remoteSupabase.from('avisos_servico').update({
-    resolvido_em:new Date().toISOString(),resolvido_por:avisoQuem(),resolvido_plantao_id:currentPlantao.id,resolucao:como.trim()||null
+    resolvido_em:new Date().toISOString(),resolvido_por:avisoQuem(),resolvido_plantao_id:currentPlantao.id,resolucao:como.trim().toLocaleUpperCase('pt-BR')||null
   }).eq('id',id);
   if(error)return alert('Não foi possível marcar resolvido: '+error.message);
-  try{await appendBookLine(fmtTime(new Date().toISOString())+' — RESOLVIDO: '+(a.viatura_snapshot?a.viatura_snapshot+': ':'')+a.texto+(como.trim()?' — '+como.trim():''));}
+  try{await appendBookLine(fmtTime(new Date().toISOString())+' — RESOLVIDO: '+(a.viatura_snapshot?a.viatura_snapshot+': ':'')+String(a.texto||'').toLocaleUpperCase('pt-BR')+(como.trim()?' — '+como.trim().toLocaleUpperCase('pt-BR'):''));}
   catch(error){alert('Aviso resolvido, mas não entrou no Livro: '+(error.message||error));}
   await loadAvisos();announceChange();
 }
