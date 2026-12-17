@@ -2088,6 +2088,17 @@ async function clearManualOnReturn(oid,vid){
 function bindManualQueueButtons(root){
  root?.querySelectorAll('[data-manual-order]').forEach(b=>b.onclick=()=>openManualQueue(b.dataset.manualOrder));
 }
+// v59w: quem entra no plantão depois que o revezamento já começou (já houve
+// acionamento neste plantão) e ainda não saiu vai para o começo da fila.
+function rotationStartedAt(){
+  const times=occurrences.filter(o=>o.plantao_id===currentPlantao?.id&&o.viatura_id)
+    .map(o=>Date.parse(o.acionada_em||o.saida_em||'')).filter(Number.isFinite);
+  return times.length?Math.min(...times):null;
+}
+function isLateJoiner(m){
+  const start=rotationStartedAt(),joined=Date.parse(m?.entrou_em||'');
+  return start!==null&&Number.isFinite(joined)&&joined>start&&!m.ultimo_retorno_em&&personOccurrenceCount(m)===0;
+}
 function priorityPeopleForRole(role,type,{rotationOnly=false}={}){
   const crit=currentRotationCriterion();
   const candidates=activeTeamRows()
@@ -2105,6 +2116,9 @@ function priorityPeopleForRole(role,type,{rotationOnly=false}={}){
       // Descanso reduz a prioridade automática; seleção manual continua possível.
       const ar=personEffortRestMinutes(a),br=personEffortRestMinutes(b);
       if(Boolean(ar)!==Boolean(br))return ar?1:-1;
+      const al=isLateJoiner(a),bl=isLateJoiner(b);
+      if(al!==bl)return al?-1:1;
+      if(al&&bl){const d=Date.parse(a.entrou_em)-Date.parse(b.entrou_em);if(d)return d;}
       if(isFirstRound){
         const ar=Number(a.ordem_inicial),br=Number(b.ordem_inicial);
         if(a.ordem_inicial!=null&&b.ordem_inicial!=null&&Number.isFinite(ar)&&Number.isFinite(br)&&ar!==br)
@@ -2151,7 +2165,7 @@ function rotationPersonCard(title,role,type){
       '<div class="priority-next-meta"><span class="priority-pill">'+esc(fmtMinutes(personBaseMinutes(first,type)))+' na base</span><span class="priority-pill">'+personOccurrenceCount(first)+' ocorrência(s) reais / '+personWeightedCount(first)+' ponto(s)</span></div>'+
       '<div class="priority-reason">'+esc(priorityReasonText(first,type))+'</div></div>';
     if(fila.length>1){
-      html+=fila.slice(1,6).map((m,i)=>'<div class="priority-line"><div class="priority-line-main"><b>'+(i+2)+'. '+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b><small>'+esc(assignmentPriorityLabel(m,type))+'</small></div><div class="priority-line-metric">'+esc(priorityMetricText(m,type))+'</div></div>').join('');
+      html+=fila.slice(1).map((m,i)=>'<div class="priority-line"><div class="priority-line-main"><b>'+(i+2)+'. '+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b><small>'+esc(assignmentPriorityLabel(m,type))+'</small></div><div class="priority-line-metric">'+esc(priorityMetricText(m,type))+'</div></div>').join('');
     }
   }else{
     html+='<div class="priority-empty">Nenhum profissional disponível para esta fila neste momento.</div>';
@@ -2375,12 +2389,13 @@ function compactRotationQueue(role,type,label){
       '<span class="rotation-next-tag">PRÓXIMO DA VEZ</span>'+
       '<strong>'+esc(priorityPersonName(available[0]))+'</strong>'+
       rotationWaitMetrics(personBaseMinutes(available[0],type),personOccurrenceCount(available[0]),personWeightedCount(available[0]),personEffortRestMinutes(available[0]))+
+      (isLateJoiner(available[0])?'<small class="late-joiner-note">entrou no meio do plantão — vai primeiro</small>':'')+
       (earlyExitStatus(available[0])?'<small class="early-exit-queue-note">'+esc(earlyExitStatusLabel(available[0]))+'</small>':'')+
       (isOperator()?'<button type="button" class="early-exit-mini" data-schedule-exit="'+esc(available[0].id)+'">SAÍDA</button>':'')+'</div>';
     if(available.length>1){
-      html+='<div class="rotation-person-order">'+available.slice(1,6).map((m,i)=>
+      html+='<div class="rotation-person-order">'+available.slice(1).map((m,i)=>
         '<div class="rotation-person-row"><span>'+(i+2)+'.</span><div class="rotation-wait-person"><b>'+
-        esc(priorityPersonName(m))+'</b>'+rotationWaitMetrics(personBaseMinutes(m,type),personOccurrenceCount(m),personWeightedCount(m),personEffortRestMinutes(m))+'</div>'+
+        esc(priorityPersonName(m))+'</b>'+rotationWaitMetrics(personBaseMinutes(m,type),personOccurrenceCount(m),personWeightedCount(m),personEffortRestMinutes(m))+(isLateJoiner(m)?'<small class="late-joiner-note">entrou no meio do plantão</small>':'')+'</div>'+
         (earlyExitStatus(m)?'<small class="early-exit-queue-note">'+esc(earlyExitStatusLabel(m))+'</small>':'')+
         (isOperator()?'<button type="button" class="early-exit-mini" data-schedule-exit="'+esc(m.id)+'">SAÍDA</button>':'')+
         '</div>').join('')+'</div>';
