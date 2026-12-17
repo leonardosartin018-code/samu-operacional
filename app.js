@@ -209,7 +209,7 @@ function isOperator(){
 }
 // v59u — SÓ DURANTE OS TESTES DO LEONARDO (17/12/2026): ao encerrar, o próximo plantão
 // continua no MESMO turno (novo plantão, mesma data/turno/ala). Para voltar ao normal: false.
-const TESTE_MESMO_TURNO=true;
+const TESTE_MESMO_TURNO=false;
 function canReopenCurrentShift(plantao=currentPlantao){
   if(TESTE_MESMO_TURNO)return false;
   return norm(plantao?.status)==='ENCERRADO'&&plantaoShiftKey(plantao)===operationalShiftKey();
