@@ -1023,11 +1023,10 @@ function renderAvisos(){
   const pend=avisos.filter(avisoPrecisaCiente).length;
   box.classList.toggle('has-avisos',avisos.length>0);
   box.classList.toggle('needs-ack',pend>0);
-  box.innerHTML='<div class="avisos-panel-head"><b>📋 AVISOS E LEMBRETES DO RÁDIO</b>'+
+  box.innerHTML='<div class="avisos-panel-head"><b class="avisos-title">📢 AVISOS DO RÁDIO'+(avisos.length?' <span class="avisos-count">'+avisos.length+'</span>':'')+'</b>'+
       (canEdit?'<button type="button" class="btn" data-avisos-open>+ NOVO</button>':'')+'</div>'+
-    '<small class="avisos-panel-sub">Alterações do serviço anterior e de hoje. Dê CIENTE; quando resolver, tire do quadro.</small>'+
     (pend?'<div class="avisos-panel-alert">⚠ '+pend+' aviso'+(pend>1?'s':'')+' sem ciente deste serviço</div>':'')+
-    '<div class="avisos-panel-list">'+(avisos.length?avisos.map(a=>avisoItemHtml(a,canEdit,true)).join(''):'<p class="avisos-none">Nenhum aviso em aberto.</p>')+'</div>';
+    '<div class="avisos-panel-list">'+(avisos.length?avisos.map(a=>avisoItemHtml(a,canEdit,true)).join(''):'<p class="avisos-none">Nenhum aviso em aberto. Use <b>+ NOVO</b> para deixar um recado ao próximo serviço.</p>')+'</div>';
   box.querySelector('[data-avisos-open]')?.addEventListener('click',openAvisos);
   bindAvisoButtons(box);
   if($('#avisosModal')?.classList.contains('show'))renderAvisosList();
@@ -1035,11 +1034,12 @@ function renderAvisos(){
 function avisoItemHtml(a,canEdit,compact=false){
   const pend=avisoPrecisaCiente(a);
   return '<div class="aviso-item'+(pend?' needs-ack':'')+(compact?' compact':'')+'">'+
-    '<div class="aviso-text">'+(a.viatura_snapshot?'<b>'+esc(a.viatura_snapshot)+'</b> ':'')+esc(a.texto)+
+    '<div class="aviso-icon" aria-hidden="true">'+(pend?'❗':'⚠')+'</div>'+
+    '<div class="aviso-text">'+(pend?'<span class="aviso-tag">NOVO — DÊ CIENTE</span>':'')+'<span class="aviso-msg">'+(a.viatura_snapshot?'<b class="aviso-vtr">'+esc(a.viatura_snapshot)+'</b> ':'')+esc(a.texto)+'</span>'+
     '<small>'+esc(a.criado_por||'—')+' • '+esc(avisoHora(a.criado_em))+
     (a.ciente_em?' • ciente: '+esc(a.ciente_por||'—')+' '+esc(fmtTime(a.ciente_em)):'')+'</small></div>'+
     (canEdit?'<div class="aviso-actions">'+(pend?'<button type="button" class="btn aviso-ciente" data-aviso-ciente="'+esc(a.id)+'">CIENTE</button>':'')+
-      '<button type="button" class="btn aviso-resolvido" data-aviso-resolver="'+esc(a.id)+'">RESOLVIDO</button></div>':'')+
+      '<button type="button" class="btn aviso-resolvido" data-aviso-resolver="'+esc(a.id)+'" title="Tirar do quadro">✓ RESOLVIDO</button></div>':'')+
   '</div>';
 }
 function bindAvisoButtons(root){
