@@ -3473,7 +3473,8 @@ function configureQuickTeamFields(v){
     doctor:document.querySelector('#teamModal [data-role="doctor"]')
   };
   // Médico não fica fixo em viatura: escala médica própria em Montar equipe (05/12).
-  const visible=mode==='moto'?['driver','tech']:mode==='usa'?['driver','nurse']:mode==='usb'?['driver','tech']:Object.keys(fields).filter(k=>k!=='doctor');
+  // v59y: USA de base descentralizada escala o médico aqui mesmo (não tem a escala médica de Anápolis).
+  const visible=mode==='moto'?['driver','tech']:mode==='usa'?(isAnapolisVehicle(v)?['driver','nurse']:['driver','nurse','doctor']):mode==='usb'?['driver','tech']:Object.keys(fields).filter(k=>k!=='doctor');
   Object.entries(fields).forEach(([k,el])=>el?.classList.toggle('hidden',!visible.includes(k)));
   for(const [key,element] of Object.entries(fields)){
     const select=element?.querySelector('[data-quick-placement] select');
