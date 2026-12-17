@@ -205,7 +205,11 @@ function localDateTimeIso(date,time){
 function isOperator(){
   return ['ADMIN','RADIO_OPERADOR'].includes(profile?.papel);
 }
+// v59u — SÓ DURANTE OS TESTES DO LEONARDO (17/12/2026): ao encerrar, o próximo plantão
+// continua no MESMO turno (novo plantão, mesma data/turno/ala). Para voltar ao normal: false.
+const TESTE_MESMO_TURNO=true;
 function canReopenCurrentShift(plantao=currentPlantao){
+  if(TESTE_MESMO_TURNO)return false;
   return norm(plantao?.status)==='ENCERRADO'&&plantaoShiftKey(plantao)===operationalShiftKey();
 }
 function canEditOpenShift(){
@@ -826,9 +830,9 @@ async function choosePlantao(preferredDate,preferredTurno=null,preferredAla=null
   const list=data||[];
   return list.find(x=>norm(x.status)==='ABERTO') || list[0] || null;
 }
-async function ensureOperationalPlantao(date,turno,ala){
+async function ensureOperationalPlantao(date,turno,ala,{novoMesmoTurno=false}={}){
   const exact=await choosePlantao(date,turno,ala);
-  if(exact){
+  if(exact&&!(novoMesmoTurno&&norm(exact.status)==='ENCERRADO')){
     if(norm(exact.status)==='ENCERRADO')throw new Error('Este plantão já foi encerrado. Inicie a próxima escala.');
     return exact;
   }
@@ -7541,6 +7545,7 @@ function handoffIncomingIds(shift){
   return [...new Set((shift?.repasse_plantao?.incoming?.occurrence_ids||[]).filter(id=>typeof id==='string'))];
 }
 function nextManualShiftContext(old){
+  if(TESTE_MESMO_TURNO)return {date:old.data_plantao||old.date,turno:normalizeTurno(old.turno),ala:old.ala||alaForDate(old.data_plantao||old.date)};
   const expected=nextShiftContext(old),clock=operationalShiftContext();
   return shiftExpectedStart(clock)>shiftExpectedStart(expected)?{...clock,ala:alaForDate(clock.date)}:expected;
 }
@@ -7702,7 +7707,8 @@ function openShiftTransition(){
   $('#shiftTransitionTitle').textContent=open?'Encerrar plantão':reopen?'Reabrir plantão':'Iniciar próximo plantão';
   $('#shiftTransitionDetails').innerHTML='<div class="shift-closing-current"><small>'+ (open?'Plantão a encerrar':'Plantão selecionado')+'</small><strong>'+esc(shiftTitle(p))+'</strong></div>'+
     (reopen?'<p>Reabra para continuar o turno vigente.</p>':'<p class="shift-closing-next"><b>Próximo:</b> '+esc(shiftTitle(next))+'</p>')+
-    (earlyEnd?'<p class="shift-closing-early">O horário previsto deste turno ainda não terminou.</p>':'')+
+    (earlyEnd&&!TESTE_MESMO_TURNO?'<p class="shift-closing-early">O horário previsto deste turno ainda não terminou.</p>':'')+
+    (TESTE_MESMO_TURNO?'<p class="shift-closing-early"><b>MODO TESTE:</b> o próximo plantão continua no mesmo turno (painel limpo).</p>':'')+
     '<div id="shiftClosingPending" role="status" aria-live="polite" hidden></div>'+
     (open?activeShiftHandoffPreview()+'<small class="shift-closing-note">O Livro será gerado para baixar e enviar.</small>':'');
   renderShiftClosingPending();
@@ -7858,7 +7864,7 @@ async function executeShiftTransitionLocal(mode){
       return;
     }
     const next=open?handoffDecision.target:nextManualShiftContext(old);
-    const np=await ensureOperationalPlantao(next.date,next.turno,next.ala);
+    const np=await ensureOperationalPlantao(next.date,next.turno,next.ala,{novoMesmoTurno:TESTE_MESMO_TURNO});
     if(norm(np.status)!=='ABERTO')throw new Error('O próximo plantão não está aberto.');
     if(!open&&handoffDecision?.occurrence_ids?.length){
       const live=await supabase.from('ocorrencias').select('id,status').in('id',handoffDecision.occurrence_ids);
