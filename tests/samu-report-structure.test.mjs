@@ -81,9 +81,9 @@ test('registra viaturas e status sem confundir fotografia atual com histórico',
 
 test('preserva ocorrências finalizadas, em retorno e destino da vítima',()=>{
   const {sections,counts}=buildSamuCompleteReport(model,v=>v||'NÃO INFORMADO');
-  const occRows=sections.filter(s=>s.title.startsWith('03')&&!s.title.includes('ENDEREÇOS')).flatMap(s=>s.rows);
+  const occRows=sections.filter(s=>s.title.startsWith('03')).flatMap(s=>s.rows);
   assert.equal(occRows.length,2);
-  assert.ok(occRows.some(r=>r[0]==='74'&&r[5]==='HOSPITAL MUNICIPAL'));
+  assert.ok(occRows.some(r=>r[0]==='74'&&r[8]==='HOSPITAL MUNICIPAL'&&r[3].includes('PROFISSIONAL FIXO')));
   assert.equal(counts.total,2);
   assert.equal(counts.finalizadas,1);
   assert.equal(counts.andamento,1);
@@ -91,13 +91,14 @@ test('preserva ocorrências finalizadas, em retorno e destino da vítima',()=>{
 
 test('tempos sem QTH continuam não informados, sem cálculo presumido',()=>{
   const {sections}=buildSamuCompleteReport(model,v=>v);
-  const rows=sections.find(s=>s.title.startsWith('04')).rows;
-  assert.equal(rows[0][3],'NÃO INFORMADO');
-  assert.equal(rows[0][4],'Não informado');
+  const rows=sections.find(s=>s.title.startsWith('03')).rows;
+  assert.equal(rows[0][5],'NÃO INFORMADO');
+  assert.equal(rows[0][6],'Não informado');
 });
 
-test('mantém observações em seção separada, sem criar tabela horizontal gigante',()=>{
+test('relatório enxuto: sem endereço nem relato das ocorrências',()=>{
   const {sections}=buildSamuCompleteReport(model,v=>v);
-  const section=sections.find(s=>s.title.includes('ENDEREÇOS E RELATOS'));
-  assert.ok(section.rows.some(r=>r[3]==='RELATO DE TESTE'));
+  assert.ok(!sections.some(s=>s.title.includes('ENDEREÇOS E RELATOS')));
+  const all=JSON.stringify(sections.filter(s=>s.title.startsWith('03')));
+  assert.ok(!all.includes('RELATO DE TESTE'));assert.ok(!all.includes('RUA TESTE'));
 });

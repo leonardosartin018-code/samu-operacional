@@ -11,7 +11,7 @@ import { professionalFunctions, hasProfessionalFunction, vehicleRoleChoices, pro
 import { parseRegulationClipboard, formatImportedAddress, formatImportedObservation } from './regulation-import.js?v=20261115-88-historicos-multiplos';
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
 import { createSamuPdfArchive, downloadSamuFile } from './samu-report-download.js?v=20261115-90-pdf-equipes-relatorio';
-import { buildSamuCompleteReport } from './samu-report-structure.js?v=20261115-90-pdf-equipes-relatorio';
+import { buildSamuCompleteReport } from './samu-report-structure.js?v=20261217-enxuto';
 import { classifyOccurrence, summarizeAgravos } from './agravos-classifier.js?v=20261217-agravos2';
 import { NATUREZAS_RAPIDAS, searchNaturezas, VIOLENCIA_DOMESTICA_TAG } from './naturezas-samu.js?v=20261217-nat';
 import { occurrenceEffortWeight, effortRestMinutes, weightedCompletedScore, restTimeRemaining, lastCompletedOccurrence, effortAdjustmentNote } from './rotation-weight-rules.js?v=20261115-91-peso-descanso';

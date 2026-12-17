@@ -80,52 +80,37 @@ export function buildSamuCompleteReport(model, displayDestination) {
       ]));
   }
 
-  // 3. Um registro por atendimento, incluindo eventos em aberto e QTA.
+  // 3. Um registro enxuto por atendimento (pedido do Leonardo, 17/12): número, equipe,
+  // tempos e destino. Sem endereço, natureza detalhada nem relato (relatório não fica gigante).
   for (const [title,filter] of [
     ['03 — OCORRÊNCIAS • ANÁPOLIS',o=>baseIsAnapolis(occurrenceBase(o))],
     ['03 — OCORRÊNCIAS • BASES DESCENTRALIZADAS',o=>!baseIsAnapolis(occurrenceBase(o))]
   ]) {
-    const scoped = events.filter(filter);
-    add(title,['Nº','Viatura','Natureza','Situação','Bairro','Destino / resultado','Peso revezamento','Equipe empenhada'],
-      scoped.map(o=>[
-        o.numero||'—',o.viatura_snapshot||o.viaturas?.nome||'Sem viatura',
-        empty(o.natureza),readableStatus(o.status),empty(o.bairro),
-        displayDestination(o.destino),String(weight(o)),crew(o)
-      ]));
-    add(title+' • ENDEREÇOS E RELATOS',
-      ['Nº','Viatura','Endereço / referência','Relato e observações'],
-      scoped.map(o=>[
-        o.numero||'—',o.viatura_snapshot||o.viaturas?.nome||'Sem viatura',
-        empty([o.bairro,o.endereco].filter(Boolean).join(' • ')),empty(o.observacao)
+    add(title,['Nº','Viatura','Situação','Equipe','Saída','Chegada no local','Até o local','Tempo total','Destino'],
+      events.filter(filter).map(o=>[
+        o.numero||'—',o.viatura_snapshot||o.viaturas?.nome||'Sem viatura',readableStatus(o.status),crew(o),
+        clock(o.saida_em||o.acionada_em),qth(o),
+        o.qth_nao_informado?'Não informado':emptyDuration(toQth(o)),
+        emptyDuration(total(o)),displayDestination(o.destino)
       ]));
   }
 
-  // 4. Tempos separados para manter largura de colunas legível no A4 paisagem.
-  add('04 — TEMPOS DE DESLOCAMENTO E ATENDIMENTO',
-    ['Ocorrência','Viatura','Saída','Chegada QTH','Até QTH','Início retorno','Chegada base','Tempo total'],
-    events.map(o=>[
-      o.numero||'—',o.viatura_snapshot||o.viaturas?.nome||'Sem viatura',
-      clock(o.saida_em||o.acionada_em),qth(o),
-      o.qth_nao_informado?'Não informado':emptyDuration(toQth(o)),
-      clock(o.inicio_retorno_em),clock(o.retorno_base_em),emptyDuration(total(o))
-    ]));
-
-  // 5. Participação individual, sem contar QTA como atendimento finalizado.
-  add('05 — PARTICIPAÇÃO POR PROFISSIONAL',
+  // 4. Participação individual, sem contar QTA como atendimento finalizado.
+  add('04 — PARTICIPAÇÃO POR PROFISSIONAL',
     ['Profissional','Função','Base / vínculo','Finalizadas','Ocorrências'],
     [...perPerson.values()].sort((a,b)=>comparePt(a.name,b.name)).map(p=>[
       p.name,empty(p.role),empty(p.base),String(p.events.size),numbers([...p.events.values()])
     ]));
 
   // 6. Rádio-operadores, TARM, lavadores e demais posições confirmadas.
-  add('06 — SERVIÇO INTERNO',
+  add('05 — SERVIÇO INTERNO',
     ['Posição','Função','Profissional','Alteração'],
     record.internal.filter(m=>normalized(m.status)==='ATIVO').map(m=>[
       empty(m.codigo_posicao),empty(m.funcao),memberName(m),empty(m.tipo_alteracao)
     ]));
-  if(model.shift?.observacao)add('07 — ANOTAÇÕES DO RÁDIO',['Anotação'],[[model.shift.observacao]]);
+  if(model.shift?.observacao)add('06 — ANOTAÇÕES DO RÁDIO',['Anotação'],[[model.shift.observacao]]);
   const changes=(record.members||[]).filter(m=>String(m.observacao||'').includes('REORGANIZAÇÃO por '));
-  if(changes.length)add('08 — ALTERAÇÕES DA EQUIPE DURANTE O PLANTÃO',['Profissional','Função atual / final','Alterações registradas'],
+  if(changes.length)add('07 — ALTERAÇÕES DA EQUIPE DURANTE O PLANTÃO',['Profissional','Função atual / final','Alterações registradas'],
     changes.map(m=>[memberName(m),empty(m.funcao),m.observacao.split('\n').filter(line=>line.includes('REORGANIZAÇÃO por ')).join('\n')]));
   const counts = {
     total:events.length,
