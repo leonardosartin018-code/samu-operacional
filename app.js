@@ -12,6 +12,7 @@ import { parseRegulationClipboard, formatImportedAddress, formatImportedObservat
 import { canManageVictimDestination } from './victim-destination-rules.js?v=20261115-89-destino-qth-retorno';
 import { createSamuPdfArchive, downloadSamuFile } from './samu-report-download.js?v=20261115-90-pdf-equipes-relatorio';
 import { buildSamuCompleteReport } from './samu-report-structure.js?v=20261115-90-pdf-equipes-relatorio';
+import { classifyOccurrence, summarizeAgravos } from './agravos-classifier.js?v=20261217-agravos';
 import { occurrenceEffortWeight, effortRestMinutes, weightedCompletedScore, restTimeRemaining, lastCompletedOccurrence, effortAdjustmentNote } from './rotation-weight-rules.js?v=20261115-91-peso-descanso';
 import { createOfflineClient } from './offline-client.js';
 import { prepareOfflineShell } from './offline-shell.js';
@@ -8407,12 +8408,129 @@ function samuCompletePdf(shift,model,libs){
       samuPdfParagraph(st,'A situação das viaturas corresponde ao momento de emissão, não ao histórico de cada viatura.',{size:8});
     }
   }
+  samuAgravosSections(st,model.completed,'do plantão');
   samuPdfParagraph(st,'TEMPOS MÉDIOS: deslocamento até QTH: '+c.mediaQth+
     '  |  Retorno à base: '+c.mediaRetorno+'. Médias incluem somente registros com horários suficientes.',{size:8});
   samuPdfParagraph(st,'CRITÉRIOS: Apenas ocorrências FINALIZADAS entram nas contagens de produtividade. '+
     'QTA, canceladas e em andamento continuam visíveis, sem crédito de atendimento finalizado.',{size:8});
   samuPdfParagraph(st,SAMU_REPORT_TIME_DISCLAIMER,{size:8,warning:true});
   return samuPdfFinish(st,samuReportFilename('SAMU_RELATORIO_COMPLETO',shift)).output('blob');
+}
+
+/* v59z6: natureza / agravos (classificação automática pelo texto) — plantão e mensal. */
+const pct=(n,t)=>t?(Math.round(n*1000/t)/10).toString().replace('.',',')+'%':'—';
+function samuAgravosSections(st,completed,label){
+  const s=summarizeAgravos(completed);
+  samuPdfSection(st,'ATENDIMENTOS POR NATUREZA — GRUPOS ('+label+', finalizadas)',['Grupo','Quantidade','%'],
+    s.groups.map(g=>[g.grupo,g.total,pct(g.total,s.total)]));
+  samuPdfSection(st,'ATENDIMENTOS POR NATUREZA — CATEGORIAS (agravos)',['Grupo','Categoria','Quantidade','%'],
+    s.rows.map(r=>[r.grupo,r.categoria,r.total,pct(r.total,s.total)]));
+  const mp=completed.filter(o=>classifyOccurrence(o).mariaDaPenha);
+  samuPdfSection(st,'POSSÍVEL VIOLÊNCIA DOMÉSTICA (LEI MARIA DA PENHA) — CONFERIR: '+mp.length,['Nº','Data/hora','Viatura','Natureza digitada','Categoria'],
+    mp.map(o=>[o.numero||'—',fmtDateTimeBR(o.acionada_em||o.criado_em),o.viatura_snapshot||o.viaturas?.nome||'—',o.natureza||'—',classifyOccurrence(o).categoria]));
+  samuPdfParagraph(st,'COMO É CLASSIFICADO: o sistema lê a NATUREZA digitada e, se ela não bastar, a OBSERVAÇÃO da ocorrência. '+
+    '"Possível Maria da Penha" aparece quando o texto fala em violência doméstica/medida protetiva ou junta agressão com companheiro, marido, ex, familiar ou mulher. '+
+    'É um alerta para conferência, não substitui a avaliação do médico. Para corrigir uma categoria, corrija a natureza da ocorrência.',{size:8});
+}
+function fmtDateTimeBR(v){
+  if(!v||!Number.isFinite(Date.parse(v)))return '—';
+  return new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(v));
+}
+function hhmmss(sec){
+  if(sec==null||!Number.isFinite(sec))return '—';
+  sec=Math.round(sec);const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
+  return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');
+}
+// Intervalo em segundos; ignora negativo e acima de 6 h (lançamento fora de ordem ou esquecido).
+function secondsBetween(a,b){
+  if(!a||!b)return null;const n=(Date.parse(b)-Date.parse(a))/1000;
+  return Number.isFinite(n)&&n>=0&&n<=21600?n:null;
+}
+function monthRange(month){
+  const [y,m]=month.split('-').map(Number);
+  const start=new Date(Date.UTC(y,m-1,1,3,0,0)),end=new Date(Date.UTC(m===12?y+1:y,m===12?0:m,1,3,0,0));
+  return {start:start.toISOString(),end:end.toISOString(),label:String(m).padStart(2,'0')+'/'+y};
+}
+async function fetchMonthlyOccurrences(month){
+  const {start,end}=monthRange(month);
+  return reportRows(()=>supabase.from('ocorrencias')
+    .select('id,numero,natureza,observacao,tipo_ocorrencia,status,viatura_id,viatura_snapshot,base_snapshot,acionada_em,saida_em,chegada_qth_em,inicio_retorno_em,retorno_base_em,finalizado_em,qta_em,qth_nao_informado,criado_em,destino,viaturas(nome,bases(nome))')
+    .or('and(acionada_em.gte.'+start+',acionada_em.lt.'+end+'),and(acionada_em.is.null,criado_em.gte.'+start+',criado_em.lt.'+end+')'));
+}
+function monthlyVehicleTimes(completed){
+  const map=new Map();
+  for(const o of completed){
+    const name=o.viatura_snapshot||o.viaturas?.nome||'Sem viatura';
+    const base=o.base_snapshot||o.viaturas?.bases?.nome||'—';
+    if(!map.has(name))map.set(name,{name,base,n:0,t:{env:[],loc:[],no:[],ret:[],tot:[]}});
+    const r=map.get(name);r.n++;
+    const push=(k,v)=>{if(v!=null)r.t[k].push(v)};
+    push('env',secondsBetween(o.acionada_em,o.saida_em));
+    if(!o.qth_nao_informado){push('loc',secondsBetween(o.saida_em,o.chegada_qth_em));push('no',secondsBetween(o.chegada_qth_em,o.inicio_retorno_em));}
+    push('ret',secondsBetween(o.inicio_retorno_em,o.retorno_base_em));
+    push('tot',secondsBetween(o.acionada_em||o.saida_em,o.retorno_base_em||o.finalizado_em));
+  }
+  const avg=a=>a.length?hhmmss(a.reduce((x,y)=>x+y,0)/a.length):'—';
+  return [...map.values()].sort((a,b)=>a.base.localeCompare(b.base)||a.name.localeCompare(b.name,'pt-BR',{numeric:true}))
+    .map(r=>[r.name,r.base,r.n,avg(r.t.env),avg(r.t.loc),avg(r.t.no),avg(r.t.ret),avg(r.t.tot)]);
+}
+async function exportMonthlyReport(){
+  if(!isOperator())return;
+  const month=$('#monthlyReportMonth')?.value;
+  if(!/^\d{4}-\d{2}$/.test(month||''))return alert('Escolha o mês do relatório.');
+  const btn=$('#monthlyReportBtn'),orig=btn?.textContent;
+  if(btn){btn.disabled=true;btn.textContent='GERANDO RELATÓRIO MENSAL...';}
+  try{
+    const rows=await fetchMonthlyOccurrences(month);
+    const {label}=monthRange(month);
+    const libs=await loadSamuPdfLibraries();
+    const completed=rows.filter(o=>norm(o.status)==='FINALIZADA');
+    const qta=rows.filter(o=>norm(o.status)==='QTA'||o.qta_em).length;
+    const canceladas=rows.filter(o=>norm(o.status).includes('CANCEL')).length;
+    const st=samuPdfLayout(libs.jsPDF,libs.autoTable,true,'RELATÓRIO MENSAL DE OCORRÊNCIAS — '+label,
+      'SAMU 192 Regional Anápolis • Central de rádio • Todas as viaturas (Anápolis e bases descentralizadas)');
+    const s=summarizeAgravos(completed);
+    samuPdfSection(st,'RESUMO DO MÊS',['Indicador','Quantidade'],[
+      ['Ocorrências registradas no mês',rows.length],['Finalizadas (entram nas contagens)',completed.length],
+      ['QTA',qta],['Canceladas',canceladas],['Em andamento / outras',rows.length-completed.length-qta-canceladas],
+      ['Possível violência doméstica (Maria da Penha) — conferir',s.mariaDaPenha]]);
+    const byBase=new Map();completed.forEach(o=>{const b=o.base_snapshot||o.viaturas?.bases?.nome||'—';byBase.set(b,(byBase.get(b)||0)+1)});
+    samuPdfSection(st,'ATENDIMENTOS POR BASE (finalizadas)',['Base','Quantidade','%'],
+      [...byBase.entries()].sort((a,b)=>b[1]-a[1]).map(([b,n])=>[b,n,pct(n,completed.length)]));
+    samuAgravosSections(st,completed,'mês '+label);
+    samuPdfSection(st,'TEMPO DE RESPOSTA POR VIATURA (médias, finalizadas)',
+      ['Viatura','Base','Atend.','Empenho até saída (J9)','Deslocamento até o local (J9–J10)','No local (J10 até início do retorno)','Retorno à base','Tempo total'],
+      monthlyVehicleTimes(completed));
+    samuPdfParagraph(st,'TEMPOS: calculados com os horários lançados pelo rádio. Intervalos negativos ou acima de 6 h são descartados (lançamento fora de ordem ou esquecido). '+
+      'O tempo "ligação até envio" depende do horário da ligação, que fica no sistema de regulação e não neste sistema.',{size:8});
+    const unclassified=completed.filter(o=>classifyOccurrence(o).grupo==='NÃO CLASSIFICADO');
+    samuPdfSection(st,'NÃO CLASSIFICADAS — CORRIGIR A NATUREZA: '+unclassified.length,['Nº','Data/hora','Viatura','Natureza digitada'],
+      unclassified.map(o=>[o.numero||'—',fmtDateTimeBR(o.acionada_em||o.criado_em),o.viatura_snapshot||o.viaturas?.nome||'—',o.natureza||'(vazia)']));
+    const ordered=[...rows].sort((a,b)=>String(a.acionada_em||a.criado_em).localeCompare(String(b.acionada_em||b.criado_em)));
+    samuPdfSection(st,'TODAS AS OCORRÊNCIAS DO MÊS',['Nº','Data/hora','Viatura','Base','Natureza digitada','Categoria','Situação'],
+      ordered.map(o=>{const c=classifyOccurrence(o);return [o.numero||'—',fmtDateTimeBR(o.acionada_em||o.criado_em),o.viatura_snapshot||o.viaturas?.nome||'—',
+        o.base_snapshot||o.viaturas?.bases?.nome||'—',o.natureza||'—',c.categoria+(c.mariaDaPenha?' • POSSÍVEL M. DA PENHA':''),o.status||'—'];}));
+    samuPdfParagraph(st,SAMU_REPORT_TIME_DISCLAIMER,{size:8,warning:true});
+    const blob=samuPdfFinish(st,'x').output('blob');
+    downloadSamuFile(blob,'SAMU_RELATORIO_MENSAL_'+month+'.pdf');
+  }catch(e){alert('Não foi possível gerar o relatório mensal: '+(e.message||e));}
+  finally{if(btn){btn.disabled=false;btn.textContent=orig;}}
+}
+async function exportMonthlyCsv(){
+  if(!isOperator())return;
+  const month=$('#monthlyReportMonth')?.value;
+  if(!/^\d{4}-\d{2}$/.test(month||''))return alert('Escolha o mês do relatório.');
+  try{
+    const rows=await fetchMonthlyOccurrences(month);
+    const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+    const head=['Numero','Data/hora','Viatura','Base','Natureza digitada','Grupo','Categoria','Possivel Maria da Penha','Situacao','Empenho','Saida (J9)','Local (J10)','Inicio retorno','Retorno base'];
+    const lines=[head.map(q).join(';')].concat([...rows].sort((a,b)=>String(a.acionada_em||a.criado_em).localeCompare(String(b.acionada_em||b.criado_em))).map(o=>{
+      const c=classifyOccurrence(o);
+      return [o.numero,fmtDateTimeBR(o.acionada_em||o.criado_em),o.viatura_snapshot||o.viaturas?.nome,o.base_snapshot||o.viaturas?.bases?.nome,o.natureza,c.grupo,c.categoria,c.mariaDaPenha?'SIM (conferir)':'',o.status,
+        fmtDateTimeBR(o.acionada_em),fmtDateTimeBR(o.saida_em),o.qth_nao_informado?'NAO INFORMADO':fmtDateTimeBR(o.chegada_qth_em),fmtDateTimeBR(o.inicio_retorno_em),fmtDateTimeBR(o.retorno_base_em)].map(q).join(';');
+    }));
+    downloadSamuFile(new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),'SAMU_OCORRENCIAS_'+month+'.csv');
+  }catch(e){alert('Não foi possível gerar a planilha: '+(e.message||e));}
 }
 
 let samuPdfReadyFile=null;
@@ -8764,6 +8882,9 @@ $('#shiftDate').onchange=async()=>{
     await loadExpressScale();
   }
 };
+if($('#monthlyReportMonth')&&!$('#monthlyReportMonth').value){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);$('#monthlyReportMonth').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');}
+if($('#monthlyReportBtn'))$('#monthlyReportBtn').onclick=()=>exportMonthlyReport();
+if($('#monthlyCsvBtn'))$('#monthlyCsvBtn').onclick=()=>exportMonthlyCsv();
 $('#exportBtn').onclick=()=>exportClosingReport(currentPlantao,{includeBook:false}).catch(error=>alert('Não foi possível gerar o PDF: '+(error.message||error)));
 $('#closingReportBtn').onclick=()=>exportClosingReport().catch(error=>alert('Não foi possível gerar o relatório: '+(error.message||error)));$('#samuPdfRetryBtn').onclick=downloadReadySamuPdf;$('#endShiftBtn').onclick=endShift;$('#manualOccBtn').onclick=()=>openOccurrenceModal(null);
 $('#shiftTransitionAcknowledge').onchange=updateShiftTransitionButtons;

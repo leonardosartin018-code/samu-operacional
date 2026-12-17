@@ -456,3 +456,9 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .radio-horario-pick button.active.h1{background:#2563eb;border-color:#2563eb;color:#fff}
 .radio-horario-pick button.active.h2{background:#b91c1c;border-color:#b91c1c;color:#fff}
 .radio-horario-pick small{font-size:11px;font-weight:700;text-transform:uppercase;color:#475569}
+
+/* v59z6: relatório mensal no menu Relatórios */
+.monthly-report-box{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px;border-top:1px solid #cbd5e1}
+.monthly-report-box b{font-size:12px;color:#0a5382;letter-spacing:.04em}
+.monthly-report-box label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+.monthly-report-box input{padding:4px 6px;border:1px solid #94a3b8;border-radius:6px}

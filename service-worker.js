@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samu-shell-20261130-59z5';
+const CACHE_NAME = 'samu-shell-20261130-59z6';
 const SHELL = [
   './crew-reorganization.js',
   './address-conflicts.js',
@@ -7,7 +7,7 @@ const SHELL = [
   './occurrence-time-editor.js', './shift-manual-lifecycle.js', './regional-whatsapp-import.js', './names-review.js', './professional-functions.js', './monthly-roster-match.js', './offline-store.js', './offline-query.js', './offline-schema.js',
   './offline-client.js', './offline-sync.js', './driver-permuta.js', './offline-rpc.js', './offline-shell.js', './offline-ui.js',
   './regulation-import.js', './victim-destination-rules.js',
-  './samu-report-download.js', './samu-report-structure.js', './rotation-weight-rules.js',
+  './samu-report-download.js', './samu-report-structure.js', './agravos-classifier.js', './rotation-weight-rules.js',
   './vendor/supabase-2.119.2.js', './vendor/jspdf-2.5.2.js',
   './vendor/jspdf-autotable-3.8.4.js', './vendor/html2canvas-1.4.1.js',
   './assets/bombeiros-logo.webp', './assets/samu-logo.webp'
