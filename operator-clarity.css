@@ -484,3 +484,17 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .nature-confirm-vd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#7f1d1d;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}
 .nature-confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 @media (max-width:700px){.nature-confirm-quick{grid-template-columns:repeat(2,1fr)}}
+
+/* v59z8: da vez Pirenópolis / Jaranápolis */
+.da-vez-box{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#ecfdf5;border:2px solid #059669}
+.da-vez-box.is-empty{background:#fffbeb;border-color:#f59e0b}
+.da-vez-box b{display:block;font-size:13px;letter-spacing:.05em;color:#064e3b}
+.da-vez-box small{font-size:12px;color:#334155}
+.da-vez-buttons{display:flex;gap:8px}
+.da-vez-buttons button{border:2px solid #94a3b8;background:#fff;border-radius:8px;padding:8px 14px;font-weight:800;font-size:13px;cursor:pointer;color:#0f172a}
+.da-vez-buttons button.active{background:#059669;border-color:#059669;color:#fff}
+.da-vez-badge{margin:4px 0 6px;padding:4px 8px;border-radius:6px;background:#059669;color:#fff;font-size:11px;font-weight:800;letter-spacing:.05em;display:inline-block}
+.da-vez-dispatch{margin:0 0 10px;padding:10px 12px;border-radius:8px;font-size:14px}
+.da-vez-dispatch.yes{background:#ecfdf5;border:2px solid #059669;color:#064e3b}
+.da-vez-dispatch.no{background:#fef3c7;border:2px solid #d97706;color:#7c2d12}
+.da-vez-dispatch.unset{background:#f1f5f9;border:1px solid #cbd5e1;color:#334155}

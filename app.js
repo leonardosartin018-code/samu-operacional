@@ -1611,6 +1611,7 @@ function vehicleCardHtml(v,options={}){
       ? '<div class="vehicle-giroflex" aria-hidden="true"><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span></div>'
       : '')+
     '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&isOpenShift(currentPlantao)?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><div class="vehicle-subhint">'+(rosterOnly?'CLIQUE PARA ESCALAR / EDITAR EQUIPE':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
+    (isDaVezVehicle(v)?'<div class="da-vez-badge">★ DA VEZ — TRANSFERÊNCIA</div>':'')+
     (rosterOnly&&!crewRowsForCard(v).length?'<div class="roster-unassigned">NÃO ESCALADO</div>':'')+
     (!rosterOnly&&isOperator()&&(!o||o.plantao_id===currentPlantao?.id)?'<button type="button" class="crew-edit-pencil" data-summary-team-edit="'+esc(v.id)+'" title="Editar equipe" aria-label="Editar equipe '+esc(v.nome||v.codigo)+'">✎</button>':'')+
     crewGridHtml(v,{hideReadiness:rosterOnly})+
@@ -2986,9 +2987,50 @@ function renderTeamPreview(){
   $('#teamPreview').querySelectorAll('[data-remove-member]').forEach(b=>b.onclick=()=>removeTeamMember(b.dataset.removeMember));
   bindEarlyExitButtons($('#teamPreview'));
 }
+/* v59z8: "da vez" para transferência entre Pirenópolis e Jaranápolis (17/12).
+   O rádio escolhe na escala das bases; fica no plantão (plantoes.obs_revezamento,
+   marca [DA-VEZ-PJ:BASE]) e aparece no card e na hora de empenhar. */
+const DA_VEZ_BASES=['PIRENOPOLIS','JARANAPOLIS'];
+const DA_VEZ_LABEL={PIRENOPOLIS:'PIRENÓPOLIS',JARANAPOLIS:'JARANÁPOLIS'};
+function daVezBaseOf(v){const b=norm(v?.bases?.nome);return DA_VEZ_BASES.includes(b)?b:null;}
+function daVezBase(){
+  const m=/\[DA-VEZ-PJ:(PIRENOPOLIS|JARANAPOLIS)\]/.exec(currentPlantao?.obs_revezamento||'');
+  return m?m[1]:null;
+}
+function isDaVezVehicle(v){const b=daVezBaseOf(v);return !!b&&b===daVezBase();}
+function daVezVehicleName(){
+  const b=daVezBase();if(!b)return null;
+  const v=vehicles.find(x=>daVezBaseOf(x)===b&&vehicleType(x).includes('USB'))||vehicles.find(x=>daVezBaseOf(x)===b);
+  return v?.nome||('USB '+DA_VEZ_LABEL[b]);
+}
+async function setDaVezBase(base){
+  if(!isOperator()||!currentPlantao?.id)return;
+  if(!canEditOpenShift())return alert('Reabra o plantão para mudar quem é da vez.');
+  const next=base===daVezBase()?null:base;
+  const clean=String(currentPlantao.obs_revezamento||'').replace(/\s*\[DA-VEZ-PJ:[A-Z]+\]/g,'').trim();
+  const value=(clean+(next?' [DA-VEZ-PJ:'+next+']':'')).trim()||null;
+  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  if(error)return alert('Não foi possível salvar quem é da vez: '+error.message);
+  currentPlantao={...currentPlantao,obs_revezamento:value};
+  renderAll();
+}
+function daVezBoxHtml(){
+  const cur=daVezBase();
+  const btn=b=>'<button type="button" class="'+(cur===b?'active':'')+'" data-da-vez="'+b+'">'+(cur===b?'★ ':'')+DA_VEZ_LABEL[b]+'</button>';
+  return '<div class="da-vez-box'+(cur?'':' is-empty')+'"><div><b>DA VEZ PARA TRANSFERÊNCIA</b>'+
+    '<small>'+(cur?'Próxima transferência: <strong>'+esc(daVezVehicleName())+'</strong>. Clique de novo para desmarcar.':'Pirenópolis ou Jaranápolis? Escolha quem é da vez neste plantão.')+'</small></div>'+
+    '<div class="da-vez-buttons">'+btn('PIRENOPOLIS')+btn('JARANAPOLIS')+'</div></div>';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest?.('[data-da-vez]');
+  if(!b)return;
+  e.preventDefault();
+  setDaVezBase(b.dataset.daVez).catch(err=>alert(err.message||err));
+});
 function renderRegionalQuickScale(){
   const root=$('#regionalQuickScaleGrid');
   if(!root)return;
+  const box=$('#daVezBox');if(box)box.innerHTML=daVezBoxHtml();
   const reg=vehicles.filter(v=>!isAnapolisVehicle(v));
   const groups=new Map();
   reg.forEach(v=>{
@@ -4670,6 +4712,17 @@ function openOccurrenceModal(vId=null){
   // Acionamento pelo card (06/12): a viatura já foi escolhida e a saída é agora;
   // some o campo de viatura e de horário, e o título fica em destaque.
   $('#occModal').classList.toggle('dispatch-fixed-vehicle',!!vId);
+  {
+    let note=$('#daVezDispatchNote');
+    if(!note){note=document.createElement('div');note.id='daVezDispatchNote';$('#occModal .dispatch-sections')?.before(note);}
+    const v0=vehicleById(vId),cur=daVezBase();
+    if(v0&&daVezBaseOf(v0)){
+      note.className='da-vez-dispatch '+(!cur?'unset':isDaVezVehicle(v0)?'yes':'no');
+      note.innerHTML=!cur?'DA VEZ PARA TRANSFERÊNCIA (Pirenópolis / Jaranápolis): <b>não definido</b> neste plantão.':
+        isDaVezVehicle(v0)?'★ <b>'+esc(v0.nome||'')+'</b> É A DA VEZ para transferência.':
+        '⚠ <b>'+esc(v0.nome||'')+'</b> NÃO é a da vez. Da vez para transferência: <b>'+esc(daVezVehicleName())+'</b>.';
+    }else{note.className='hidden';note.innerHTML='';}
+  }
   $('#occNumber').value='';$('#occNature').value='';$('#occBairro').value='';$('#occDestino').value='';$('#occEndereco').value='';$('#occObs').value='';$('#occStart').value=datetimeLocal(new Date().toISOString());
   resetRegulationImport();
   duplicateAddressRows=null;duplicateAddressSignature='';
