@@ -1262,16 +1262,26 @@ function renderSummary(){
   }
 }
 
+/* v60k: saída programada visível no card da viatura e no resumo da equipe. */
+function exitBadgeHtml(m){
+  if(!m?.saida_prevista_em||norm(m.status||'ATIVO')!=='ATIVO')return '';
+  const ms=new Date(m.saida_prevista_em).getTime();
+  if(!Number.isFinite(ms))return '';
+  const left=Math.ceil((ms-Date.now())/60000);
+  const cls=left<=0?'due':left<=EARLY_EXIT_CUTOFF_MINUTES?'soon':'';
+  const txt=left<=0?'SAÍDA '+earlyExitTimeLabel(m)+' • HORÁRIO ATINGIDO':'⏱ SAI ÀS '+earlyExitTimeLabel(m)+(left<=EARLY_EXIT_CUTOFF_MINUTES?' • falta '+left+' min':'');
+  return '<small class="crew-exit-badge '+cls+'" title="Saída programada">'+esc(txt)+'</small>';
+}
 function memberSlotHtml(m){
   if(!m) return '<div class="crew-slot is-vacant"><div class="crew-role">VAGA</div><div class="crew-name is-empty">—</div></div>';
-  return '<div class="crew-slot has-professional"><div class="crew-role">'+esc(roleLabel(teamRoleKey(m)))+'</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div>'+permutaBadgeHtml(m)+'</div>';
+  return '<div class="crew-slot has-professional"><div class="crew-role">'+esc(roleLabel(teamRoleKey(m)))+'</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div>'+permutaBadgeHtml(m)+exitBadgeHtml(m)+'</div>';
 }
 function namedMemberSlotHtml(m,label){
-  return '<div class="crew-slot '+(m?'has-professional':'is-vacant')+'"><div class="crew-role">'+esc(label)+'</div><div class="crew-name '+(m?'has-person':'is-empty')+'">'+esc(m?(displayName(m.profissionais)||m.nome_snapshot||'—'):'—')+'</div></div>';
+  return '<div class="crew-slot '+(m?'has-professional':'is-vacant')+'"><div class="crew-role">'+esc(label)+'</div><div class="crew-name '+(m?'has-person':'is-empty')+'">'+esc(m?(displayName(m.profissionais)||m.nome_snapshot||'—'):'—')+'</div>'+exitBadgeHtml(m)+'</div>';
 }
 function rotationPreviewSlotHtml(m,role){
   if(!m)return memberSlotHtml(null);
-  return '<div class="crew-slot rotation-preview has-professional"><div class="crew-role">'+esc(roleLabel(role))+' • da fila</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-preview-note">PRÉVIA COMPARTILHADA • NÃO É FIXO</small></div>';
+  return '<div class="crew-slot rotation-preview has-professional"><div class="crew-role">'+esc(roleLabel(role))+' • da fila</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-preview-note">PRÉVIA COMPARTILHADA • NÃO É FIXO</small>'+exitBadgeHtml(m)+'</div>';
 }
 function crewRowsForCard(v){
   const o=activeOccurrence(v);
@@ -3014,7 +3024,7 @@ function renderTeamPreview(){
     const shortRole={drv:'CONDUTOR',tec:'TÉCNICO',nur:'ENFERMEIRO',doc:'MÉDICO'}[roleTone(m)];
     const roleLabel=teamRoleKey(m)==='moto'?'MOTOLÂNCIA':teamRoleKey(m)==='nurse'&&norm(m.funcao).includes('TECNIC')?'TÉCNICO':(teamRoleKey(m)==='tech'&&norm(m.funcao).includes('ENFERMEIR')&&!norm(m.funcao).includes('TECNIC')?'ENFERMEIRO':shortRole||m.funcao||'EQUIPE');
     return '<div class="rq-member"><span class="rq-role '+roleTone(m)+'" title="'+esc(m.funcao||'')+'">'+esc(roleLabel)+'</span>'+
-      '<b class="rq-name">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+
+      '<b class="rq-name">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+exitBadgeHtml(m)+
       '<span class="rq-count'+(attendance.length?' has':'')+'" title="Ocorrências finalizadas com participação">'+attendance.length+'</span>'+
       (isOperator()?'<span class="rq-actions"><button type="button" data-individual-occ="'+esc(m.id)+'" title="Lançar nº individual">+ Nº</button>'+
         '<button type="button" data-edit-member="'+esc(m.id)+'" title="Editar escala">✎</button></span>':'')+

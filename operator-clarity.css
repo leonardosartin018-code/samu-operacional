@@ -597,3 +597,10 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 /* v60h — saída programada do FIXO (alerta) */
 #earlyExitModal.fixed-exit label[for="earlyExitExtra"]{display:none}
 .exit-dispatch-note{margin:0 0 10px;padding:9px 12px;border:1px solid #f0b35a;border-left:5px solid #d97706;border-radius:8px;background:#fff6e6;color:#7a4300;font-size:.86rem;line-height:1.5}
+
+/* v60k — selo de saída programada nos cards */
+.crew-exit-badge{display:inline-block;margin-top:4px;padding:2px 7px;border-radius:5px;font-size:.7rem;font-weight:800;letter-spacing:.02em;background:#e7efff;color:#1d4fa8;border:1px solid #b9cdf3;white-space:nowrap}
+.crew-exit-badge.soon{background:#fff1d6;color:#9a5300;border-color:#f0c27a}
+.crew-exit-badge.due{background:#fde2e2;color:#a61b1b;border-color:#f2a7a7;animation:exitBlink 1.4s ease-in-out infinite}
+@keyframes exitBlink{50%{opacity:.55}}
+.rq-member .crew-exit-badge{margin:0 0 0 6px;vertical-align:middle}
