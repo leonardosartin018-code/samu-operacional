@@ -4069,9 +4069,10 @@ function renderDoctorScale(){
 function doctorScaleAutocomplete(){
   const input=$('#doctorScaleSearch'),box=$('#doctorScaleResults');
   const q=norm(input.value);
-  if(q.length<3){box.classList.remove('show');box.innerHTML='';return;}
+  // v60j: igual técnicos/enfermeiros — clicou no campo, a lista já aparece; digitando, filtra.
   const inScale=new Set(doctorScaleRows().map(m=>m.profissional_id));
-  const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&teamSearchText(p).includes(q)).slice(0,12);
+  const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&(!q||teamSearchText(p).includes(q)))
+    .sort((a,b)=>displayName(a).localeCompare(displayName(b),'pt-BR')).slice(0,q?12:60);
   box.innerHTML=(list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-doctor-add="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+'</small></button>').join(''):
     '<div class="autocomplete-empty">Nenhum médico encontrado.</div>')+'<button type="button" class="autocomplete-result" data-doctor-register="1"><b>+ CADASTRAR MÉDICO</b></button>';
   box.classList.add('show');
@@ -4092,7 +4093,13 @@ async function addDoctorToScale(proId){
   });
   $('#doctorScaleSearch').value='';$('#doctorScaleResults').classList.remove('show');
   markOperationalDirty();
+  $('#doctorScaleSearch')?.focus();
   await loadAll(selectedDate());
+  // O cursor volta para a busca para escalar o próximo médico.
+  const again=$('#doctorScaleSearch');
+  if(again&&!document.querySelector('.modal.show,dialog[open]')&&(document.activeElement===document.body||document.activeElement===again||!document.activeElement)){
+    again.focus();doctorScaleAutocomplete();
+  }
 }
 async function updateDoctorRow(rowId,patch,label){
   const row=team.find(m=>m.id===rowId);
@@ -4107,6 +4114,11 @@ async function updateDoctorRow(rowId,patch,label){
   await loadAll(selectedDate());
 }
 document.addEventListener('input',e=>{if(e.target?.id==='doctorScaleSearch')doctorScaleAutocomplete();});
+document.addEventListener('focusin',e=>{if(e.target?.id==='doctorScaleSearch')doctorScaleAutocomplete();});
+document.addEventListener('click',e=>{
+  if(e.target.closest('#doctorScaleSearch,#doctorScaleResults'))return;
+  $('#doctorScaleResults')?.classList.remove('show');
+});
 document.addEventListener('click',e=>{
   const add=e.target.closest('[data-doctor-add]'),rm=e.target.closest('[data-doctor-remove]'),late=e.target.closest('[data-doctor-late]'),reg=e.target.closest('[data-doctor-register]');
   if(!add&&!rm&&!late&&!reg)return;
