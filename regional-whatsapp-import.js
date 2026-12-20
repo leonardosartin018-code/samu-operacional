@@ -5,7 +5,7 @@
  */
 import { hasProfessionalFunction } from './professional-functions.js';
 
-const ROLE_PATTERN=/\b(condutor(?:a|\([oa]\))?|motorista|cond\.?|t[eé]cnic[oa](?:\([oa]\))?(?:\s+(?:de\s+)?enfermagem)?|t[eé]c\.?(?:\s+(?:de\s+)?(?:enfermagem|enf\.?))?|enfermeir[oa](?:\([oa]\))?|enf\.?(?:[ªº]|\([oa]\))?|m[eé]dic[oa](?:\([oa]\))?|m[eé]d\.?|doutor(?:a)?|dr\.?|dra\.?)(?![A-Za-zÀ-ÿ])\s*(?:[:=\-–—]\s*|\s+(?=[A-Za-zÀ-ÿ]))/giu;
+const ROLE_PATTERN=/\b(condutor(?:a|\([oa]\))?|motorista|cond\.?|t[eé]cnic[oa](?:\([oa]\))?(?:\s+(?:de\s+)?enfermagem)?|t[eé]c\.?(?:\s+(?:de\s+)?(?:enfermagem|enf\.?))?|enfermeir[oa](?:\([oa]\))?|enfermagem|enf\.?(?:[ªº]|\([oa]\))?|m[eé]dic[oa](?:\([oa]\))?|m[eé]d\.?|doutor(?:a)?|dr\.?|dra\.?)(?![A-Za-zÀ-ÿ])\s*(?:[:=\-–—]\s*|\s+(?=[A-Za-zÀ-ÿ])|$)/giu;
 const MAX_LENGTH=12000;
 const CITIES=[
   ['ABADIANIA',/\bABADI[AÂ]NIA\b/i],
@@ -25,7 +25,8 @@ export function regionalRoleFromLabel(label){
   const value=fold(String(label||'').replace(/\([oa]\)/gi,'')).replace(/\s/g,'');
   if(/^(COND|CONDUTOR|CONDUTORA|MOTORISTA)$/.test(value))return 'driver';
   if(/^(TEC|TECENF|TECDEENF|TECENFERMAGEM|TECDEENFERMAGEM|TECNICA|TECNICO|TECNICAENFERMAGEM|TECNICOENFERMAGEM|TECNICADEENFERMAGEM|TECNICODEENFERMAGEM)$/.test(value))return 'tech';
-  if(/^(ENF|ENFERMEIRO|ENFERMEIRA)$/.test(value))return 'nurse';
+  // "ENFERMAGEM" sozinho: na USA é o enfermeiro; na USB o app converte para técnico.
+  if(/^(ENF|ENFERMEIRO|ENFERMEIRA|ENFERMAGEM)$/.test(value))return 'nurse';
   if(/^(MED|MEDICO|MEDICA|DOUTOR|DOUTORA|DR|DRA)$/.test(value))return 'doctor';
   return null;
 }
@@ -69,9 +70,28 @@ export function parseRegionalCrewClipboard(raw){
     }
     recognizedBase=key;
   }
+  // v60i: "COND:" numa linha e o nome na linha de baixo (formato das bases).
+  let pending=null;
   for(const original of text.split('\n')){
     const normalized=stripWhatsAppHeader(original).replace(/[•*]/g,' ').replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]/gu,' ').trim();
     if(!normalized||/^(?:contato|telefone|tel\.?|celular|part\.?|matr[ií]cula|coren|crm)\s*[:=]/i.test(normalized))continue;
+    if(pending){
+      ROLE_PATTERN.lastIndex=0;
+      const hasLabel=ROLE_PATTERN.test(normalized);
+      ROLE_PATTERN.lastIndex=0;
+      if(!hasLabel){
+        // Telefone ou linha só com números: continua esperando o nome.
+        if(!/[A-Za-zÀ-ÿ]{2,}/.test(normalized))continue;
+        const name=cleanPersonName(normalized);
+        if(name.length>=3&&name.length<=120&&!/\d|https?:|www\.|@|[<>{}]/i.test(name))
+          members.push({key:pending.key,name,source:(pending.source+' '+original).trim()});
+        else warnings.push('Nome de '+REGIONAL_ROLE[pending.key].label+' precisa ser conferido manualmente.');
+        pending=null;
+        continue;
+      }
+      warnings.push('Foi encontrada a função '+REGIONAL_ROLE[pending.key].label+' sem nome válido.');
+      pending=null;
+    }
     // WhatsApp costuma trazer mais de uma função no mesmo parágrafo.
     const lines=normalized.split(/\s*[;|]\s*/);
     for(const line of lines){
@@ -87,6 +107,7 @@ export function parseRegionalCrewClipboard(raw){
         const start=match.index+match[0].length,end=i+1<labels.length?labels[i+1].index:labelled.length;
         const rawName=labelled.slice(start,end).replace(/\s*\/\s*$/,'');
         const name=cleanPersonName(rawName);
+        if(!name&&i===labels.length-1&&!rawName.trim()){pending={key,source:original.trim()};continue;}
         if(!name||name.length<3){
           warnings.push('Foi encontrada a função '+REGIONAL_ROLE[key].label+' sem nome válido.');
           continue;
@@ -107,6 +128,7 @@ export function parseRegionalCrewClipboard(raw){
       }
     }
   }
+  if(pending)warnings.push('Foi encontrada a função '+REGIONAL_ROLE[pending.key].label+' sem nome válido.');
   if(!members.length)return {members:[],base:recognizedBase,warnings,error:'Não encontrei funções identificadas como Condutor, Técnico, Enfermeiro ou Médico. Confira o texto.'};
   for(const key of ['driver','tech','nurse','doctor']){
     if(members.filter(item=>item.key===key).length>1)
