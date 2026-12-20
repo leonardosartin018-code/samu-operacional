@@ -5712,13 +5712,36 @@ async function expressQuickPermutaMode(rowId,mode){
   markOperationalDirty();
   await loadAll(selectedDate());await loadExpressScale();
 }
+/* v60c: viatura de Anápolis sem condutor previsto na escala fixa também aparece
+   em Montar equipe, para escalar um condutor (extra/permuta) pela janela de equipe. */
+function vacantScaleVehicles(type){
+  const withRow=new Set(scaleRows.map(r=>vehicleByCode(r.codigo_viatura)?.id).filter(Boolean));
+  return vehicles.filter(v=>isAnapolisVehicle(v)&&vehicleType(v)===type&&!withRow.has(v.id))
+    .sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}));
+}
+function expressVacantCard(v){
+  const current=activeTeamRows().find(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver');
+  const name=current?displayName(current.profissionais)||current.nome_snapshot:'—';
+  const open=isOperator()&&norm(currentPlantao?.status)==='ABERTO';
+  return '<article class="express-driver-card vacant'+(current?' has-driver':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
+    '<div class="express-driver-top"><div class="express-vtr">'+esc(v.nome||v.codigo)+'</div>'+
+      '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA / FORA DA ESCALA':'SEM TITULAR NA ESCALA')+'</span>'+
+      (current&&open?'<button type="button" class="roster-unassign-btn" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'" title="Desescalar '+esc(name)+'">DESESCALAR</button>':'')+'</div></div>'+
+    '<div class="express-person-line"><span class="express-fixed-label">Titular</span><strong class="express-fixed-name">SEM CONDUTOR PREVISTO</strong></div>'+
+    '<div class="express-person-line"><span class="express-current-label">Em serviço</span><strong class="express-current-name">'+esc(name)+'</strong></div>'+
+    (open?'<div class="express-driver-actions"><button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+(current?'✎ TROCAR CONDUTOR':'+ ESCALAR CONDUTOR')+'</button></div>':'')+
+  '</article>';
+}
 function renderExpressDrivers(){
   const usa=scaleRows.filter(r=>norm(r.codigo_viatura).startsWith('USA'));
   const usb=scaleRows.filter(r=>norm(r.codigo_viatura).startsWith('USB'));
   const group=(type,title,sub,list)=>{
     const ready=list.filter(r=>['fixed','rotation','permuta'].includes(expressRowState(r).state)).length;
     const groupBtns=groupRotationButtonsHtml(type+'_CONDUTOR');
-    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div>'+(groupBtns?'<span class="group-rotation-actions">'+groupBtns+'</span>':'')+'<span>'+ready+' de '+list.length+' escalados</span></div><div class="express-driver-grid">'+(list.length?list.map(expressCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
+    const vacant=vacantScaleVehicles(type);
+    const vacantReady=vacant.filter(v=>activeTeamRows().some(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver')).length;
+    const total=list.length+vacant.length;
+    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div>'+(groupBtns?'<span class="group-rotation-actions">'+groupBtns+'</span>':'')+'<span>'+(ready+vacantReady)+' de '+total+' escalados</span></div><div class="express-driver-grid">'+(total?list.map(expressCard).join('')+vacant.map(expressVacantCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
   };
   $('#expressDriverGrid').innerHTML=expressPendingDriversHtml()+group('USA','USA — SUPORTE AVANÇADO','Condutores das Unidades de Suporte Avançado',usa)+group('USB','USB — SUPORTE BÁSICO','Condutores das Unidades de Suporte Básico',usb);
   $('#expressDriverGrid').insertAdjacentHTML('beforeend',sectionSaveButtonHtml('drivers'));
@@ -5730,6 +5753,7 @@ function renderExpressDrivers(){
   $('#expressDriverGrid').querySelectorAll('[data-exp-swap]').forEach(b=>b.onclick=()=>expressSwap(b.dataset.expSwap));
   $('#expressDriverGrid').querySelectorAll('[data-exp-mode]').forEach(b=>b.onclick=()=>expressQuickPermutaMode(b.dataset.expMode,b.dataset.mode));
   $('#expressDriverGrid').querySelectorAll('[data-exp-absent]').forEach(b=>b.onclick=()=>expressAbsent(b.dataset.expAbsent));
+  $('#expressDriverGrid').querySelectorAll('[data-exp-vacant]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.expVacant));
 }
 async function expressUseFixed(...args){
   return offline.userAction('Escalar condutor fixo',()=>expressUseFixedLocal(...args));

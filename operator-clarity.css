@@ -551,3 +551,11 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .rq-bases{display:flex;flex-direction:column;gap:14px}
 .rq-base h4{margin:0 0 8px;font-size:12px;letter-spacing:.08em;color:#0a5382;font-weight:800;text-transform:uppercase}
 @media (max-width:900px){.rq-top{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* v60c: viatura sem condutor previsto na escala (Montar equipe) */
+.express-driver-card.vacant{border:2px dashed #94a3b8;background:#f8fafc}
+.express-driver-card.vacant.has-driver{border-style:solid;border-color:#d97706;background:#fffbeb}
+.express-row-badge.vacant{background:#e2e8f0;color:#334155}
+.express-driver-card.vacant.has-driver .express-row-badge.vacant{background:#fef3c7;color:#92400e}
+.express-driver-actions .vacant-assign{flex:1;background:#0a5382;color:#fff;border:0;border-radius:8px;padding:9px 12px;font-weight:800;cursor:pointer}
+.express-driver-actions .vacant-assign:hover{background:#08406a}
