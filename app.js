@@ -1774,8 +1774,36 @@ function earlyExitStatusLabel(m){
   if(p.cutoff)return 'SAÍDA '+earlyExitTimeLabel(m)+' • NÃO SUGERIR NOVOS ACIONAMENTOS';
   return 'SAÍDA '+earlyExitTimeLabel(m)+' • '+p.completed+'/'+p.goal+' ATENDIMENTOS DA META';
 }
+/* v60h: saída programada também para FIXO (USA/USB) — só alerta, sem mexer em fila/prioridade. */
+function fixedExitInfo(m,nowMs=Date.now()){
+  if(!m?.saida_prevista_em||isRotationMember(m))return null;
+  const ms=new Date(m.saida_prevista_em).getTime();
+  if(!Number.isFinite(ms))return null;
+  const minutesLeft=Math.ceil((ms-nowMs)/60000);
+  return {minutesLeft,cutoff:minutesLeft<=EARLY_EXIT_CUTOFF_MINUTES,due:minutesLeft<=0,fixed:true};
+}
+function anyExitScheduled(m){return !!(earlyExitStatus(m)||fixedExitInfo(m));}
+function anyExitLabel(m){
+  if(earlyExitStatus(m))return earlyExitStatusLabel(m);
+  const p=fixedExitInfo(m);
+  if(!p)return '';
+  return 'SAÍDA '+earlyExitTimeLabel(m)+' • '+(p.due?'HORÁRIO ATINGIDO':p.cutoff?'MENOS DE 1H':'ALERTA');
+}
 function earlyExitSummaryHtml(){
+  const fixedRows=activeTeamRows().filter(m=>fixedExitInfo(m));
+  const fixedHtml=fixedRows.map(m=>{
+    const st=fixedExitInfo(m),v=vehicleById(m.viatura_id);
+    const note=st.due?'HORÁRIO DE SAÍDA ATINGIDO • providenciar substituto ou desescalar.':
+      st.cutoff?'MENOS DE 1 HORA para sair • atenção ao empenhar '+(v?.nome||'a viatura')+'.':
+      'FIXO • alerta de saída antecipada.';
+    return '<div class="early-exit-summary-line '+(st.cutoff?'warning':'')+'">'+
+      '<div><b>'+esc(priorityPersonName(m))+'</b><small>'+esc(earlyExitTimeLabel(m))+' • '+esc(roleLabel(teamRoleKey(m)))+(v?' • '+esc(v.nome||''):'')+
+      '</small><span>'+esc(note)+'</span></div>'+
+      (isOperator()?'<button type="button" data-schedule-exit="'+esc(m.id)+'">✎ EDITAR</button>':'')+
+    '</div>';
+  }).join('');
   const scheduled=activeTeamRows().filter(m=>isRotationMember(m)&&earlyExitStatus(m));
+  if(!scheduled.length&&fixedRows.length)return '<section class="early-exit-summary"><div class="early-exit-summary-head">SAÍDAS ANTECIPADAS PROGRAMADAS</div>'+fixedHtml+'</section>';
   if(!scheduled.length)return '';
   return '<section class="early-exit-summary"><div class="early-exit-summary-head">SAÍDAS ANTECIPADAS PROGRAMADAS</div>'+
     scheduled.map(m=>{
@@ -1789,7 +1817,7 @@ function earlyExitSummaryHtml(){
         '</small><span>'+esc(note)+'</span></div>'+
         (isOperator()?'<button type="button" data-schedule-exit="'+esc(m.id)+'">✎ EDITAR</button>':'')+
       '</div>';
-    }).join('')+
+    }).join('')+fixedHtml+
     '<p class="early-exit-summary-note">A saída é programada, não automática. Se houver ocorrência em andamento, o operador deve acompanhar e decidir o encerramento com segurança.</p></section>';
 }
 function earlyExitIsoForShift(time){
@@ -1809,13 +1837,20 @@ function earlyExitIsoForShift(time){
 function openEarlyExitModal(teamId){
   if(!isOperator())return;
   const m=activeTeamRows().find(row=>row.id===teamId);
-  if(!m||!isRotationMember(m)||!['driver','tech','nurse'].includes(teamRoleKey(m))){
-    return alert('A saída antecipada pode ser programada para condutores, técnicos e enfermeiros em revezamento.');
+  if(!m||!['driver','tech','nurse'].includes(teamRoleKey(m))){
+    return alert('A saída antecipada pode ser programada para condutores, técnicos e enfermeiros.');
   }
+  const fixed=!isRotationMember(m);
   selectedEarlyExitMemberId=m.id;
+  $('#earlyExitModal')?.classList.toggle('fixed-exit',fixed);
+  const kicker=$('#earlyExitModal .dialog-kicker');
+  if(kicker)kicker.textContent=fixed?'FIXO • ALERTA DE SAÍDA ANTECIPADA':'REVEZAMENTO • SAÍDA ANTECIPADA';
+  const expl=$('#earlyExitModal .early-exit-explainer');
+  if(expl)expl.textContent=fixed?'Profissional FIXO na viatura: serve só como alerta. Não muda fila nem prioridade. Uma hora antes, o sistema avisa ao empenhar a viatura; no horário, aparece HORÁRIO ATINGIDO.':
+    'Prioridade leve e temporária, sem colocar o profissional sempre em primeiro. A quantidade de ocorrências é uma meta, não uma garantia. Uma hora antes da saída, ele deixa de ser sugerido para novos acionamentos.';
   $('#earlyExitProfessional').textContent=priorityPersonName(m)+' • '+roleLabel(teamRoleKey(m))+
-    ' • '+(m.grupo_revezamento||'REVEZAMENTO');
-  const existing=earlyExitStatus(m);
+    ' • '+(fixed?'FIXO '+(vehicleById(m.viatura_id)?.nome||''):(m.grupo_revezamento||'REVEZAMENTO'));
+  const existing=earlyExitStatus(m)||fixedExitInfo(m);
   $('#earlyExitTime').value=existing?earlyExitTimeLabel(m):'';
   $('#earlyExitExtra').value=existing&&existing.goal>0?String(existing.goal):'2';
   $('#earlyExitRemoveBtn').classList.toggle('hidden',!existing);
@@ -1828,6 +1863,12 @@ function updateEarlyExitPreview(){
   const time=$('#earlyExitTime').value;
   const target=Number($('#earlyExitExtra').value||2);
   let note='Escolha um horário para calcular a última hora de revezamento.';
+  if(!isRotationMember(m)){
+    note='Escolha o horário em que ele precisa sair.';
+    if(time){try{const iso=earlyExitIsoForShift(time);const c=new Date(new Date(iso).getTime()-EARLY_EXIT_CUTOFF_MINUTES*60000);
+      note='Alerta ao empenhar a viatura a partir de '+c.toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'})+'. Não muda fila nem prioridade.';}catch(e){note=e.message||String(e)}}
+    $('#earlyExitPreview').textContent=note;return;
+  }
   if(time){
     try{
       const iso=earlyExitIsoForShift(time);
@@ -1845,9 +1886,19 @@ async function saveEarlyExit(...args){
 async function saveEarlyExitLocal(){
   if(!canEditOpenShift()||!currentPlantao||!selectedEarlyExitMemberId)return;
   const m=activeTeamRows().find(x=>x.id===selectedEarlyExitMemberId);
-  if(!m||!isRotationMember(m))return alert('O profissional não está mais no revezamento. Atualize a escala.');
+  if(!m)return alert('O profissional não está mais ativo. Atualize a escala.');
   let iso;
   try{iso=earlyExitIsoForShift($('#earlyExitTime').value)}catch(e){return alert(e.message||e)}
+  if(!isRotationMember(m)){
+    const {data,error}=await supabase.from('equipe_plantao').update({saida_prevista_em:iso,antecipacao_meta_extra:null,antecipacao_ocorrencias_inicio:null})
+      .eq('id',m.id).eq('plantao_id',currentPlantao.id).eq('status','ATIVO').select('id').maybeSingle();
+    if(error)return alert('Erro ao programar saída: '+error.message);
+    if(!data)return alert('A escala deste profissional mudou. Atualize a página.');
+    selectedEarlyExitMemberId=null;closeModal('earlyExitModal');
+    await loadAll(selectedDate());
+    setSync('Alerta de saída registrado para '+priorityPersonName(m)+' às '+earlyExitTimeLabel({saida_prevista_em:iso})+'.','warn');
+    return;
+  }
   const target=Number($('#earlyExitExtra').value);
   if(![1,2].includes(target))return alert('Escolha uma meta de 1 ou 2 atendimentos.');
   const nowCutoff=new Date(iso).getTime()-EARLY_EXIT_CUTOFF_MINUTES*60000<=Date.now();
@@ -4780,6 +4831,11 @@ function openOccurrenceModal(vId=null){
         isDaVezVehicle(v0)?'★ <b>'+esc(v0.nome||'')+'</b> É A DA VEZ para transferência.':
         '⚠ <b>'+esc(v0.nome||'')+'</b> NÃO é a da vez. Da vez para transferência: <b>'+esc(daVezVehicleName())+'</b>.';
     }else{note.className='hidden';note.innerHTML='';}
+    let ex=$('#exitDispatchNote');
+    if(!ex){ex=document.createElement('div');ex.id='exitDispatchNote';$('#occModal .dispatch-sections')?.before(ex);}
+    const leaving=v0?activeTeamRows().filter(m=>m.viatura_id===v0.id&&fixedExitInfo(m)?.cutoff):[];
+    ex.className=leaving.length?'exit-dispatch-note':'hidden';
+    ex.innerHTML=leaving.map(m=>'⏱ <b>'+esc(priorityPersonName(m))+'</b> ('+esc(roleLabel(teamRoleKey(m)))+') tem saída programada às <b>'+esc(earlyExitTimeLabel(m))+'</b>'+(fixedExitInfo(m).due?' — HORÁRIO JÁ ATINGIDO':'')+'.').join('<br>');
   }
   $('#occNumber').value='';$('#occNature').value='';$('#occBairro').value='';$('#occDestino').value='';$('#occEndereco').value='';$('#occObs').value='';$('#occStart').value=datetimeLocal(new Date().toISOString());
   resetRegulationImport();
@@ -5726,8 +5782,8 @@ function expressCard(r){
       '<button type="button" class="crew-arrived-btn" data-arrived="'+esc(st.previsto.id)+'">✓ CHEGOU</button></div>':'')+
     (current&&anapolisSeat?'<div class="express-extra-actions">'+
       '<button type="button" class="exp-late-btn" data-exp-late="'+esc(current.id)+'">⏳ AINDA NÃO CHEGOU</button>'+
-      (isRotationMember(current)?'<button type="button" class="exp-exit-btn'+(earlyExitStatus(current)?' scheduled':'')+'" data-exp-exit="'+esc(current.id)+'">⏱ '+
-        (earlyExitStatus(current)?esc(earlyExitStatusLabel(current)):'PROGRAMAR SAÍDA')+'</button>':'')+'</div>':'')+
+      '<button type="button" class="exp-exit-btn'+(anyExitScheduled(current)?' scheduled':'')+'" data-exp-exit="'+esc(current.id)+'">⏱ '+
+        (anyExitScheduled(current)?esc(anyExitLabel(current)):'PROGRAMAR SAÍDA')+'</button></div>':'')+
     (st.previsto?'':'<div class="express-driver-actions">'+
       '<button title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" class="fixed '+(isFixed?'active':'')+'" data-exp-fixed="'+r.id+'">'+(isFixed?'✓ FIXO':'✓ FIXO')+'</button>'+
       '<button class="rotation '+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">↻ REVEZAR</button>'+
