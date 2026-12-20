@@ -3975,6 +3975,7 @@ async function markArrived(rowId){
   });
   markOperationalDirty();
   await loadAll(selectedDate());
+  if($('#expressDriverGrid'))await loadExpressScale().catch(()=>{});
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-arrived]');
@@ -3983,6 +3984,19 @@ document.addEventListener('click',e=>{
   markArrived(b.dataset.arrived).catch(error=>alert(error.message||error));
 },true);
 
+/* v60g: condutor escalado nas USA/USB de Anápolis — "ainda não chegou" e "programar saída" direto no card. */
+document.addEventListener('click',e=>{
+  const late=e.target.closest('[data-exp-late]'),exit=e.target.closest('[data-exp-exit]');
+  if(!late&&!exit)return;
+  e.preventDefault();e.stopPropagation();
+  if(exit)return openEarlyExitModal(exit.dataset.expExit);
+  const row=team.find(m=>m.id===late.dataset.expLate);
+  if(!row||!canEditOpenShift())return;
+  if(memberIsBusy(row))return alert('O condutor está em atendimento. Aguarde o retorno.');
+  const name=displayName(row.profissionais)||row.nome_snapshot||'O condutor';
+  if(!confirm(name+' ainda não chegou?\n\nEle sai do revezamento e do empenho até você clicar em CHEGOU.'))return;
+  markNotArrived([row.profissional_id]).then(()=>{markOperationalDirty();return loadExpressScale?.()}).catch(error=>alert(error.message||error));
+},true);
 // Escala médica do plantão: médicos não ficam fixos em viatura.
 function doctorScaleRows(){
   return team.filter(m=>['ATIVO','PREVISTO'].includes(norm(m.status))&&teamRoleKey(m)==='doctor'&&!m.viatura_id);
@@ -5677,6 +5691,9 @@ function expressRowState(r){
     return {state:'fixed',label:'FIXO',v,current};
   }
 
+  const previsto=v?team.find(m=>norm(m.status)==='PREVISTO'&&teamRoleKey(m)==='driver'&&
+    (m.viatura_id===v.id||(isRotationMember(m)&&!m.viatura_id&&(expressReferenceOwnsMember(r,v,m)||m.profissional_id===r.profissional_id)))):null;
+  if(previsto)return {state:'previsto',label:'⏳ AINDA NÃO CHEGOU',v,current:null,previsto};
   const decision=expressLatestDecision(r);
   if(norm(decision?.tipo_alteracao_escala)==='AUSENTE')return {state:'absent',label:'AUSENTE',v,current:null};
   return {state:'vacant',label:'NÃO ESCALADO',v,current:null};
@@ -5684,8 +5701,9 @@ function expressRowState(r){
 function expressCard(r){
   const st=expressRowState(r),v=st.v,current=st.current;
   const titular=fixedReferenceName(r);
-  const currentName=current?displayName(current.profissionais):'—';
+  const currentName=current?displayName(current.profissionais):st.previsto?(displayName(st.previsto.profissionais)||st.previsto.nome_snapshot||'—'):'—';
   const isFixed=st.state==='fixed';
+  const anapolisSeat=!!v&&isAnapolisVehicle(v)&&canEditOpenShift();
   const scaleNow=current&&canEditOpenShift()?cachedDriverScale():null;
   const needsDecision=!!(scaleNow&&classifyDriverRow(current,scaleNow).state==='decide');
   return '<article class="express-driver-card '+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
@@ -5704,12 +5722,18 @@ function expressCard(r){
       '<div class="express-permuta-quick-btns"><button type="button" class="'+(isRotationMember(current)?'':'is-selected')+'" data-exp-mode="'+esc(r.id)+'" data-mode="FIXO">FIXO</button>'+
       '<button type="button" class="'+(isRotationMember(current)?'is-selected':'')+'" data-exp-mode="'+esc(r.id)+'" data-mode="REVEZAMENTO">REVEZAMENTO</button></div></div>':'')+
     (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ '+esc(currentName)+' não é o titular: PERMUTA ou EXTRA? Decidir</button>':'')+
-    '<div class="express-driver-actions">'+
+    (st.previsto&&canEditOpenShift()?'<div class="express-late-box"><span>⏳ <strong>'+esc(currentName)+'</strong> está escalado, mas ainda não chegou. Não entra no revezamento nem no empenho.</span>'+
+      '<button type="button" class="crew-arrived-btn" data-arrived="'+esc(st.previsto.id)+'">✓ CHEGOU</button></div>':'')+
+    (current&&anapolisSeat?'<div class="express-extra-actions">'+
+      '<button type="button" class="exp-late-btn" data-exp-late="'+esc(current.id)+'">⏳ AINDA NÃO CHEGOU</button>'+
+      (isRotationMember(current)?'<button type="button" class="exp-exit-btn'+(earlyExitStatus(current)?' scheduled':'')+'" data-exp-exit="'+esc(current.id)+'">⏱ '+
+        (earlyExitStatus(current)?esc(earlyExitStatusLabel(current)):'PROGRAMAR SAÍDA')+'</button>':'')+'</div>':'')+
+    (st.previsto?'':'<div class="express-driver-actions">'+
       '<button title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" class="fixed '+(isFixed?'active':'')+'" data-exp-fixed="'+r.id+'">'+(isFixed?'✓ FIXO':'✓ FIXO')+'</button>'+
       '<button class="rotation '+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">↻ REVEZAR</button>'+
       '<button class="swap '+(st.state==='permuta'?'active':'')+'" data-exp-swap="'+r.id+'">⇄ PERMUTA</button>'+
       '<button class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">✕ AUSENTE</button>'+
-    '</div>'+
+    '</div>')+
   '</article>';
 }
 // v59: na permuta, troca FIXO <-> REVEZAMENTO com um clique, mantendo o titular.

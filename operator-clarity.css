@@ -582,3 +582,14 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .cockpit-rotation .role-tech .rotation-role-band,.cockpit-rotation .role-nurse .rotation-role-band{background:#0f8a5f}
 .cockpit-rotation .rotation-role-band em{font-style:normal;font-size:.72rem;padding:1px 7px;border-radius:4px;background:rgba(255,255,255,.2)}
 .cockpit-rotation .rotation-people-head{padding-top:2px}
+
+/* v60g — card do condutor: ainda não chegou / programar saída */
+.express-extra-actions{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 2px}
+.express-extra-actions button{flex:1 1 140px;padding:6px 8px;border-radius:7px;font-size:.74rem;font-weight:800;letter-spacing:.03em;cursor:pointer;border:1px dashed #b8c3cc;background:#f7f9fb;color:#45525c}
+.express-extra-actions .exp-late-btn:hover{border-color:#d97706;color:#9a5300;background:#fff7ec}
+.express-extra-actions .exp-exit-btn:hover{border-color:#2563eb;color:#1d4fa8;background:#eef4ff}
+.express-extra-actions .exp-exit-btn.scheduled{border-style:solid;border-color:#2563eb;background:#e7efff;color:#1d4fa8}
+.express-driver-card.previsto{border-color:#f0c27a;background:#fffaf1}
+.express-row-badge.previsto{background:#fff1d6;color:#9a5300;border:1px solid #f0c27a}
+.express-late-box{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 2px;padding:8px 10px;border:1px solid #f0c27a;border-radius:8px;background:#fff4e0;font-size:.8rem;color:#7a4300}
+.express-late-box .crew-arrived-btn{flex:none}
