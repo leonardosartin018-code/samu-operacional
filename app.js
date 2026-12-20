@@ -5607,8 +5607,19 @@ function expressReferenceOwnsMember(r,v,m,{includeAbsent=false}={}){
 function expressMemberOwnsSeat(r,v,m){
   return !!m&&(
     (m.viatura_id===v?.id&&teamRoleKey(m)==='driver')||
-    (isRotationMember(m)&&expressReferenceOwnsMember(r,v,m))
+    (isRotationMember(m)&&expressReferenceOwnsMember(r,v,m))||
+    (!!m&&m===titularLooseRotation(r,v))
   );
+}
+/* v60d: o próprio titular já está no revezamento do mesmo tipo (USA/USB), mas a linha
+   não tem a marca da escala (ex.: entrou pela janela de equipe ou saiu de outra viatura).
+   O card reconhece como REVEZAMENTO em vez de "NÃO ESCALADO" e não trava o botão. */
+function titularLooseRotation(r,v){
+  if(!r?.profissional_id||!v)return null;
+  const expected=vehicleType(v).includes('USA')?'USA':'USB';
+  return activeTeamRows().find(m=>m.profissional_id===r.profissional_id&&teamRoleKey(m)==='driver'&&
+    isRotationMember(m)&&!m.viatura_id&&(!m.titular_profissional_id||m.titular_profissional_id===r.profissional_id)&&
+    (norm(m.revezamento_tipo_viatura)===expected||norm(m.grupo_revezamento)===expected+'_CONDUTOR'))||null;
 }
 function expressLatestDecision(r){
   const v=vehicleByCode(r.codigo_viatura);
@@ -5627,7 +5638,7 @@ function expressRowState(r){
   const current=(v?currentByRole(v.id,'driver'):null)||active.find(m=>
     teamRoleKey(m)==='driver'&&isRotationMember(m)&&
     expressReferenceOwnsMember(r,v,m)
-  )||null;
+  )||titularLooseRotation(r,v)||null;
 
   if(!r.profissional_id)return {state:'unresolved',label:'NÃO CADASTRADO',v,current};
 
