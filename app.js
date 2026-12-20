@@ -7801,13 +7801,27 @@ function collectPermutas(){
     registrados.add(titularId);
     out.push({funcao:'CONDUTOR',substituto,substituido:titular});
   });
-  internalScaleRows.filter(r=>norm(r.status)==='ATIVO'&&r.titular_profissional_id&&!registrados.has(r.titular_profissional_id)&&norm(r.tipo_alteracao)==='PERMUTA'&&
-    r.profissional_id!==r.titular_profissional_id&&!isServingInShift(r.titular_profissional_id)).forEach(r=>out.push({
+  internalScaleRows.filter(r=>norm(r.status)==='ATIVO'&&norm(r.tipo_alteracao)==='PERMUTA'&&permutaIsReal(r)&&
+    !(r.titular_profissional_id&&(registrados.has(r.titular_profissional_id)||isServingInShift(r.titular_profissional_id)))).forEach(r=>out.push({
     funcao:r.funcao==='SANITARIA'?'SANITARIA':r.funcao,
     substituto:professionalNameById(r.profissional_id)||r.nome_snapshot||'—',
     substituido:professionalNameById(r.titular_profissional_id)||r.titular_nome_snapshot||'—'
   }));
   return out;
+}
+/* v60f: permuta cujo titular não tem cadastro (ex.: RODRIGO SPINDOLA ROSA no rádio) fica só com o nome
+   (titular_profissional_id nulo). Antes era descartada no Livro e nos PDFs. A chave passa a ser o id ou o nome. */
+function permutaTitularKey(m){
+  if(m?.titular_profissional_id)return 'ID:'+m.titular_profissional_id;
+  const n=norm(m?.titular_nome_snapshot||m?.nome_titular_escala||'');
+  return n?'NOME:'+n:'';
+}
+function permutaIsReal(m){
+  const key=permutaTitularKey(m);
+  if(!key)return false;
+  if(m.titular_profissional_id)return m.titular_profissional_id!==m.profissional_id;
+  const sub=norm(professionalNameById(m.profissional_id)||m.nome_snapshot||'');
+  return !!(m.profissional_id||sub)&&sub!==key.slice(5);
 }
 function renderBook(){
   if(!$('#bookDocument'))return;
@@ -8308,10 +8322,10 @@ function closingReportHtml(shift,records){
   const serving=new Set([...members.filter(m=>norm(m.status)==='ATIVO'),...confirmedInternal].map(m=>m.profissional_id));
   const permutas=new Map();
   for(const m of [...anapolis,...confirmedInternal]){
-    const titular=m.titular_profissional_id;
+    const titular=m.titular_profissional_id,key=permutaTitularKey(m);
     const isPermuta=norm(m.tipo_alteracao_escala||m.tipo_alteracao)==='PERMUTA';
-    if(!isPermuta||!titular||titular===m.profissional_id||serving.has(titular)||permutas.has(titular))continue;
-    permutas.set(titular,[m.funcao,name(m),m.nome_titular_escala||m.titular_nome_snapshot||names.get(titular)||'—']);
+    if(!isPermuta||!permutaIsReal(m)||(titular&&serving.has(titular))||permutas.has(key))continue;
+    permutas.set(key,[m.funcao,name(m),m.nome_titular_escala||m.titular_nome_snapshot||names.get(titular)||'—']);
   }
   const sorted=[...events].sort((a,b)=>String(a.acionada_em||a.criado_em||'').localeCompare(String(b.acionada_em||b.criado_em||'')));
   const occurrenceRows=sorted.map(o=>{
@@ -8546,8 +8560,8 @@ function samuBookPdf(shift,model,libs){
   const isServing=new Set([...activeMembers,...record.internal.filter(m=>norm(m.status)==='ATIVO')].map(m=>m.profissional_id));
   const permutas=[...anapolis,...record.internal].filter(m=>
     norm(m.tipo_alteracao_escala||m.tipo_alteracao)==='PERMUTA'&&
-    m.titular_profissional_id&&m.titular_profissional_id!==m.profissional_id&&
-    !isServing.has(m.titular_profissional_id)).map(m=>[
+    norm(m.status||'ATIVO')==='ATIVO'&&permutaIsReal(m)&&
+    !(m.titular_profissional_id&&isServing.has(m.titular_profissional_id))).map(m=>[
       m.funcao||'—',memberName(m),m.nome_titular_escala||m.titular_nome_snapshot||'—'
     ]);
   samuPdfSection(st,'PERMUTAS',['Função','Substituto','Substituído'],permutas);
