@@ -2067,7 +2067,16 @@ function manualQueueItems(group){
  const cfg=MANUAL_GROUPS[group];if(!cfg)return [];
  if(!cfg.role){
   const list=cfg.type==='USA'?availableUsaTeams():availableUsbTeams();
-  return list.map(x=>({id:x.v.id,label:x.v.nome||x.v.codigo,detail:'Equipe mínima disponível'}));
+  // v60l: mostrar quem está na viatura, não só o prefixo.
+  const ROLE_ORDER={driver:0,tech:1,nurse:2,doctor:3};
+  const SHORT={driver:'COND.',tech:'TÉC.',nurse:'ENF.',doctor:'MÉD.'};
+  return list.map(x=>{
+    const crew=activeTeamRows().filter(m=>m.viatura_id===x.v.id).sort((p,q)=>(ROLE_ORDER[teamRoleKey(p)]??9)-(ROLE_ORDER[teamRoleKey(q)]??9));
+    const names=crew.map(m=>priorityPersonName(m)).filter(Boolean);
+    const roles=crew.map(m=>(SHORT[teamRoleKey(m)]||'')+' '+priorityPersonName(m));
+    if(!crew.some(m=>teamRoleKey(m)==='driver'))roles.unshift('COND. da fila do revezamento');
+    return {id:x.v.id,label:(x.v.nome||x.v.codigo)+(names.length?' — '+names.join(' / '):''),detail:roles.join(' • ')||'Equipe mínima disponível'};
+  });
  }
  return priorityPeopleForRole(cfg.role,cfg.type,{rotationOnly:true}).filter(isRotationMember)
    .map(m=>({id:m.id,label:priorityPersonName(m),detail:priorityMetricText(m,cfg.type)}));
