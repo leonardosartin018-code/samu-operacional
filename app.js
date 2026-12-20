@@ -2383,7 +2383,10 @@ function compactRotationQueue(role,type,label){
   const hasManual=available.some(m=>manualRankMember(m,role,type)!==null);
   const initial=available.length>0&&available.every(m=>
     personOccurrenceCount(m)===0&&!m.ultimo_retorno_em);
-  let html='<div class="rotation-people-card">'+
+  const roleClass=role==='driver'?'role-driver':role==='nurse'?'role-nurse':'role-tech';
+  const roleTag=role==='driver'?'CONDUTORES':role==='nurse'?'ENFERMEIROS':'TÉCNICOS / ENFERMEIROS';
+  let html='<div class="rotation-people-card '+roleClass+'">'+
+    '<div class="rotation-role-band"><span>'+roleTag+'</span><em>'+type+'</em></div>'+
     '<div class="rotation-people-head"><b>'+esc(label)+' EM REVEZAMENTO</b>'+
     '<small>'+available.length+' disponível(is)'+(hasManual?' • ORDEM MANUAL':initial?' • ORDEM DE ESCALA':'')+'</small>'+
     (isOperator()&&available.length>1?'<button type="button" class="manual-order-btn" data-manual-order="'+group+'">↕ PERSONALIZAR FILA</button>':'')+
@@ -2499,8 +2502,42 @@ try{
 }catch(e){
   // O painel continua utilizável mesmo sem armazenamento local.
 }
+/* v60e: USA e USB abrem sozinhas quando há revezamento e ficam recolhidas quando não há.
+   Se o operador abrir/recolher na mão, a escolha vale até a situação (tem/não tem revezamento) mudar. */
+const rotationPanelManual={};
+function rotationPanelOpen(type,hasRotation){
+  const m=rotationPanelManual[type];
+  if(m&&m.has===hasRotation)return m.open;
+  delete rotationPanelManual[type];
+  return hasRotation;
+}
+function bindRotationPanelToggles(root){
+  root.querySelectorAll('details[data-rotation-panel]').forEach(d=>{
+    d.addEventListener('toggle',()=>{
+      const type=d.dataset.rotationPanel,has=d.dataset.hasRotation==='1';
+      if(d.open!==has)rotationPanelManual[type]={has,open:d.open};
+      else delete rotationPanelManual[type];
+    });
+  });
+}
+function rotationPanelWrap(type,hasRotation,content){
+  const open=rotationPanelOpen(type,hasRotation);
+  const sub=type==='USA'?'Condutores e enfermeiros':'Condutores e técnicos / enfermeiros';
+  return '<details id="'+type.toLowerCase()+'RotationDetails" data-rotation-panel="'+type+'" data-has-rotation="'+(hasRotation?'1':'0')+'" class="rotation-panel-group rotation-panel-'+type.toLowerCase()+' rotation-panel-collapsible'+(hasRotation?' has-rotation':' no-rotation')+'"'+(open?' open':'')+'>'+
+    '<summary class="rotation-panel-heading rotation-panel-toggle">'+
+      '<div class="rotation-panel-toggle-label"><b class="rotation-type-chip">'+type+'</b><small>'+sub+'</small></div>'+
+      '<div class="rotation-panel-toggle-actions">'+
+        '<span>'+(hasRotation?'ESCALA COM REVEZAMENTO':'EQUIPE FIXA — SEM REVEZAMENTO')+'</span>'+
+        '<strong class="rotation-toggle-verb rotation-toggle-show">ABRIR</strong>'+
+        '<strong class="rotation-toggle-verb rotation-toggle-hide">RECOLHER</strong>'+
+        '<i class="rotation-toggle-chevron" aria-hidden="true"></i>'+
+      '</div>'+
+    '</summary>'+
+    '<div class="rotation-panel-content">'+content+'</div>'+
+  '</details>';
+}
 function bindUsaRotationToggle(root){
-  const details=root.querySelector('#usaRotationDetails');
+  const details=root.querySelector('#usaRotationDetails:not([data-rotation-panel])');
   if(!details)return;
   details.addEventListener('toggle',()=>{
     usaRotationExpanded=details.open;
@@ -2542,27 +2579,7 @@ function rotationPanelGroup(type){
       '<p class="rotation-person-only-note">FILA POR PROFISSIONAL • Sem viatura fixa da vez. '+
       'Selecione a viatura disponível no acionamento e confira os nomes sugeridos abaixo.</p>':'')+
     queues.join('');
-  // Apenas a USA é retrátil; a USB permanece sempre visível.
-  if(type==='USA'){
-    return '<details id="usaRotationDetails" class="rotation-panel-group rotation-panel-usa rotation-panel-collapsible"'+
-      (usaRotationExpanded?' open':'')+'>'+
-      '<summary class="rotation-panel-heading rotation-panel-toggle">'+
-        '<div class="rotation-panel-toggle-label"><b>USA</b><small>Condutores e enfermeiros</small></div>'+
-        '<div class="rotation-panel-toggle-actions">'+
-          '<span>'+(hasRotation?'ESCALA COM REVEZAMENTO':'EQUIPE FIXA')+'</span>'+
-          '<strong class="rotation-toggle-verb rotation-toggle-show">ABRIR</strong>'+
-          '<strong class="rotation-toggle-verb rotation-toggle-hide">RECOLHER</strong>'+
-          '<i class="rotation-toggle-chevron" aria-hidden="true"></i>'+
-        '</div>'+
-      '</summary>'+
-      '<div class="rotation-panel-content">'+content+'</div>'+
-    '</details>';
-  }
-  return '<section class="rotation-panel-group rotation-panel-usb">'+
-    '<div class="rotation-panel-heading"><b>USB</b>'+
-    '<span>'+(hasRotation?'ESCALA COM REVEZAMENTO':'EQUIPE FIXA')+'</span></div>'+
-    content+
-  '</section>';
+  return rotationPanelWrap(type,hasRotation,content);
 }
 function renderRotation(){
   const root=$('#priority');
@@ -2596,6 +2613,7 @@ function renderRotation(){
     bindEarlyExitButtons(root);
     bindManualQueueButtons(root);
     bindUsaRotationToggle(root);
+    bindRotationPanelToggles(root);
   }catch(e){
     console.error('Falha geral ao renderizar as próximas viaturas',e);
     root.innerHTML='<p class="rotation-render-error">Painel de revezamento indisponível. Não utilize esta indicação para empenho sem conferir a escala e a equipe.</p>';

@@ -559,3 +559,26 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .express-driver-card.vacant.has-driver .express-row-badge.vacant{background:#fef3c7;color:#92400e}
 .express-driver-actions .vacant-assign{flex:1;background:#0a5382;color:#fff;border:0;border-radius:8px;padding:9px 12px;font-weight:800;cursor:pointer}
 .express-driver-actions .vacant-assign:hover{background:#08406a}
+
+/* v60e — Controle de revezamento: USA x USB com cor própria e funções separadas */
+.cockpit-rotation .rotation-panel-group.rotation-panel-usa{border:1px solid #f3c7c7;border-left:5px solid #c62828;background:#fff7f7}
+.cockpit-rotation .rotation-panel-group.rotation-panel-usb{border:1px solid #c9dcf3;border-left:5px solid #1d5fbf;border-top-width:1px;background:#f6faff}
+.cockpit-rotation .rotation-panel-group+.rotation-panel-group{margin-top:12px}
+.cockpit-rotation .rotation-type-chip{display:inline-block;width:max-content;padding:3px 12px;border-radius:6px;color:#fff!important;font-size:1rem!important;letter-spacing:.08em}
+.cockpit-rotation .rotation-panel-usa .rotation-type-chip{background:#c62828}
+.cockpit-rotation .rotation-panel-usb .rotation-type-chip{background:#1d5fbf}
+.cockpit-rotation .rotation-panel-usa .rotation-panel-heading span{background:#ffe9e9;border-color:#f3c0c0;color:#8e1f1f}
+.cockpit-rotation .rotation-panel-usb .rotation-panel-heading span{background:#e6f0ff;border-color:#bcd4f5;color:#164a8a}
+.cockpit-rotation .rotation-panel-collapsible.no-rotation .rotation-panel-heading span{background:#f1f3f5;border-color:#d7dce1;color:#5b6670}
+.cockpit-rotation .rotation-panel-usa.rotation-panel-collapsible[open]>.rotation-panel-toggle{border-bottom-color:#f1cccc}
+.cockpit-rotation .rotation-panel-usb.rotation-panel-collapsible[open]>.rotation-panel-toggle{border-bottom-color:#cfdff3}
+.cockpit-rotation .rotation-people-card{padding:0 0 10px;overflow:hidden;border-width:1px;border-style:solid;border-radius:9px}
+.cockpit-rotation .rotation-people-card>*:not(.rotation-role-band){margin-left:10px;margin-right:10px}
+.cockpit-rotation .rotation-people-card.role-driver{border-color:#cfd6de;border-left:4px solid #37474f;background:#fbfcfd}
+.cockpit-rotation .rotation-people-card.role-tech,.cockpit-rotation .rotation-people-card.role-nurse{border-color:#bfe3d6;border-left:4px solid #0f8a5f;background:#f7fdfa}
+.cockpit-rotation .rotation-people-card+.rotation-people-card{margin-top:14px}
+.cockpit-rotation .rotation-role-band{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;margin-bottom:8px;font-weight:800;font-size:.8rem;letter-spacing:.07em;color:#fff}
+.cockpit-rotation .role-driver .rotation-role-band{background:#37474f}
+.cockpit-rotation .role-tech .rotation-role-band,.cockpit-rotation .role-nurse .rotation-role-band{background:#0f8a5f}
+.cockpit-rotation .rotation-role-band em{font-style:normal;font-size:.72rem;padding:1px 7px;border-radius:4px;background:rgba(255,255,255,.2)}
+.cockpit-rotation .rotation-people-head{padding-top:2px}
