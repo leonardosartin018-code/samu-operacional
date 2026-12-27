@@ -4250,8 +4250,11 @@ async function quickDriverSlot(v,plantao){
   return slot?.profissional_id?{...slot,plantaoId:plantao.id,vehicleId:v.id,ala:ctx.ala,turno:ctx.turno}:null;
 }
 
-async function openTeamModal(vId){
+// v60s: "+ ESCALAR CONDUTOR" (viatura sem titular) abre só o campo do condutor.
+let teamModalDriverOnly=false;
+async function openTeamModal(vId,opts={}){
   if(!canEditOpenShift())return;
+  teamModalDriverOnly=!!opts?.driverOnly;
   if(!currentPlantao)await ensurePlantaoForBook();
   await ensureProfessionals();
   const plantao=currentPlantao;
@@ -4277,6 +4280,8 @@ async function openTeamModal(vId){
   $('#teamModalTitle').textContent='Equipe da '+(v?.nome||v?.codigo||'viatura');
   bindQuickInputs();
   configureQuickTeamFields(v);
+  if(teamModalDriverOnly)['tech','nurse','doctor'].forEach(k=>document.querySelector('#teamModal [data-role="'+k+'"]')?.classList.add('hidden'));
+  document.querySelector('#teamModal')?.classList.toggle('driver-only',teamModalDriverOnly);
   Object.entries(quickCfg()).forEach(([key,cfg])=>{
     const cur=key==='driver'?quickDriverOriginal:currentQuickMember(vId,key);
     const placement=$('#'+cfg.hidden.slice(1).replace(/Id$/,'Mode'));
@@ -4426,6 +4431,7 @@ async function saveQuickTeamLocal(){
             ['nurse','#qtNurseId','Enfermeiro','nurse'],
             ['doctor','#qtDoctorId','Médico','doctor']
           ];
+  if(teamModalDriverOnly)rows.splice(0,rows.length,...rows.filter(r=>r[0]==='driver'));
   const reference=quickDriverReference;
   const selectedDriver=$('#qtDriverId').value;
   const isPermuta=!!reference&&!!selectedDriver&&selectedDriver!=='__REMOVE__'&&
@@ -5954,7 +5960,7 @@ function renderExpressDrivers(){
   $('#expressDriverGrid').querySelectorAll('[data-exp-swap]').forEach(b=>b.onclick=()=>expressSwap(b.dataset.expSwap));
   $('#expressDriverGrid').querySelectorAll('[data-exp-mode]').forEach(b=>b.onclick=()=>expressQuickPermutaMode(b.dataset.expMode,b.dataset.mode));
   $('#expressDriverGrid').querySelectorAll('[data-exp-absent]').forEach(b=>b.onclick=()=>expressAbsent(b.dataset.expAbsent));
-  $('#expressDriverGrid').querySelectorAll('[data-exp-vacant]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.expVacant));
+  $('#expressDriverGrid').querySelectorAll('[data-exp-vacant]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.expVacant,{driverOnly:true}));
 }
 async function expressUseFixed(...args){
   return offline.userAction('Escalar condutor fixo',()=>expressUseFixedLocal(...args));

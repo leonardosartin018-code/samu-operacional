@@ -621,3 +621,7 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #expressPermutaModal #expressPermutaResults.floating{position:static;margin-top:6px;max-height:min(46vh,360px)}
 #expressPermutaModal #expressPermutaResults .autocomplete-result{padding:10px 12px}
 #expressPermutaModal #expressPermutaResults .autocomplete-result b{font-size:.92rem}
+
+/* v60s — janela de equipe só com o condutor */
+#teamModal.driver-only .quick-team-grid{grid-template-columns:1fr}
+#teamModal.driver-only .team-dialog{width:min(480px,94vw)}
