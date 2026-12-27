@@ -418,13 +418,6 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
           notify();
         }
       });
-      for (const callback of committedCallbacks) {
-        try { callback(); }
-        catch (error) {
-          lastError = 'Ação salva localmente. Não foi possível atualizar a tela: ' + error.message;
-          notify();
-        }
-      }
       if (ONLINE_ONLY && committedId) {
         const failure = await sendNow(committedId);
         if (failure) {
@@ -435,6 +428,14 @@ export function createOfflineClient(remote, {onStatus, onChange, onRollback, bef
           return localError(lastError);
         }
       } else queueMicrotask(() => synchronize());
+      // v62: fechar janela / baixar PDF só depois que o servidor confirmou a gravação.
+      for (const callback of committedCallbacks) {
+        try { callback(); }
+        catch (error) {
+          lastError = 'Ação salva localmente. Não foi possível atualizar a tela: ' + error.message;
+          notify();
+        }
+      }
       return result;
     } catch (error) {
       lastError = 'Alteração cancelada: ' + error.message;

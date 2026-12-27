@@ -223,6 +223,17 @@ function canEditOpenShift(){
   }
   return true;
 }
+// v62: no desenho da tela não pode haver alerta nem janela (plantão encerrado = só leitura).
+function canEditQuiet(){return isOperator()&&norm(currentPlantao?.status)==='ABERTO';}
+// v62: offline.userAction devolve {error} em vez de lançar. Falha = false ou {error}.
+function actionFailed(r){
+  if(r===false)return true;
+  if(r&&typeof r==='object'&&r.error){
+    if(/Aguarde a gravação/i.test(String(r.error.message||'')))alert(r.error.message);
+    return true;
+  }
+  return false;
+}
 function setSync(text,type='ok'){
   const local=offline.status();
   if(type==='ok'&&(!local.connected||local.pending)){
@@ -247,7 +258,7 @@ function markOperationalDirty(){
   },2500);
 }
 async function autoSaveScales(){
-  if(scaleAutosaveRunning||!currentPlantao||!canEditOpenShift())return;
+  if(scaleAutosaveRunning||!currentPlantao||!canEditQuiet())return;
   scaleAutosaveRunning=true;
   try{
     if(unsavedOperationalScale||preparedExpressSelections().length||
@@ -286,7 +297,7 @@ function internalNeedsConfirmation(){
 function unsavedRiskMessage({includeOperational=false,includeInternal=false,includeBook=false,action='continuar'}={}){
   const items=[];
   // Com permissão de edição a escala é salva sozinha: não perguntar.
-  const autosave=!!currentPlantao&&canEditOpenShift();
+  const autosave=!!currentPlantao&&canEditQuiet();
   if(includeOperational && !autosave && operationalNeedsConfirmation())items.push('• A ESCALA OPERACIONAL ainda precisa ser CONFIRMADA.');
   if(includeInternal && !autosave && internalNeedsConfirmation())items.push('• A EQUIPE INTERNA ainda precisa ser CONFIRMADA.');
   if(includeBook && unsavedBook)items.push('• O LIVRO possui alterações que ainda não foram salvas.');
@@ -1778,7 +1789,7 @@ async function setDriversPooled(on){
     :'DESLIGAR MODO EXTRAORDINÁRIO?\n\n'+(plan.length?'Voltam para a viatura:\n'+list+'\n\n':'')+(held.length?'Em ocorrência (ficam no revezamento por enquanto): '+held.join(', ')+'\n\n':'')+(blocked.length?'Não voltam agora: '+blocked.join(', ')+'\n\n':'')+'Quem já era do revezamento continua no revezamento.';
   if(!confirm(text))return;
   try{
-    if(plan.length)await offline.userAction(on?'Modo extraordinário: condutores no revezamento':'Modo extraordinário: condutores voltam',async()=>{
+    if(plan.length){const moved=await offline.userAction(on?'Modo extraordinário: condutores no revezamento':'Modo extraordinário: condutores voltam',async()=>{
       for(const {m,v,key} of plan){
         const base=String(m.observacao||'');
         const obs=on
@@ -1794,7 +1805,8 @@ async function setDriversPooled(on){
       }
       return true;
     });
-  }catch(e){alert('Não foi possível mover todos os condutores: '+(e.message||e)+'\n\nAtualize a escala e confira.');}
+    if(actionFailed(moved)){await loadAll(selectedDate());await loadExpressScale().catch(()=>{});return;}}
+  }catch(e){alert('Não foi possível mover todos os condutores: '+(e.message||e)+'\n\nAtualize a escala e confira.');return;}
   const clean=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim();
   const value=(clean+(on?' '+DRIVERS_POOL_TAG:'')).trim()||null;
   const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
@@ -3955,7 +3967,7 @@ function permutaBadgeHtml(m){
   const c=classifyDriverRow(m,scale);
   if(c.state==='permuta')return '<small class="crew-permuta-badge">⇄ permuta de '+esc(professionalNameById(c.scaleRow.profissional_id)||c.scaleRow.nome_referencia||'')+'</small>';
   if(c.state==='extra')return '<small class="crew-permuta-badge is-extra">extra / reforço</small>';
-  if(c.state==='decide'&&canEditOpenShift())return '<button type="button" class="crew-permuta-badge is-pending" data-permuta-review="1">⚠ permuta ou extra? resolver na escala</button>';
+  if(c.state==='decide'&&canEditQuiet())return '<button type="button" class="crew-permuta-badge is-pending" data-permuta-review="1">⚠ permuta ou extra? resolver na escala</button>';
   return '';
 }
 // Condutores de Anápolis fora da escala de hoje que ainda pedem decisão (v59).
@@ -3966,7 +3978,7 @@ function pendingDecisionDrivers(){
 }
 function expressPendingDriversHtml(){
   const onCard=id=>!!id&&scaleRows.some(r=>vehicleByCode(r.codigo_viatura)?.id===id);
-  const rows=canEditOpenShift()?pendingDecisionDrivers().filter(m=>!onCard(m.viatura_id)):[];
+  const rows=canEditQuiet()?pendingDecisionDrivers().filter(m=>!onCard(m.viatura_id)):[];
   if(!rows.length)return '';
   return '<section class="express-pending-drivers" id="expressPendingDrivers"><b>⚠ Condutor fora da escala de hoje: é permuta ou extra?</b>'+
     rows.map(m=>'<div class="express-pending-row" data-exp-pending-vehicle="'+esc(m.viatura_id||'')+'"><span><strong>'+
@@ -4077,7 +4089,7 @@ async function reviewDriverPermutas({force=false,interactive=!scaleAutosaveRunni
         if(error)throw error;
         return true;
       });
-      if(ok!==false){changed=true;Object.assign(m,update);if(notice)alert(notice);}
+      if(!actionFailed(ok)){changed=true;Object.assign(m,update);if(notice)alert(notice);}
     }
   }catch(error){alert('Não foi possível conferir as permutas: '+(error.message||error));}
   finally{driverPermutaReviewBusy=false;}
@@ -4202,7 +4214,7 @@ function renderDoctorScale(){
   const list=$('#doctorScaleList');
   if(!list)return;
   const rows=doctorScaleRows();
-  const editable=canEditOpenShift();
+  const editable=canEditQuiet();
   list.innerHTML=rows.length?rows.map(m=>{
     const previsto=norm(m.status)==='PREVISTO';
     return '<div class="doctor-scale-row'+(previsto?' is-previsto':'')+'"><b>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+
@@ -5941,7 +5953,7 @@ function expressCard(r){
   const person=current||st.previsto||null;
   const currentName=current?displayName(current.profissionais):st.previsto?(displayName(st.previsto.profissionais)||st.previsto.nome_snapshot||'—'):'';
   const isFixed=st.state==='fixed',permuta=st.state==='permuta'&&!!current;
-  const editable=canEditOpenShift();
+  const editable=canEditQuiet();
   const open=isOperator()&&norm(currentPlantao?.status)==='ABERTO';
   const anapolisSeat=!!v&&isAnapolisVehicle(v)&&editable;
   const scaleNow=current&&editable?cachedDriverScale():null;
@@ -6001,7 +6013,7 @@ async function expressQuickPermutaMode(rowId,mode){
       return true;
     });
   }catch(e){return alert('Não foi possível alterar: '+(e.message||e));}
-  if(ok===false)return;
+  if(actionFailed(ok))return;
   markOperationalDirty();
   await loadAll(selectedDate());await loadExpressScale();
 }
@@ -6060,7 +6072,9 @@ document.addEventListener('click',e=>{
   });
 });
 async function expressUseFixed(...args){
-  return offline.userAction('Escalar condutor fixo',()=>expressUseFixedLocal(...args));
+  const r=await offline.userAction('Escalar condutor fixo',()=>expressUseFixedLocal(...args));
+  await autoOffDriversPool().catch(()=>{});
+  return r;
 }
 async function expressUseFixedLocal(rowId){
   if(!canEditOpenShift())return;
@@ -6640,7 +6654,7 @@ function renderExpressSavedList(rows,role){
   });
   if(!list.length){box.innerHTML='';return;}
   const busy=busyVehicleByPerson();
-  const editable=canEditOpenShift();
+  const editable=canEditQuiet();
   const vehiclesForRole=expressFixedVehicles(role);
   box.innerHTML='<div class="express-saved-title">Escalados ('+list.length+')</div><div class="selected-chips express-saved-grid">'+list.map(m=>{
     const name=displayName(m.profissionais)||m.nome_snapshot||'—';
@@ -9693,7 +9707,7 @@ function groupRestorableRows(key){
   return activeTeamRows().filter(m=>rotationGroupKeyOf(m)===key&&previousFixedVehicle(m));
 }
 function groupRotationButtonsHtml(key){
-  if(!canEditOpenShift())return '';
+  if(!key||!canEditQuiet())return '';
   const fixed=groupFixedRows(key).length,back=groupRestorableRows(key).length;
   return (fixed?'<button type="button" class="group-rotation-btn" data-group-rotate="'+key+'">↻ TODOS EM REVEZAMENTO ('+fixed+')</button>':'')+
     (back?'<button type="button" class="group-restore-btn" data-group-restore="'+key+'">↩ VOLTAR AO NORMAL ('+back+')</button>':'');
@@ -9707,7 +9721,13 @@ function sameSeatRole(m,key){
   if(key==='USB_TECNICO')return r==='tech'||r==='nurse';
   return r==='nurse';
 }
+let groupRotationBusy=false;
 async function applyGroupRotation(key,restore){
+  if(groupRotationBusy)return;
+  groupRotationBusy=true;
+  try{return await applyGroupRotationInner(key,restore);}finally{groupRotationBusy=false;}
+}
+async function applyGroupRotationInner(key,restore){
   if(!canEditOpenShift())return;
   const busy=busyVehicleByPerson();
   const label=GROUP_ROTATION_LABELS[key]||key;
@@ -9735,7 +9755,7 @@ async function applyGroupRotation(key,restore){
   try{
     await offline.userAction(restore?'Voltar ao normal ('+label+')':'Todos em revezamento ('+label+')',async()=>{
       for(const {m,v} of plan){
-        const prevObs=restore?String(m.observacao||'').replace(/\[POOL-ANTES:/gi,'[POOL-FEITO:'):m.observacao;
+        const prevObs=restore?String(m.observacao||'').replace(/\[POOL-ANTES:/gi,'[POOL-FEITO:').replace(/\[ANTES-REV:/gi,'[REV-FEITO:'):m.observacao;
         const obs=(prevObs?prevObs+'\n':'')+rotationStamp()+(restore
           ?' Voltou do revezamento para '+(v.nome||v.codigo)+'.'
           :' Fixo em '+(v?.nome||'viatura')+' → revezamento '+type+' [ANTES-REV:'+(v?.id||'')+']');
@@ -9756,7 +9776,10 @@ async function applyGroupRotation(key,restore){
 }
 // v60w: condutores de USA e USB de volta ao normal → modo extraordinário desliga sozinho.
 async function autoOffDriversPool(){
-  if(!driversPooled()||groupRestorableRows('USA_CONDUTOR').length||groupRestorableRows('USB_CONDUTOR').length)return;
+  if(!driversPooled())return;
+  // v62: desliga quando nenhum condutor que era FIXO continua no revezamento esperando voltar (marcas ainda abertas).
+  const waiting=activeTeamRows().some(m=>teamRoleKey(m)==='driver'&&isRotationMember(m)&&/\[(?:POOL-ANTES|ANTES-REV):/i.test(String(m.observacao||'')));
+  if(waiting)return;
   const value=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim()||null;
   const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
   if(error)return;

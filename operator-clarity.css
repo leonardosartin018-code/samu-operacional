@@ -677,3 +677,22 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .regional-card-btns button{min-height:44px;margin:0!important;width:100%}
 @media (max-width:640px){.exp-more-menu{right:-4px;min-width:200px}}
 #expressDriverGrid .express-vehicle-section,#expressDriverGrid .express-driver-card{overflow:visible!important}
+
+/* v62 (27/12): avaliação completa — textos de explicação fora, toque de 44 px no celular, foco visível */
+.top-sub,#rotationRuleHelp,.book-flow,.history-context-note,.early-exit-explainer,.occ-effort-intro,.occ-crew-correct-intro,.occ-number-correct-intro,.bulk-rotation-intro,.bulk-rotation-warning{display:none!important}
+@media (pointer:coarse){
+  .vehicle-card .crew-edit-pencil{height:44px!important;min-height:44px!important;min-width:44px!important}
+  :is(#vehicles,#regionalGrid) .vehicle-card .qth-btn,
+  :is(#vehicles,#regionalGrid) .vehicle-card .card-secondary-actions>button,
+  :is(#vehicles,#regionalGrid) .vehicle-card .card-return-action,
+  :is(#vehicles,#regionalGrid) .vehicle-card .arrive-btn,
+  :is(#vehicles,#regionalGrid) .vehicle-card .status-strip button,
+  :is(#vehicles,#regionalGrid) .vehicle-card:not(.status-base) .status-strip button,
+  :is(#vehicles,#regionalGrid) .vehicle-card .victim-destination-btn,
+  .manual-rotation-actions button,.avisos-bar .btn,.avisos-panel-head .btn,.aviso-item.compact .aviso-actions .btn,
+  .group-rotation-btn,.group-restore-btn,.tg-resend-btn,.exp-more>summary{min-height:44px!important}
+  .manual-rotation-actions button{min-width:44px!important;opacity:1}
+  .exp-more>summary{min-width:44px!important}
+}
+:is(button,a,select,input,textarea,summary,[tabindex]):focus-visible{outline:3px solid #2f6fb0!important;outline-offset:2px!important}
+.rq-role{font-size:11px!important}
