@@ -1742,16 +1742,67 @@ function driverScopeForMember(m){
    sobrarem pelo menos 2 condutores livres na base, para manter duas USA em QRV. */
 const DRIVERS_POOL_TAG='[CONDUTORES-JUNTOS]',DRIVERS_POOL_MIN=2;
 function driversPooled(){return String(currentPlantao?.obs_revezamento||'').includes(DRIVERS_POOL_TAG);}
+/* v60u: ligar o modo põe no revezamento os condutores FIXOS das USA e USB de Anápolis
+   (marca [POOL-ANTES:viatura] na observação). Desligar devolve cada um à sua viatura;
+   quem já era do revezamento antes continua no revezamento. Em ocorrência: fica como está no desligar. */
+function poolDriverPlan(on){
+  const busy=busyVehicleByPerson();
+  const name=m=>displayName(m.profissionais)||m.nome_snapshot||'—';
+  const plan=[],held=[],blocked=[];
+  if(on){
+    for(const key of ['USA_CONDUTOR','USB_CONDUTOR'])
+      for(const m of groupFixedRows(key))plan.push({m,v:vehicleById(m.viatura_id),key,busy:busy.has(m.profissional_id)});
+  }else{
+    const taken=new Set();
+    for(const m of activeTeamRows()){
+      if(teamRoleKey(m)!=='driver'||!isRotationMember(m))continue;
+      const marks=[...String(m.observacao||'').matchAll(/\[POOL-ANTES:([0-9a-f-]{36})\]/gi)];
+      if(!marks.length)continue;
+      const v=vehicleById(marks[marks.length-1][1]);
+      if(!v)continue;
+      if(busy.has(m.profissional_id)){held.push(name(m));continue;}
+      const occupied=activeTeamRows().some(x=>x.id!==m.id&&x.viatura_id===v.id&&!isRotationMember(x)&&teamRoleKey(x)==='driver');
+      if(occupied||taken.has(v.id)){blocked.push(name(m)+' (a '+(v.nome||v.codigo)+' já tem condutor)');continue;}
+      taken.add(v.id);plan.push({m,v});
+    }
+  }
+  return {plan,held,blocked,name};
+}
 async function setDriversPooled(on){
   if(!isOperator()||!currentPlantao?.id)return;
   if(!canEditOpenShift())return alert('Reabra o plantão para mudar o modo do revezamento.');
-  if(on&&!confirm('LIGAR MODO EXTRAORDINÁRIO?\n\nCondutores de USA e de USB em revezamento passam a concorrer em TODAS as viaturas (USA e USB).\n\nO sistema vai alertar sempre que um empenho deixar menos de '+DRIVERS_POOL_MIN+' condutores livres na base, para manter duas USA em QRV.\n\nUse só quando faltar condutor.'))return;
+  const {plan,held,blocked,name}=poolDriverPlan(on);
+  const list=plan.map(({m,v,busy})=>on?'• '+name(m)+' (sai da '+(v?.nome||'viatura')+')'+(busy?' — em ocorrência, entra na fila ao voltar':''):'• '+name(m)+' → volta fixo na '+(v.nome||v.codigo)).join('\n');
+  const text=on
+    ?'LIGAR MODO EXTRAORDINÁRIO?\n\nCondutores de USA e USB passam a concorrer em TODAS as viaturas.\n\n'+(plan.length?'Saem do FIXO e vão para o revezamento:\n'+list+'\n\n':'')+'Ao desligar, cada um volta para a sua viatura.\nAlerta se ficarem menos de '+DRIVERS_POOL_MIN+' condutores livres na base.'
+    :'DESLIGAR MODO EXTRAORDINÁRIO?\n\n'+(plan.length?'Voltam para a viatura:\n'+list+'\n\n':'')+(held.length?'Em ocorrência (ficam no revezamento por enquanto): '+held.join(', ')+'\n\n':'')+(blocked.length?'Não voltam agora: '+blocked.join(', ')+'\n\n':'')+'Quem já era do revezamento continua no revezamento.';
+  if(!confirm(text))return;
+  try{
+    if(plan.length)await offline.userAction(on?'Modo extraordinário: condutores no revezamento':'Modo extraordinário: condutores voltam',async()=>{
+      for(const {m,v,key} of plan){
+        const base=String(m.observacao||'');
+        const obs=on
+          ?(base?base+'\n':'')+rotationStamp()+' Modo extraordinário: fixo em '+(v?.nome||'viatura')+' → revezamento [POOL-ANTES:'+(v?.id||'')+']'
+          :base.replace(/\[POOL-ANTES:/gi,'[POOL-FEITO:')+'\n'+rotationStamp()+' Modo extraordinário desligado: voltou para '+(v.nome||v.codigo)+'.';
+        const type=on?key.slice(0,3):null;
+        const patch=on
+          ?{tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,grupo_revezamento:key,revezamento_tipo_viatura:type,observacao:obs,
+            ordem_inicial:m.ordem_inicial??(Number.isFinite(Number(v?.ordem_exibicao))?Number(v.ordem_exibicao):null)}
+          :{tipo_escala:'FIXO EM VIATURA',viatura_id:v.id,viatura_snapshot:v.nome,grupo_revezamento:null,revezamento_tipo_viatura:null,observacao:obs};
+        const {data,error}=await supabase.from('equipe_plantao').update(patch).eq('id',m.id).eq('status','ATIVO').select('id').maybeSingle();
+        if(error||!data)throw error||new Error('A escala de '+name(m)+' foi alterada. Atualize e tente de novo.');
+      }
+      return true;
+    });
+  }catch(e){alert('Não foi possível mover todos os condutores: '+(e.message||e)+'\n\nAtualize a escala e confira.');}
   const clean=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim();
   const value=(clean+(on?' '+DRIVERS_POOL_TAG:'')).trim()||null;
   const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
   if(error)return alert('Não foi possível mudar o modo: '+error.message);
   currentPlantao={...currentPlantao,obs_revezamento:value};
-  renderAll();
+  await loadAll(selectedDate());
+  await loadExpressScale().catch(()=>{});
+  await refreshBookProjection().catch(()=>{});
 }
 // Condutores livres na base (Anápolis): fixos de viatura na base e do revezamento, fora de ocorrência.
 function freeDriversAtBase(excludeIds=[]){
