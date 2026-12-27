@@ -6603,7 +6603,21 @@ async function confirmExpressLocal(opts={}){
   const auto=opts?.auto===true;
   if(!canEditOpenShift())return;
   const prepared=preparedExpressSelections().filter(item=>!opts?.role||item.role===opts.role);
-  if(!prepared.length)return;
+  if(!prepared.length){
+    // v60m: condutores/médicos já gravam a cada clique. Sem enfermagem na prévia,
+    // confirmar é só registrar a confirmação — antes saía sem fazer nada e o
+    // "Escala operacional alterada, sem confirmação" travava o encerramento.
+    if(opts?.role||!currentPlantao)return;
+    if(!auto||!currentPlantao.escala_operacional_confirmada_em){
+      const now=new Date().toISOString(),by=profile?.nome||session?.user?.email||'OPERADOR';
+      const {error}=await supabase.from('plantoes').update({escala_operacional_confirmada_em:now,escala_operacional_confirmada_por:by}).eq('id',currentPlantao.id);
+      if(error){alert('Erro ao confirmar escala: '+error.message);return;}
+      currentPlantao={...currentPlantao,escala_operacional_confirmada_em:now,escala_operacional_confirmada_por:by};
+    }
+    clearOperationalDirty();
+    renderScaleConfirmationStates();
+    return;
+  }
   try{
     if(!validateExpressSelections(prepared))return;
   }catch(e){alert('Verifique a seleção de profissionais: '+(e.message||e));return}
@@ -8053,7 +8067,7 @@ function shiftClosingPending(){
     }
   }
   if(unsavedBook)pending.push({key:'book',label:'Livro com alterações não salvas',page:'book',target:'saveBookBtn',action:'Ir para salvar'});
-  if(operationalNeedsConfirmation())pending.push({key:'operational',label:unsavedOperationalScale?'Escala operacional alterada, sem confirmação':'Escala operacional ainda não confirmada',page:'team',scope:'operational',target:'confirmExpressBtn',action:'Ir para confirmar'});
+  if(operationalNeedsConfirmation())pending.push({key:'operational',label:unsavedOperationalScale?'Escala operacional alterada, sem confirmação':'Escala operacional ainda não confirmada',page:'team',scope:'operational',target:'confirmExpressBtn',action:preparedExpressSelections().length?'Ir para confirmar':'Confirmar agora'});
   if(internalNeedsConfirmation())pending.push({key:'internal',label:unsavedInternalScale?'Serviço interno ainda salvando':'Serviço interno ainda não preenchido (rádio, TARM, sanitárias, lavadores)',page:'team',scope:'internal',target:'teamInternalEditor',action:'Ir para preencher'});
   return pending;
 }
@@ -8065,6 +8079,13 @@ function renderShiftClosingPending(){
 }
 function resolveShiftClosingPending(key){
   const item=shiftClosingPending().find(p=>p.key===key);if(!item)return;
+  // v60m: escala operacional sem enfermagem pendente confirma ali mesmo, sem sair da janela.
+  if(key==='operational'&&!preparedExpressSelections().length&&canEditOpenShift()){
+    const btn=document.querySelector('[data-resolve-closing="operational"]');
+    if(btn){btn.disabled=true;btn.textContent='Confirmando...';}
+    confirmExpress().catch(e=>alert(e.message||e)).finally(()=>{renderShiftClosingPending();updateShiftTransitionButtons();});
+    return;
+  }
   closeModal('shiftTransitionModal');
   if(item.draft){$('#'+item.draft)?.querySelector('input,select,textarea,button')?.focus();return;}
   // Navigate to the existing fields without reloading or discarding their draft values.
