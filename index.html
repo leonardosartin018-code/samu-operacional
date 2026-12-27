@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-60o">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-60p">
 </head>
 <body>
 
@@ -953,23 +953,22 @@
     </div>
     <div id="expressPermutaTitular" class="assign-person"></div>
     <fieldset class="express-permuta-mode-field express-permuta-mode-top">
-      <legend>Como ele fica no serviço?</legend>
+      <legend>Modo</legend>
       <input id="expressPermutaMode" type="hidden" value="">
       <div id="expressPermutaModeButtons" class="express-permuta-mode-buttons" role="group" aria-label="Fixo na viatura ou revezamento">
-        <button type="button" class="express-permuta-mode-btn" data-permuta-mode="FIXO" aria-pressed="false">FIXO NA VIATURA</button>
+        <button type="button" class="express-permuta-mode-btn" data-permuta-mode="FIXO" aria-pressed="false">FIXO</button>
         <button type="button" class="express-permuta-mode-btn" data-permuta-mode="REVEZAMENTO" aria-pressed="false">REVEZAMENTO</button>
       </div>
     </fieldset>
     <div class="form-grid">
       <label class="full"><span id="expressPermutaPersonLabel">Quem está substituindo</span>
         <div class="autocomplete-shell">
-          <input id="expressPermutaSearch" autocomplete="off" placeholder="Digite 3 letras do nome do condutor">
+          <input id="expressPermutaSearch" autocomplete="off" placeholder="Clique ou digite o nome">
           <input id="expressPermutaProId" type="hidden">
           <div id="expressPermutaResults" class="autocomplete-results floating"></div>
         </div>
       </label>
     </div>
-    <div class="team-modal-note">O Livro só registra a permuta quando o titular está fora de serviço no plantão.</div>
     <div class="modal-actions">
       <button class="btn" data-close-modal="expressPermutaModal">Cancelar</button>
       <button id="removeExpressDriverBtn" class="btn danger hidden" type="button">DESESCALAR CONDUTOR</button>
@@ -1052,6 +1051,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-60o"></script>
+<script type="module" src="./app.js?v=20261130-offline-60p"></script>
 </body>
 </html>

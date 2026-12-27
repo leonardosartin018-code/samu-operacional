@@ -6027,8 +6027,9 @@ function updateExpressPermutaModeLabels(){
   const pro=professionals.find(p=>p.id===$('#expressPermutaProId').value);
   const name=pro?(displayName(pro)||pro.nome_completo):'';
   const fixed=$('#expressPermutaModeButtons [data-permuta-mode="FIXO"]'),rot=$('#expressPermutaModeButtons [data-permuta-mode="REVEZAMENTO"]');
-  if(fixed)fixed.textContent=name?name+' fica FIXO na '+(v.nome||r.codigo_viatura):'FIXO NA '+(v.nome||r.codigo_viatura);
-  if(rot)rot.textContent=name?name+' vai para o REVEZAMENTO '+type:'REVEZAMENTO '+type;
+  // v60p: só FIXO / REVEZAMENTO, sem frase (pedido do Leonardo: menos texto).
+  if(fixed)fixed.textContent='FIXO';
+  if(rot)rot.textContent='REVEZAMENTO';
 }
 function expressSwap(rowId,editing=false){
   if(!canEditOpenShift())return;
