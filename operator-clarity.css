@@ -725,3 +725,7 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .vehicle-card .card-more-menu .status-strip{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin:0}
 .vehicle-card .card-more-menu .status-strip button{flex:1 1 70px;min-height:40px!important}
 @media (pointer:coarse){.vehicle-card .card-more>summary,.vehicle-card .card-more-menu>button,.vehicle-card .card-more-menu .status-strip button{min-height:44px!important}}
+/* v63b (27/12): USA na base com fundo #EBECF0 para diferenciar da USB (pedido do Leonardo) */
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa,
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa:is(.readiness-complete,.readiness-partial,.readiness-empty){--state-bg:#EBECF0;background:#EBECF0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa .crew-slot{background:#fff!important}
