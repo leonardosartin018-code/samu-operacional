@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-63d">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-64">
 </head>
 <body>
 
@@ -144,7 +144,11 @@
             <h2>Bases descentralizadas</h2>
             <p>Sequência por distância: cada base seguinte é a mais próxima da anterior, entre as restantes. Referências rodoviárias, não tempo de chegada nem ordem obrigatória de despacho.</p>
           </div>
-          <span class="regional-integrated-badge">VISÃO ÚNICA</span>
+          <div class="regional-head-actions">
+            <span class="regional-integrated-badge">VISÃO ÚNICA</span>
+            <button id="baseDayBtn" type="button" class="base-day-btn" aria-haspopup="dialog"><span aria-hidden="true">📲</span> EQUIPE DO DIA</button>
+            <span id="baseDaySummary" class="base-day-summary" aria-live="polite"></span>
+          </div>
         </div>
         <div id="regionalOverview" class="regional-overview"></div>
         <div id="regionalGrid" class="regional-grid"></div>
@@ -182,7 +186,7 @@
       </div>
 
       <section class="section cockpit-coverage-guide" aria-label="Guia para consulta de cobertura entre bases">
-        <details class="regional-coverage-details"><summary>Guia de cobertura entre bases — abrir</summary><section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section></details>
+        <details class="regional-coverage-details"><summary>Guia de cobertura • SAMU e Bombeiros — abrir</summary><section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section></details>
       </section>
     </section>
 
@@ -839,6 +843,25 @@
   </div>
 </div>
 
+<div id="baseDayModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="baseDayTitle">
+  <div class="dialog base-day-dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-kicker">BASES DESCENTRALIZADAS • TELEGRAM</div><h2 id="baseDayTitle">Equipe do dia</h2></div>
+      <button class="icon-close" type="button" data-close-modal="baseDayModal" aria-label="Fechar">×</button>
+    </div>
+    <div id="baseDayBody" class="base-day-body"></div>
+    <div class="base-day-actions">
+      <button id="baseDayAsk" type="button" class="secondary">PEDIR DE NOVO NO TELEGRAM</button>
+    </div>
+    <section class="base-day-scale" aria-labelledby="baseDayScaleTitle">
+      <h3 id="baseDayScaleTitle">Escala da Central para as bases</h3>
+      <label for="baseDayDoctors">Médico(s) regulador(es)</label>
+      <textarea id="baseDayDoctors" rows="2" autocomplete="off" placeholder="Ex.: Dr. Fulano (até 19h) • Dra. Beltrana…"></textarea>
+      <div class="base-day-radios">Rádio-operador(es): <b id="baseDayRadios"></b></div>
+      <div class="base-day-send"><button id="baseDaySendScale" type="button">ENVIAR ESCALA ÀS BASES</button><span id="baseDaySent"></span></div>
+    </section>
+  </div>
+</div>
 <div id="victimDestinationModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="victimDestinationTitle">
   <div class="dialog victim-destination-dialog">
     <div class="dialog-head">
@@ -1051,6 +1074,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-63d"></script>
+<script type="module" src="./app.js?v=20261130-offline-64"></script>
 </body>
 </html>

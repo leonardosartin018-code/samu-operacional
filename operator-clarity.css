@@ -756,3 +756,88 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 @media (pointer:coarse){#expressDriverGrid .exp-actions>button{min-height:44px;font-size:.8rem}}
 @media (max-width:420px){#expressDriverGrid .exp-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){#expressDriverGrid .exp-actions>button{transition:none}}
+
+/* v64 — acionamento: quem NÃO recebeu fica tão visível quanto quem atrasou o CIENTE */
+.tg-chip.fail{background:#fee2e2;border:2px solid #b91c1c;color:#7f1d1d}
+.tg-resend-btn{border-color:#1d4ed8}
+.tg-resend-btn:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.tg-chip.late{animation:none}}
+
+/* v64 — contraste WCAG 2.2 (auditoria): texto ≥4,5:1, borda de controle ≥3:1 */
+.exp-person.muted strong{color:#5d6b78}
+#expressDriverGrid .exp-actions button{border-color:#8a9bab}
+.vehicle-card .card-more>summary{border-color:#8a9bab}
+#expressDriverGrid .exp-actions button.is-due{background:#fee2e2;border-color:#b91c1c;color:#7f1d1d}
+.exp-seg button:disabled{cursor:not-allowed;opacity:.75}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
+/* v64 — Equipe do dia das bases (Telegram) */
+.regional-head-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.base-day-btn{min-height:40px;padding:0 14px;border:1px solid #1e3a5f;border-radius:8px;background:#fff;color:#1e3a5f;font-weight:800;font-size:.85rem;cursor:pointer;touch-action:manipulation}
+.base-day-btn:hover{background:#eef3f8}
+.base-day-btn:focus-visible,.bd-conf-row button:focus-visible,.base-day-dialog button:focus-visible,#baseDayDoctors:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.base-day-summary{font-size:.82rem;color:#33475b;font-variant-numeric:tabular-nums}
+.base-day-summary .bd-warn,.bd-conf-title{color:#b45309;font-weight:800}
+.base-day-dialog{max-width:860px;width:min(860px,96vw)}
+.base-day-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;max-height:52vh;overflow:auto;overscroll-behavior:contain;padding:2px}
+.bd-base{border:1px solid #c2ced9;border-radius:10px;padding:10px 12px;background:#fff}
+.bd-base-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.bd-base-head h3{margin:0;font-size:.95rem;color:#14212b;flex:1;min-width:0;overflow-wrap:anywhere}
+.bd-count{font-weight:800;font-variant-numeric:tabular-nums;color:#b45309}
+.bd-count.full{color:#15803d}
+.bd-group{font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:999px;border:1px solid}
+.bd-group.on{color:#15803d;border-color:#15803d;background:#f0fdf4}
+.bd-group.off{color:#5d6b78;border-color:#8a9bab;background:#f6f8fa}
+.bd-vtr{margin-top:6px}
+.bd-vtr-name{font-weight:800;font-size:.82rem;color:#1e3a5f}
+.bd-vtr ul{list-style:none;margin:2px 0 0;padding:0}
+.bd-vtr li{display:flex;gap:6px;align-items:baseline;font-size:.84rem;padding:2px 0;border-bottom:1px dashed #e3e9ef}
+.bd-role{min-width:92px;font-size:.72rem;font-weight:800;color:#5d6b78}
+.bd-name{flex:1;min-width:0;overflow-wrap:anywhere;color:#14212b}
+.bd-vtr li.miss .bd-name{color:#b45309;font-weight:800}
+.bd-vtr li.miss .bd-name::before{content:"⏳ "}
+.bd-vtr li.ok .bd-name::before{content:"✅ "}
+.bd-src{font-size:.7rem;color:#5d6b78}
+.bd-conf{margin-top:8px;border-top:1px solid #fcd34d;padding-top:6px}
+.bd-conf-row{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:.8rem;padding:3px 0}
+.bd-conf-row button{min-height:32px;padding:0 10px;border:1px solid #15803d;border-radius:6px;background:#fff;color:#15803d;font-weight:800;cursor:pointer}
+.bd-empty{color:#5d6b78}
+.base-day-actions{display:flex;justify-content:flex-end;margin:10px 0}
+.base-day-scale{border-top:1px solid #c2ced9;padding-top:10px}
+.base-day-scale h3{margin:0 0 6px;font-size:.95rem}
+.base-day-scale label{display:block;font-weight:800;font-size:.8rem;color:#33475b}
+#baseDayDoctors{width:100%;font:inherit;padding:6px 8px;border:1px solid #8a9bab;border-radius:6px;resize:vertical}
+.base-day-radios{margin:6px 0;font-size:.85rem}
+.base-day-send{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#baseDaySent{font-size:.8rem;color:#15803d;font-weight:700}
+.base-day-dialog button:disabled{opacity:.55;cursor:not-allowed}
+
+/* v64 — Guia de cobertura: aba Bombeiros (CBMGO) */
+.coverage-mode-tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.coverage-mode-btn{min-height:40px;padding:0 14px;border:1px solid #8a9bab;border-radius:8px;background:#fff;color:#33475b;font-weight:800;font-size:.82rem;cursor:pointer;touch-action:manipulation}
+.coverage-mode-btn.active{background:#1e3a5f;border-color:#1e3a5f;color:#fff}
+.coverage-mode-btn:focus-visible,.cbm-tel:focus-visible,.cbm-wa:focus-visible,#cbmCity:focus-visible,.cbm-more summary:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+#cbmCity{min-height:40px;width:min(360px,100%);font:inherit;padding:0 10px;border:1px solid #8a9bab;border-radius:8px}
+.cbm-list{display:grid;gap:10px}
+.cbm-sub{font-size:.75rem;font-weight:800;color:#5d6b78;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+.cbm-unit{border:1px solid #c2ced9;border-left:5px solid #c2410c;border-radius:10px;padding:10px 12px;background:#fff}
+.cbm-unit.ref{border-left-color:#c2410c;background:#fff7ed}
+.cbm-unit.near{border-left-color:#8a9bab}
+.cbm-unit.cob{border-left-color:#1e3a5f}
+.cbm-unit-head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.cbm-unit-head b{color:#14212b;font-size:.95rem}
+.cbm-city{color:#5d6b78;font-size:.82rem}
+.cbm-tag{margin-left:auto;font-size:.72rem;font-weight:800;color:#33475b;font-variant-numeric:tabular-nums}
+.cbm-tag.ref{color:#9a3412}
+.cbm-phones{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.cbm-phone{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:.84rem}
+.cbm-tel{display:inline-flex;align-items:center;min-height:36px;padding:0 10px;border:1px solid #15803d;border-radius:8px;color:#14532d;font-weight:800;text-decoration:none;font-variant-numeric:tabular-nums;background:#f0fdf4}
+.cbm-phone:not(.operacional) .cbm-tel{border-color:#8a9bab;color:#33475b;background:#fff}
+.cbm-rot{color:#33475b;min-width:0;overflow-wrap:anywhere}
+.cbm-wa{font-size:.78rem;font-weight:800;color:#166534}
+.cbm-flag{font-size:.72rem;font-weight:800;color:#b45309}
+.cbm-pai{font-size:.8rem;color:#9a3412;font-weight:700;margin-top:4px}
+.cbm-more{margin-top:6px}
+.cbm-more summary{cursor:pointer;font-size:.8rem;font-weight:800;color:#33475b}

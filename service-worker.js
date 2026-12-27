@@ -1,4 +1,4 @@
-const CACHE_NAME = 'samu-shell-20261130-63d';
+const CACHE_NAME = 'samu-shell-20261130-64';
 const SHELL = [
   './crew-reorganization.js',
   './address-conflicts.js',
@@ -6,7 +6,7 @@ const SHELL = [
   './operator-theme.css', './operator-clarity.css', './operator-panels.js', './index.html', './styles.css', './offline.css', './app.js',
   './occurrence-time-editor.js', './shift-manual-lifecycle.js', './regional-whatsapp-import.js', './names-review.js', './professional-functions.js', './monthly-roster-match.js', './offline-store.js', './offline-query.js', './offline-schema.js',
   './offline-client.js', './offline-sync.js', './driver-permuta.js', './offline-rpc.js', './offline-shell.js', './offline-ui.js',
-  './regulation-import.js', './victim-destination-rules.js',
+  './regulation-import.js', './victim-destination-rules.js', './bombeiros-goias.js',
   './samu-report-download.js', './samu-report-structure.js', './agravos-classifier.js', './naturezas-samu.js', './rotation-weight-rules.js',
   './vendor/supabase-2.119.2.js', './vendor/jspdf-2.5.2.js',
   './vendor/jspdf-autotable-3.8.4.js', './vendor/html2canvas-1.4.1.js',

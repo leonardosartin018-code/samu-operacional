@@ -280,7 +280,7 @@ function markInternalDirty(root){
   renderScaleConfirmationStates();
   clearTimeout(internalAutosaveTimer);
   internalAutosaveTimer=setTimeout(()=>{
-    if(!currentPlantao||!canEditOpenShift()||scaleAutosaveRunning)return;
+    if(!currentPlantao||!canEditQuiet()||scaleAutosaveRunning)return;
     confirmInternalTeam(internalAutosaveRoot,{auto:true});
   },1000);
 }
@@ -1511,7 +1511,7 @@ async function loadOccurrenceConfirmations(ids){
 }
 const telegramSending=new Set();
 function telegramConfirmationsHtml(o){
-  const rows=occurrenceConfirmations.filter(c=>c.ocorrencia_id===o.id);
+  const rows=occurrenceConfirmations.filter(c=>c.ocorrencia_id===o.id&&norm(c.status)!=='RETIRADO');
   // v59: sem registro de envio, o card avisa e oferece enviar de novo.
   if(!rows.length){
     if(norm(o.status)!=='EM OCORRENCIA')return '';
@@ -1520,16 +1520,19 @@ function telegramConfirmationsHtml(o){
       (isOperator()?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'">ENVIAR AGORA</button>':'')+'</div>';
   }
   const late=c=>!c.confirmado_em&&Date.now()-Date.parse(c.enviado_em||0)>120000;
+  const mins=c=>Math.max(0,Math.floor((Date.now()-Date.parse(c.enviado_em||0))/60000));
   const chip=c=>{
     const st=norm(c.status);
-    const icon=c.confirmado_em?'✅ '+fmtTime(c.confirmado_em):st==='SEM TELEGRAM'?'sem Telegram':st==='ERRO'?'⚠️ falhou':st==='SEM ADMIN'?'falta o administrador':'⏳';
+    const icon=c.confirmado_em?'✅ '+fmtTime(c.confirmado_em):st==='SEM TELEGRAM'?'⚠️ sem Telegram':st==='ERRO'?'⚠️ não recebeu':st==='SEM ADMIN'?'falta o administrador':late(c)?'⏳ '+mins(c)+' min':'⏳';
     const cls=c.confirmado_em?'ok':(st==='ENVIADO'||st==='ENVIANDO')?(late(c)?'late':'wait'):'fail';
     return '<span class="tg-chip '+cls+'" title="'+esc(c.status||'')+'">'+esc(c.nome_snapshot||'—')+' '+icon+'</span>';
   };
   const test=rows.some(c=>c.teste)?'<span class="tg-test">TESTE</span>':'';
-  return '<div class="occ-telegram" aria-label="Confirmação pelo Telegram"><span class="tg-label">📱 CIENTE</span>'+test+rows.map(chip).join('')+'</div>';
+  const resend=isOperator()&&norm(o.status)==='EM OCORRENCIA'&&rows.some(c=>!c.confirmado_em&&(norm(c.status)==='ERRO'||late(c)))
+    ?(telegramSending.has(o.id)?'<span class="tg-chip wait">reenviando…</span>':'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'" data-tg-reenviar="1">REENVIAR</button>'):'';
+  return '<div class="occ-telegram" aria-label="Confirmação pelo Telegram"><span class="tg-label">📱 CIENTE</span>'+test+rows.map(chip).join('')+resend+'</div>';
 }
-async function notifyCrewTelegram(occurrenceId){
+async function notifyCrewTelegram(occurrenceId,extra={}){
   // v59: a ocorrência pode ainda estar sendo gravada quando o envio começa
   // (o robô responde "não encontrada"). Tenta de novo algumas vezes.
   telegramSending.add(occurrenceId);renderAll();
@@ -1538,9 +1541,13 @@ async function notifyCrewTelegram(occurrenceId){
     for(let i=0;i<waits.length;i++){
       if(waits[i])await new Promise(r=>setTimeout(r,waits[i]));
       try{
-        const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId}});
+        const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId,...extra}});
         if(error)throw error;
         if(data?.ok===false&&/não encontrada/i.test(data?.motivo||''))throw new Error(data.motivo);
+        // v64: o rádio vê na hora quem ficou sem receber.
+        const faltou=[...(data?.sem_telegram||[]),...(data?.erros||[])];
+        if(data?.ok===false)setSync('Acionamento pelo Telegram: '+(data.motivo||'não enviado'),'warn');
+        else if(faltou.length)setSync('Telegram: não receberam — '+faltou.join(', ')+'. Avise pelo rádio.','warn');
         break;
       }catch(e){
         if(i===waits.length-1)console.warn('Acionamento pelo Telegram',e);
@@ -1556,7 +1563,8 @@ async function notifyCrewTelegram(occurrenceId){
 async function notifyQtaTelegram(occurrenceId){
   try{
     const {data,error}=await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:occurrenceId,aviso:'QTA'}});
-    if(error||data?.ok===false)console.warn('Aviso de QTA pelo Telegram',error||data);
+    if(error||data?.ok===false){console.warn('Aviso de QTA pelo Telegram',error||data);setSync('Aviso de QTA pelo Telegram não saiu. Avise a equipe pelo rádio.','warn');}
+    else if(data?.erros?.length)setSync('QTA: não avisados pelo Telegram — '+data.erros.join(', ')+'. Avise pelo rádio.','warn');
   }catch(e){console.warn('Aviso de QTA pelo Telegram',e);}
 }
 document.addEventListener('click',e=>{
@@ -1564,7 +1572,7 @@ document.addEventListener('click',e=>{
   if(!b)return;
   e.preventDefault();e.stopPropagation();
   if(telegramSending.has(b.dataset.tgSend))return;
-  notifyCrewTelegram(b.dataset.tgSend);
+  notifyCrewTelegram(b.dataset.tgSend,b.dataset.tgReenviar?{reenviar:true}:{});
 },true);
 // Enquanto alguém não deu CIENTE, confere a cada 15 s (consulta leve).
 setInterval(async()=>{
@@ -1597,7 +1605,7 @@ function occurrenceInfoHtml(v,o){
 function cardMoreMenuHtml(v,o){
   if(!isOperator())return '';
   const st=statusInfo(v).key,items=[];
-  const ownShift=!o||o.plantao_id===currentPlantao?.id;
+  const ownShift=!o||o.plantao_id===currentPlantao?.id||(!!currentPlantao&&handoffIncomingIds(currentPlantao).includes(o.id));
   if(o&&ownShift){
     const qth=!!o.chegada_qth_em,missing=o.qth_nao_informado===true;
     if(st==='occurrence'&&!qth&&!missing){
@@ -1611,7 +1619,7 @@ function cardMoreMenuHtml(v,o){
   if(ownShift)items.push('<button type="button" data-summary-team-edit="'+esc(v.id)+'">Equipe</button>');
   const strip=!o?statusStripHtml(v):'';
   if(!items.length&&!strip)return '';
-  return '<details class="card-more"><summary>⋯ Mais</summary><div class="card-more-menu">'+items.join('')+
+  return '<details class="card-more" data-fold-key="more-'+esc(v.id)+'"><summary>⋯ Mais</summary><div class="card-more-menu">'+items.join('')+
     (strip?'<div class="card-more-label">Situação</div>'+strip:'')+'</div></details>';
 }
 
@@ -2829,6 +2837,84 @@ const REGIONAL_COVERAGE_CITY={
 const REGIONAL_ROAD_KM={"ABADIANIA":{"ALEXANIA":30,"ANAPOLIS":36,"COCALZINHO":63,"CORUMBA":43,"GOIANAPOLIS":55,"PIRENOPOLIS":53,"TEREZOPOLIS":57},"ALEXANIA":{"ANAPOLIS":66,"COCALZINHO":64,"CORUMBA":45,"GOIANAPOLIS":85,"PIRENOPOLIS":66,"TEREZOPOLIS":87},"ANAPOLIS":{"COCALZINHO":73,"CORUMBA":53,"GOIANAPOLIS":25,"PIRENOPOLIS":63,"TEREZOPOLIS":27},"COCALZINHO":{"CORUMBA":21,"GOIANAPOLIS":99,"PIRENOPOLIS":41,"TEREZOPOLIS":101},"CORUMBA":{"GOIANAPOLIS":79,"PIRENOPOLIS":20,"TEREZOPOLIS":81},"GOIANAPOLIS":{"PIRENOPOLIS":89,"TEREZOPOLIS":17},"PIRENOPOLIS":{"TEREZOPOLIS":91}};
 let regionalCoverageTarget='';
 let regionalCoverageType='USB';
+let regionalCoverageMode='SAMU';
+let cbmCoverageCity='Anápolis';
+let cbmData=null,cbmLoading=null;
+function coverageModeTabs(){
+  const tab=(v,l)=>'<button type="button" role="tab" aria-selected="'+(regionalCoverageMode===v)+'" class="coverage-mode-btn'+(regionalCoverageMode===v?' active':'')+'" data-coverage-mode="'+v+'">'+l+'</button>';
+  return '<div class="coverage-mode-tabs" role="tablist" aria-label="Tipo de consulta">'+tab('SAMU','SAMU • BASES')+tab('CBM','BOMBEIROS • CBMGO')+'</div>';
+}
+function bindCoverageModeTabs(panel){
+  panel.querySelectorAll('[data-coverage-mode]').forEach(b=>b.onclick=()=>{regionalCoverageMode=b.dataset.coverageMode;renderRegionalCoverage();
+    panel.querySelector('[data-coverage-mode="'+regionalCoverageMode+'"]')?.focus();});
+}
+function cbmKm(a,b){
+  const R=6371,r=x=>x*Math.PI/180,dLat=r(b[0]-a[0]),dLon=r(b[1]-a[1]);
+  const h=Math.sin(dLat/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(h));
+}
+function cbmPhoneHtml(p){
+  const digits=String(p.numero||'').replace(/\D/g,'');
+  const flag=p.confianca==='nao_confirmado'?' <span class="cbm-flag">não confirmado</span>':p.confianca==='terceiros'?' <span class="cbm-flag">fonte não oficial</span>':'';
+  const wa=p.whatsapp?' <a class="cbm-wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/55'+digits+'">WhatsApp'+(p.tipo==='sat'?' • vistoria':'')+'</a>':'';
+  return '<li class="cbm-phone '+esc(p.tipo)+'"><a class="cbm-tel" href="tel:+55'+digits+'">📞 '+esc(p.numero)+'</a><span class="cbm-rot">'+esc(p.rotulo||'')+'</span>'+wa+flag+'</li>';
+}
+function cbmUnitHtml(u,kind,km){
+  const all=u.telefones||[];
+  const op=all.filter(p=>p.tipo==='operacional');
+  const rest=all.filter(p=>p.tipo!=='operacional');
+  const pai=!op.length&&u.paiId?cbmData.CBMGO_UNIDADES.find(x=>x.id===u.paiId):null;
+  const paiOp=pai?(pai.telefones||[]).filter(p=>p.tipo==='operacional').slice(0,2):[];
+  const origin=u.coordAprox?(u.cidade+', Goiás, Brasil'):(u.lat+','+u.lon);
+  const route='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(origin)+'&destination='+encodeURIComponent(cbmCoverageCity+', Goiás, Brasil')+'&travelmode=driving';
+  return '<article class="cbm-unit '+kind+'">'+
+    '<div class="cbm-unit-head"><b>'+esc(u.nome)+'</b><span class="cbm-city">'+esc(u.cidade)+'</span>'+
+      (kind==='ref'?'<span class="cbm-tag ref">ÁREA OFICIAL</span>':km!=null?'<span class="cbm-tag">≈ '+Math.round(km)+' km em linha reta</span>':'')+'</div>'+
+    (op.length?'<ul class="cbm-phones">'+op.slice(0,3).map(cbmPhoneHtml).join('')+'</ul>'
+      :paiOp.length?'<div class="cbm-pai">Sem linha própria • ligar no '+esc(pai.nome)+'</div><ul class="cbm-phones">'+paiOp.map(cbmPhoneHtml).join('')+'</ul>'
+      :'<div class="cbm-pai">Sem linha operacional • usar o COB</div>')+
+    ((op.length>3||rest.length)?'<details class="cbm-more"><summary>Outros números ('+(Math.max(0,op.length-3)+rest.length)+')</summary><ul class="cbm-phones">'+op.slice(3).concat(rest).map(cbmPhoneHtml).join('')+'</ul></details>':'')+
+    '<a class="coverage-map-link" target="_blank" rel="noopener noreferrer" href="'+route+'">ROTA NO MAPS ↗</a>'+
+  '</article>';
+}
+function renderCbmCoverage(panel){
+  if(!cbmData){
+    panel.innerHTML=coverageModeTabs()+'<p class="coverage-empty">Carregando quartéis…</p>';bindCoverageModeTabs(panel);
+    cbmLoading??=import('./bombeiros-goias.js?v=20261130-offline-64').then(m=>{cbmData=m;}).catch(()=>{cbmLoading=null;});
+    cbmLoading.then(()=>{if(regionalCoverageMode==='CBM')renderRegionalCoverage();});
+    return;
+  }
+  const coords=cbmData.GOIAS_MUNICIPIOS_COORD;
+  const names=Object.keys(coords).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const key=norm(cbmCoverageCity);
+  const city=names.find(n=>norm(n)===key)||'Anápolis';cbmCoverageCity=city;
+  const units=cbmData.CBMGO_UNIDADES.filter(u=>u.tipo!=='COB');
+  // Distrito (ex.: Jaranápolis, de Pirenópolis) usa a unidade do município.
+  const cityKey=({JARANAPOLIS:'PIRENOPOLIS'})[norm(city)]||norm(city);
+  const ref=units.filter(u=>u.tipo!=='ESPECIAL'&&((u.atende||[]).some(c=>norm(c)===cityKey)||
+    (u.distritos||[]).some(d=>norm(String(d).split('(')[0])===norm(city)))).slice(0,6);
+  const here=coords[city];
+  const near=here?units.filter(u=>!ref.includes(u)&&u.tipo!=='ESPECIAL'&&Number.isFinite(u.lat))
+    .map(u=>({u,km:cbmKm(here,[u.lat,u.lon])})).sort((a,b)=>a.km-b.km).slice(0,4):[];
+  const cob=cbmData.CBMGO_COB;
+  const fonte=cbmData.CBMGO_FONTE;
+  panel.innerHTML=coverageModeTabs()+
+    '<div class="coverage-header"><div><h3>Quartel do Corpo de Bombeiros</h3></div>'+
+    '<span class="coverage-counter">'+units.length+' unidades em Goiás</span></div>'+
+    '<div class="coverage-filters"><label>Cidade<input id="cbmCity" list="cbmCityList" autocomplete="off" spellcheck="false" value="'+esc(city)+'"></label>'+
+    '<datalist id="cbmCityList">'+names.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist></div>'+
+    '<div class="cbm-list">'+
+      (ref.length?ref.map(u=>cbmUnitHtml(u,'ref',here&&Number.isFinite(u.lat)?cbmKm(here,[u.lat,u.lon]):null)).join(''):'<p class="coverage-empty">Sem unidade oficial cadastrada para esta cidade.</p>')+
+      (near.length?'<div class="cbm-sub">Mais próximos</div>'+near.map(x=>cbmUnitHtml(x.u,'near',x.km)).join(''):'')+
+      '<div class="cbm-sub">Se não atender</div>'+
+      '<article class="cbm-unit cob"><div class="cbm-unit-head"><b>'+esc(cob.nome)+'</b><span class="cbm-city">Goiânia • 24 h</span></div>'+
+        '<ul class="cbm-phones">'+(cob.telefones||[]).filter(p=>p.tipo==='operacional').slice(0,3).map(cbmPhoneHtml).join('')+'</ul></article>'+
+    '</div>'+
+    '<p class="coverage-source">Fonte: site oficial do CBMGO e Portaria 4700/2026, consulta em '+esc(String(fonte.atualizado||'').split('-').reverse().join('/'))+'. Números não testados. Distância em linha reta, não é rota.</p>';
+  bindCoverageModeTabs(panel);
+  const input=$('#cbmCity');
+  input.onchange=()=>{const v=names.find(n=>norm(n)===norm(input.value));if(v){cbmCoverageCity=v;renderRegionalCoverage();$('#cbmCity')?.focus();}};
+}
 
 function coverageCityKey(name){
   const value=norm(name);
@@ -2855,10 +2941,16 @@ function coverageRouteUrl(origin,destination){
 function renderRegionalCoverage(){
   const panel=$('#regionalCoverage');
   if(!panel)return;
+  if(regionalCoverageMode==='CBM'){
+    // Não redesenha enquanto o operador digita a cidade (o painel recarrega a cada 60 s).
+    if(panel.contains(document.activeElement)&&document.activeElement.id==='cbmCity'&&cbmData)return;
+    return renderCbmCoverage(panel);
+  }
   const regionalKeys=[...new Set(vehicles.filter(v=>!isAnapolisVehicle(v)).map(v=>coverageCityKey(v.bases?.nome)).filter(Boolean))];
   const cities=REGIONAL_ORDER.map(coverageCityKey).filter(k=>regionalKeys.includes(k));
   if(!cities.length){
-    panel.innerHTML='<div class="coverage-empty">Ainda não há bases descentralizadas carregadas para comparar.</div>';
+    panel.innerHTML=coverageModeTabs()+'<div class="coverage-empty">Ainda não há bases descentralizadas carregadas para comparar.</div>';
+    bindCoverageModeTabs(panel);
     return;
   }
   if(!cities.includes(regionalCoverageTarget))regionalCoverageTarget=cities[0];
@@ -2898,7 +2990,7 @@ function renderRegionalCoverage(){
       '<a class="coverage-map-link" target="_blank" rel="noopener noreferrer" href="'+coverageRouteUrl(x.key,regionalCoverageTarget)+'">VER ROTA E TEMPO NO MAPS ↗</a>'+
     '</article>';
   }).join('');
-  panel.innerHTML=
+  panel.innerHTML=coverageModeTabs()+
     '<div class="coverage-header"><div><h3>Guia de cobertura entre bases</h3>'+
     '<p>Consulte quais viaturas podem cobrir outra cidade e compare a distância rodoviária de referência. Confira o tempo estimado no Maps antes de decidir.</p></div>'+
     '<span class="coverage-counter">'+readyCount+' base(s) com QRV e equipe mínima</span></div>'+
@@ -2909,6 +3001,7 @@ function renderRegionalCoverage(){
     '<p class="coverage-source">Referências de quilômetros: matriz histórica de municípios da Região Pireneus (SES/GO). Jaranápolis não consta dessa matriz. O Maps permite consultar cada rota e o tempo estimado, sujeitos às condições atuais.</p>';
   $('#coverageTarget').onchange=e=>{regionalCoverageTarget=e.target.value;renderRegionalCoverage()};
   $('#coverageType').onchange=e=>{regionalCoverageType=e.target.value;renderRegionalCoverage()};
+  bindCoverageModeTabs(panel);
 }
 
 function regionalOrderIndex(name){
@@ -2979,7 +3072,124 @@ function renderRegional(){
     }).join('');
   bindVehicleActions($('#regionalGrid'));
   renderRegionalCoverage();
+  renderBaseDaySummary();
 }
+
+/* ---------- v64: Equipe do dia das bases (Telegram) ---------- */
+let basePresence={plantao:null,rows:[],groups:[],at:0};
+function baseDaySlots(){
+  // Vagas por base regional: USA = condutor/enfermeiro/médico; USB = condutor/técnico (enfermeiro vale).
+  const reg=vehicles.filter(v=>!isAnapolisVehicle(v)&&v.base_id);
+  const byBase=new Map();
+  reg.forEach(v=>{
+    const roles=expectedRoles(v)||[];
+    const crew=vehicleMembers(v),used=new Set();
+    const slots=roles.map(role=>{
+      let m=crew.find(x=>!used.has(x.id)&&teamRoleKey(x)===role);
+      if(!m&&role==='tech')m=crew.find(x=>!used.has(x.id)&&teamRoleKey(x)==='nurse');
+      if(m)used.add(m.id);
+      return {role,member:m||null};
+    });
+    const b=byBase.get(v.base_id)||{id:v.base_id,nome:v.bases?.nome||'BASE',vehicles:[]};
+    b.vehicles.push({v,slots});byBase.set(v.base_id,b);
+  });
+  return [...byBase.values()].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+}
+async function loadBasePresence(force=false){
+  if(!currentPlantao)return basePresence;
+  if(!force&&basePresence.plantao===currentPlantao.id&&Date.now()-basePresence.at<30000)return basePresence;
+  const [p,g]=await Promise.all([
+    remoteSupabase.from('presenca_base').select('id,base_id,profissional_id,funcao,viatura_id,equipe_plantao_id,status,motivo,criado_em').eq('plantao_id',currentPlantao.id).order('criado_em'),
+    remoteSupabase.from('telegram_grupos_base').select('base_id,titulo,lembrete_plantao_id')
+  ]);
+  basePresence={plantao:currentPlantao.id,rows:p.error?[]:(p.data||[]),groups:g.error?[]:(g.data||[]),at:Date.now()};
+  return basePresence;
+}
+function renderBaseDaySummary(){
+  const el=$('#baseDaySummary');if(!el)return;
+  if(!currentPlantao){el.textContent='';return;}
+  const bases=baseDaySlots();
+  const all=bases.flatMap(b=>b.vehicles.flatMap(x=>x.slots));
+  const filled=all.filter(s=>s.member).length;
+  const conferir=basePresence.plantao===currentPlantao.id?basePresence.rows.filter(r=>r.status==='CONFERIR').length:0;
+  el.innerHTML='<b>'+filled+'</b> de <b>'+all.length+'</b> vagas'+(conferir?' • <span class="bd-warn">'+conferir+' para conferir</span>':'');
+  if(basePresence.plantao!==currentPlantao.id||Date.now()-basePresence.at>60000)
+    loadBasePresence().then(()=>{if(basePresence.rows.some(r=>r.status==='CONFERIR'))renderBaseDaySummary();}).catch(()=>{});
+}
+function baseDayModalHtml(){
+  const groups=new Map(basePresence.groups.map(g=>[g.base_id,g]));
+  const tgRows=basePresence.rows.filter(r=>r.status==='ESCALADO');
+  const bases=baseDaySlots();
+  return bases.map(b=>{
+    const grp=groups.get(b.id);
+    const conf=basePresence.rows.filter(r=>r.base_id===b.id&&r.status==='CONFERIR');
+    const total=b.vehicles.flatMap(x=>x.slots),ok=total.filter(s=>s.member).length;
+    return '<section class="bd-base"><div class="bd-base-head"><h3>'+esc(b.nome)+'</h3>'+
+      '<span class="bd-count'+(ok===total.length?' full':'')+'">'+ok+'/'+total.length+'</span>'+
+      '<span class="bd-group '+(grp?'on':'off')+'">'+(grp?'Telegram ligado':'Sem grupo')+'</span></div>'+
+      b.vehicles.map(({v,slots})=>'<div class="bd-vtr"><div class="bd-vtr-name">'+esc(v.nome||v.codigo)+'</div><ul>'+
+        slots.map(s=>{
+          const m=s.member;
+          const viaTg=m&&(m.origem_escala==='TELEGRAM_BASE'||tgRows.some(r=>r.equipe_plantao_id===m.id||r.profissional_id===m.profissional_id&&r.viatura_id===v.id));
+          return '<li class="'+(m?'ok':'miss')+'"><span class="bd-role">'+roleLabel(s.role)+'</span>'+
+            (m?'<span class="bd-name">'+esc(displayName(m.profissionais)||m.nome_snapshot||'')+'</span><span class="bd-src">'+(viaTg?'Telegram':'Central')+'</span>'
+              :'<span class="bd-name">falta</span>')+'</li>';
+        }).join('')+'</ul></div>').join('')+
+      (conf.length?'<div class="bd-conf"><div class="bd-conf-title">Conferir</div>'+conf.map(r=>
+        '<div class="bd-conf-row"><span>'+esc(professionalNameById(r.profissional_id)||'Profissional')+' • '+esc(vehicleById(r.viatura_id)?.nome||'')+' • '+esc(r.motivo||'')+'</span>'+
+        (isOperator()?'<button type="button" data-bd-resolve="'+esc(r.id)+'">CONFERIDO</button>':'')+'</div>').join('')+'</div>':'')+
+      '</section>';
+  }).join('')||'<p class="bd-empty">Nenhuma base regional cadastrada.</p>';
+}
+async function openBaseDayModal(){
+  if(!currentPlantao)return alert('Nenhum plantão aberto.');
+  $('#baseDayTitle').textContent='Equipe do dia • '+(currentPlantao.turno||'')+' '+String(currentPlantao.data_plantao||'').split('-').reverse().join('/');
+  $('#baseDayBody').innerHTML='<p class="bd-empty">Carregando…</p>';
+  openModal('baseDayModal');
+  try{await loadBasePresence(true);}catch(e){}
+  renderBaseDayModal();
+}
+function renderBaseDayModal(){
+  $('#baseDayBody').innerHTML=baseDayModalHtml();
+  $('#baseDayBody').querySelectorAll('[data-bd-resolve]').forEach(b=>b.onclick=()=>resolveBasePresence(b));
+  const open=norm(currentPlantao?.status)==='ABERTO'&&isOperator();
+  $('#baseDayAsk').disabled=!open;$('#baseDaySendScale').disabled=!open;
+  $('#baseDayDoctors').value=currentPlantao?.medicos_reguladores||$('#baseDayDoctors').value||'';
+  const radios=internalScaleRows.filter(r=>r.plantao_id===currentPlantao?.id&&norm(r.funcao)==='RADIO'&&norm(r.status||'ATIVO')==='ATIVO').map(r=>professionalNameById(r.profissional_id)||r.nome_snapshot).filter(Boolean);
+  $('#baseDayRadios').textContent=radios.length?radios.join(' • '):'nenhum escalado';
+  $('#baseDaySent').textContent=currentPlantao?.escala_bases_enviada_em?'Enviada às '+fmtTime(currentPlantao.escala_bases_enviada_em):'';
+  renderBaseDaySummary();
+}
+async function resolveBasePresence(btn){
+  btn.disabled=true;
+  const {error}=await remoteSupabase.from('presenca_base').update({status:'RESOLVIDO',resolvido_em:new Date().toISOString(),resolvido_por:avisoQuem()})
+    .eq('id',btn.dataset.bdResolve).eq('status','CONFERIR');
+  if(error){btn.disabled=false;return alert('Não foi possível marcar: '+error.message);}
+  await loadBasePresence(true);renderBaseDayModal();
+}
+async function callBasesEquipe(body,btn,okText){
+  const label=btn.textContent;btn.disabled=true;btn.textContent='ENVIANDO…';
+  try{
+    const {data,error}=await remoteSupabase.functions.invoke('bases-equipe',{body});
+    let info=data;
+    if(error&&!info){try{info=await error.context?.json?.()}catch{}}
+    if(error||info?.ok===false)throw new Error(info?.motivo||error?.message||'falha');
+    if(!info?.grupos)throw new Error('nenhuma base tem grupo do Telegram ligado. No grupo da base, mande /vincular.');
+    const falhou=(info.erros||[]).length;
+    setSync(okText+': '+(info.enviados??0)+' de '+info.grupos+' grupo'+(info.grupos===1?'':'s')+(falhou?' • '+falhou+' com erro':''),falhou?'warn':'ok');
+    return info;
+  }catch(e){alert('Não foi possível enviar: '+(e.message||e));return null;}
+  finally{btn.disabled=false;btn.textContent=label;}
+}
+$('#baseDayBtn')?.addEventListener('click',openBaseDayModal);
+$('#baseDayAsk')?.addEventListener('click',e=>callBasesEquipe({acao:'lembrete'},e.currentTarget,'Pedido enviado às bases'));
+$('#baseDaySendScale')?.addEventListener('click',async e=>{
+  const medicos=$('#baseDayDoctors').value.trim();
+  if(!medicos)return alert('Informe o(s) médico(s) regulador(es).');
+  if(!confirm('Enviar a escala da Central para os grupos das bases?'))return;
+  const r=await callBasesEquipe({acao:'enviar_escala',plantao_id:currentPlantao.id,medicos},e.currentTarget,'Escala enviada às bases');
+  if(r&&currentPlantao){currentPlantao.medicos_reguladores=medicos;currentPlantao.escala_bases_enviada_em=new Date().toISOString();renderBaseDayModal();}
+});
 
 function destinationCard(o){
   const v=vehicleById(o.viatura_id);
@@ -3406,11 +3616,11 @@ function bindVehicleActions(root){
   });
   root.querySelectorAll('[data-act="dispatch"]').forEach(b=>b.onclick=()=>openOccurrenceModal(b.dataset.v));
   root.querySelectorAll('[data-act="correct-occ-number"]').forEach(b=>b.onclick=()=>openNumberCorrection(b.dataset.o));
-  root.querySelectorAll('[data-act="qth"]').forEach(b=>b.onclick=()=>setOccurrenceQth(b.dataset.o));
-  root.querySelectorAll('[data-act="qth-not-informed"]').forEach(b=>b.onclick=()=>setOccurrenceQthNotInformed(b.dataset.o));
+  root.querySelectorAll('[data-act="qth"]').forEach(b=>b.onclick=async()=>actionFailed(await setOccurrenceQth(b.dataset.o)));
+  root.querySelectorAll('[data-act="qth-not-informed"]').forEach(b=>b.onclick=async()=>actionFailed(await setOccurrenceQthNotInformed(b.dataset.o)));
   root.querySelectorAll('[data-act="victim-destination"]').forEach(b=>b.onclick=()=>openVictimDestination(b.dataset.o));
-  root.querySelectorAll('[data-act="qta"]').forEach(b=>b.onclick=()=>setOccurrenceQta(b.dataset.o,b.dataset.v));
-  root.querySelectorAll('[data-act="return"]').forEach(b=>b.onclick=()=>setReturning(b.dataset.o,b.dataset.v));
+  root.querySelectorAll('[data-act="qta"]').forEach(b=>b.onclick=async()=>actionFailed(await setOccurrenceQta(b.dataset.o,b.dataset.v)));
+  root.querySelectorAll('[data-act="return"]').forEach(b=>b.onclick=async()=>actionFailed(await setReturning(b.dataset.o,b.dataset.v)));
   root.querySelectorAll('[data-act="undo-return"]').forEach(b=>b.onclick=()=>undoReturning(b));
   root.querySelectorAll('[data-act="arrive"]').forEach(b=>b.onclick=()=>openEffortArrivalModal(b.dataset.o,b.dataset.v));
   root.querySelectorAll('[data-act="edit-team"]').forEach(b=>b.onclick=()=>openOccurrenceCrewCorrection(b.dataset.o||activeOccurrence(vehicleById(b.dataset.v))?.id));
@@ -4179,7 +4389,7 @@ async function markNotArrived(ids){
   await offline.userAction('Marcar quem ainda não chegou',async()=>{
     for(const proId of ids){
       const row=activeTeamRows().find(m=>m.profissional_id===proId);
-      if(!row)continue;
+      if(!row||memberIsBusy(row))continue; // v64: quem está em ocorrência não sai do ATIVO
       const {error}=await supabase.from('equipe_plantao').update({status:'PREVISTO'}).eq('id',row.id).eq('status','ATIVO');
       if(error)throw error;
     }
@@ -4504,7 +4714,8 @@ async function saveQuickTeam(...args){
   const extras=readQuickTeamExtras();
   const result=await offline.userAction('Salvar equipe da viatura',()=>saveQuickTeamLocal(...args));
   await reviewDriverPermutas();
-  if(extras.notArrived.length)await markNotArrived(extras.notArrived);
+  // v64: só marca "não chegou" se a equipe foi mesmo gravada.
+  if(result===true&&extras.notArrived.length)await markNotArrived(extras.notArrived);
   return result;
 }
 async function saveQuickTeamLocal(){
@@ -4618,6 +4829,7 @@ async function saveQuickTeamLocal(){
     await loadAll(selectedDate());
     if(reference)await loadExpressScale();
     if(currentPlantao&&$('#book')?.classList.contains('active'))renderBook();
+    return true;
   }catch(e){alert('Não foi possível salvar a equipe: '+(e.message||e))}
   finally{$('#saveTeam').disabled=false;$('#saveTeam').textContent='SALVAR EQUIPE'}
 }
@@ -5168,6 +5380,8 @@ async function saveOccurrenceLocal(){
     const missing=requiredDispatchRoles(v).filter(role=>!crewHasRole(dispatchCrew,role));
     if(missing.length)return alert('Guarnição incompleta para '+(v.nome||v.codigo)+
       '. Preencha '+missing.map(dispatchRoleName).join(' e ')+' antes de acionar.');
+    // v64: viatura sem função obrigatória (ex.: motolância) sem ninguém escalado.
+    if(!dispatchCrew.length&&!confirm('Ninguém escalado na '+(v.nome||v.codigo)+'. Empenhar mesmo assim?'))return;
     const manual=[...$('#dispatchCrewFields').querySelectorAll('[data-dispatch-role]')]
       .filter(el=>el.value!==el.dataset.suggestedId);
     const shiftedFixed=dispatchCrew.filter(m=>!isRotationMember(m)&&m.viatura_id&&m.viatura_id!==v.id);
@@ -5303,7 +5517,8 @@ async function saveOccurrenceLocal(){
         })));
         if(er.error)throw er.error;
         // Manda pelo Telegram sem segurar o rádio esperando (06/12).
-        notifyCrewTelegram(o.id);
+        // v64: só depois de o servidor confirmar a gravação (antes saía no rascunho).
+        if(!offline.afterCommit(()=>notifyCrewTelegram(o.id)))notifyCrewTelegram(o.id);
       }
     }
     closeModal('occModal');
@@ -5367,7 +5582,7 @@ async function setOccurrenceQtaLocal(oid,vid){
   const now=new Date().toISOString();
   const r=await supabase.from('ocorrencias').update({status:'QTA',destino:'QTA',qta_em:now,finalizado_em:now,finalizado_por:profile?.nome||null,creditou_revezamento:false}).eq('id',oid);
   if(r.error){alert(r.error.message);return false;}
-  notifyQtaTelegram(oid);
+  if(!offline.afterCommit(()=>notifyQtaTelegram(oid)))notifyQtaTelegram(oid);
 
   // QTA não soma ocorrência, mas reinicia o relógio de tempo na base
   // para quem chegou a ser empenhado.
@@ -5718,6 +5933,7 @@ async function saveOccurrenceCrewCorrectionLocal(){
     });
     if(error)throw error;
     committed=true;
+    {const oid=draft.occurrenceId;if(!offline.afterCommit(()=>notifyCrewTelegram(oid,{atualizar:true})))notifyCrewTelegram(oid,{atualizar:true});}
     closeModal('occCrewCorrectModal');
     selectedCrewCorrection=null;
     await loadAll(selectedDate(),currentPlantao?.turno);
@@ -5982,17 +6198,18 @@ function expressCard(r){
   const sub=permuta?'permuta de '+(titular||'titular')
     :currentName&&titular&&norm(titular)!==norm(currentName)?'titular: '+titular:'';
   const rot=permuta&&isRotationMember(current);
-  const seg=st.previsto?'':'<div class="exp-seg" role="group" aria-label="Situação do condutor">'+
+  const seg0=st.previsto?'':'<div class="exp-seg" role="group" aria-label="Situação do condutor">'+
     (permuta&&editable
       ?'<button type="button" class="'+(rot?'':'active')+'" data-exp-mode="'+esc(r.id)+'" data-mode="FIXO">FIXO</button>'+
        '<button type="button" class="'+(rot?'active':'')+'" data-exp-mode="'+esc(r.id)+'" data-mode="REVEZAMENTO">REVEZAR</button>'
-      :'<button type="button" class="'+(isFixed?'active':'')+'" title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" data-exp-fixed="'+r.id+'">FIXO</button>'+
+      :'<button type="button" class="'+(isFixed?'active':'')+'" aria-pressed="'+isFixed+'" title="'+(isFixed?'Fixo nesta viatura':'Escalar o titular fixo nesta viatura')+'" data-exp-fixed="'+r.id+'">FIXO</button>'+
        '<button type="button" class="'+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">REVEZAR</button>')+
     '<button type="button" class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">AUSENTE</button></div>';
+  const seg=editable?seg0:seg0.replace(/<button type="button"/g,'<button type="button" disabled');
   const more=open?expressMoreMenuHtml([
     st.previsto?'':'<button type="button" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> Permuta</button>',
     current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
-    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?esc(anyExitLabel(current)):'Saída')+'</button>':'',
+    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+(fixedExitInfo(current)?.due?' is-due':'')+'" title="'+esc(anyExitScheduled(current)?anyExitLabel(current):'Programar saída')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?esc((anyExitLabel(current).match(/\d{1,2}:\d{2}/)||['Saída'])[0]):'Saída')+'</button>':'',
     current?'<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>':'',
     current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'"><span aria-hidden="true">✎</span> Editar</button>':'',
     current?'<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>':''
@@ -6087,8 +6304,8 @@ function renderExpressDrivers(){
 }
 // v61: menu ⋯ fecha ao escolher uma ação ou clicar fora.
 document.addEventListener('click',e=>{
-  document.querySelectorAll('details.exp-more[open]').forEach(d=>{
-    if(!d.contains(e.target)||e.target.closest('.exp-more-menu button'))d.removeAttribute('open');
+  document.querySelectorAll('details.exp-more[open],details.card-more[open]').forEach(d=>{
+    if(!d.contains(e.target)||e.target.closest('.exp-more-menu button,.card-more-menu button'))d.removeAttribute('open');
   });
 });
 async function expressUseFixed(...args){
@@ -6121,10 +6338,7 @@ async function expressUseFixedLocal(rowId){
       throw new Error('A posição encontrada pertence a outra viatura. Nenhuma alteração realizada.');
 
     if(st.state==='fixed'&&st.current){
-      const {error}=await supabase.from('equipe_plantao').update({
-        status:'INATIVO',saiu_em:now,tipo_alteracao_escala:'DESESCALADO'
-      }).eq('id',st.current.id);
-      if(error)throw error;
+      return; // v64: FIXO já marcado é só estado; retirar é pelo botão Desescalar
     }else{
       // Ao trocar de REVEZAMENTO, PERMUTA ou AUSENTE para FIXO,
       // encerra a decisão anterior antes de escalar o titular na viatura.
@@ -6367,6 +6581,9 @@ async function expressAbsentLocal(rowId){
     const st=expressRowState(r);
     if(st.current&&!expressMemberOwnsSeat(r,v,st.current))
       throw new Error('A equipe encontrada pertence a outra posição. Nenhuma alteração realizada.');
+    if(st.state==='absent')return; // v64: já está AUSENTE (antes cada clique criava outra linha)
+    if(st.current&&st.current.profissional_id===r.profissional_id&&
+      !confirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE e tirar da '+(v.nome||v.codigo)+'?'))return;
     if(st.current&&st.current.profissional_id!==r.profissional_id&&
       !confirm('O titular '+(r.nome_referencia||'')+
         ' tem uma permuta ativa com '+displayName(st.current.profissionais)+
@@ -8266,7 +8483,7 @@ function activeShiftHandoffPreview(){
 function shiftClosingPending(){
   if(!isOpenShift(currentPlantao))return [];
   const pending=[];
-  if(operatorNotes.pending())pending.push({key:'notes',label:'Anotações do rádio aguardando salvar',page:'base',target:'saveOperatorNotes',action:'Ir para anotações'});
+  if(operatorNotes.pending())pending.push({key:'notes',label:'Rascunho do rádio aguardando salvar',page:'base',target:'saveOperatorNotes',action:'Ir para o rascunho'});
   for(const id of TRACKED_DRAFT_MODALS){
     if($('#'+id)?.classList.contains('show')&&modalHasUnsavedDraft(id)){
       const title=$('#'+id)?.querySelector('h2,h3')?.textContent?.trim()||'Formulário aberto';
@@ -9468,7 +9685,7 @@ $('#teamReloadBtn').onclick=()=>{
   if(!confirmUnsavedRisk({includeOperational:true,includeInternal:true,action:'atualizar a equipe'}))return;
   autoFollowCurrentShift?synchronizeCurrentOperationalShift(true):loadAll(selectedDate());
 };
-$('#saveOcc').onclick=saveOccurrence;$('#occVehicleSelect').onchange=renderDispatchCrewPanel;
+$('#saveOcc').onclick=async()=>actionFailed(await saveOccurrence());$('#occVehicleSelect').onchange=renderDispatchCrewPanel;
 $('#occImportRaw').addEventListener('input', importRegulationText);
 $('#occImportParseBtn').onclick=importRegulationText;
 $('#occImportClearBtn').onclick=resetRegulationImport;
