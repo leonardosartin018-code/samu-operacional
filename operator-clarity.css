@@ -729,3 +729,18 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 :is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa,
 :is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa:is(.readiness-complete,.readiness-partial,.readiness-empty){--state-bg:#EBECF0;background:#EBECF0!important}
 :is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa .crew-slot{background:#fff!important}
+
+/* v63c (27/12): cores dos nomes no revezamento — DA VEZ = roxo, NA FILA = âmbar escuro.
+   Títulos e rótulos ficam em tinta neutra para não repetir a cor do nome ao lado. */
+:root{--name-next:#6d28d9;--name-next-bg:#f3edff;--name-queue:#b45309}
+.cockpit-rotation .rotation-person-next{background:var(--name-next-bg)!important;border-color:#d9c9fb!important}
+.cockpit-rotation .rotation-person-next>strong{color:var(--name-next)!important;font-weight:900!important}
+.cockpit-rotation .rotation-person-next .rotation-next-tag{color:#33475b!important;background:transparent!important}
+.cockpit-rotation .rotation-person-row .rotation-wait-person>b{color:var(--name-queue)!important;font-weight:800!important}
+.cockpit-rotation .rotation-person-row>span{color:#5d6b78!important}
+.cockpit-rotation .rotation-people-head b{color:#12263a!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview.has-professional .crew-name.has-person,
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview .crew-name{color:var(--name-next)!important;font-weight:800!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview{border-color:#c4b0f5!important}
+:is(#vehicles,#regionalGrid,#regionalQuickScaleGrid) .vehicle-card .crew-slot.rotation-preview .crew-role{color:#33475b!important}
+#dispatchCrewFields [data-dispatch-choice].is-next{color:var(--name-next)!important;font-weight:800}

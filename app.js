@@ -4852,6 +4852,7 @@ function updateDispatchCrewStatus(){
         ?'TROCA PONTUAL • FIXO '+(otherVehicle.nome||otherVehicle.codigo):different?'ESCOLHA MANUAL':
         fixed?'FIXO NA VIATURA':'SUGESTÃO • PRÓXIMO DA VEZ';
       note.classList.toggle('manual',different&&!!chosen);
+      note.classList.toggle('is-next',!different&&!!chosen&&!fixed&&!isDispatchAdhocDoctor(m));
     }
     if(different)changed++;
     input.classList.toggle('manual-choice',different&&!!chosen);
