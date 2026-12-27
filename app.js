@@ -5939,7 +5939,10 @@ function renderExpressDrivers(){
     const vacant=vacantScaleVehicles(type);
     const vacantReady=vacant.filter(v=>activeTeamRows().some(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver')).length;
     const total=list.length+vacant.length;
-    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div>'+(groupBtns?'<span class="group-rotation-actions">'+groupBtns+'</span>':'')+'<span>'+(ready+vacantReady)+' de '+total+' escalados</span></div><div class="express-driver-grid">'+(total?list.map(expressCard).join('')+vacant.map(expressVacantCard).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
+    return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div>'+(groupBtns?'<span class="group-rotation-actions">'+groupBtns+'</span>':'')+'<span>'+(ready+vacantReady)+' de '+total+' escalados</span></div><div class="express-driver-grid">'+(total?[...list.map(r=>({code:r.codigo_viatura,html:expressCard(r)})),...vacant.map(v=>({code:v.codigo||v.nome,html:expressVacantCard(v)}))]
+      // v60q: viatura sem titular entra na ordem do prefixo (USB 01 antes da USB 02), não no fim.
+      .sort((x,y)=>String(norm(x.code)).replace(/\s/g,'').localeCompare(String(norm(y.code)).replace(/\s/g,''),'pt-BR',{numeric:true}))
+      .map(x=>x.html).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
   };
   $('#expressDriverGrid').innerHTML=expressPendingDriversHtml()+group('USA','USA — SUPORTE AVANÇADO','Condutores das Unidades de Suporte Avançado',usa)+group('USB','USB — SUPORTE BÁSICO','Condutores das Unidades de Suporte Básico',usb);
   $('#expressDriverGrid').insertAdjacentHTML('beforeend',sectionSaveButtonHtml('drivers'));
