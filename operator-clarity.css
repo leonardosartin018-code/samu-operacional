@@ -625,3 +625,10 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 /* v60s — janela de equipe só com o condutor */
 #teamModal.driver-only .quick-team-grid{grid-template-columns:1fr}
 #teamModal.driver-only .team-dialog{width:min(480px,94vw)}
+
+/* v60t — FIXO / REVEZAMENTO em botões na janela de equipe */
+.placement-select-hidden{display:none!important}
+.placement-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
+.placement-btns button{min-height:42px;border-radius:8px;border:1px solid #b9ccd8;background:#f4f8fb;color:#2b4a5e;font-weight:800;font-size:.82rem;letter-spacing:.03em;cursor:pointer}
+.placement-btns button[data-placement="FIXO"].active{background:#dcfce7;border:2px solid #16a34a;color:#166534}
+.placement-btns button[data-placement="REVEZAMENTO"].active{background:#e0ecff;border:2px solid #2563eb;color:#1d4ed8}

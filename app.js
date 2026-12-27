@@ -3675,6 +3675,29 @@ function currentQuickMember(vId,key){
   }
   return currentByRole(vId,key);
 }
+/* v60t: "Como escalar" vira dois botões FIXO / REVEZAMENTO (mesmo padrão da permuta).
+   O select continua existindo (escondido) e é a fonte do valor; os botões só espelham. */
+function installPlacementButtons(wrapper,select){
+  if(select.dataset.btns)return;
+  select.dataset.btns='1';
+  const box=document.createElement('div');
+  box.className='placement-btns';
+  box.innerHTML='<button type="button" data-placement="FIXO">FIXO</button><button type="button" data-placement="REVEZAMENTO">REVEZAMENTO</button>';
+  select.after(box);
+  select.classList.add('placement-select-hidden');
+  const label=wrapper.querySelector('label');if(label)label.textContent='Modo';
+  wrapper.querySelector('[data-quick-placement-hint]')?.classList.add('hidden');
+  const proto=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
+  const sync=()=>box.querySelectorAll('[data-placement]').forEach(b=>b.classList.toggle('active',b.dataset.placement===proto.get.call(select)));
+  Object.defineProperty(select,'value',{configurable:true,get(){return proto.get.call(this)},set(v){proto.set.call(this,v);sync();}});
+  select.addEventListener('change',sync);
+  box.querySelectorAll('[data-placement]').forEach(b=>b.onclick=()=>{
+    if(proto.get.call(select)===b.dataset.placement)return;
+    select.value=b.dataset.placement;
+    select.dispatchEvent(new Event('change'));
+  });
+  sync();
+}
 function configureQuickTeamFields(v){
   const mode=quickModalMode(v);
   const fields={
@@ -3696,6 +3719,7 @@ function configureQuickTeamFields(v){
       key==='driver'||(mode==='usa'&&key==='nurse')||(mode==='usb'&&key==='tech')
     );
     wrapper.classList.toggle('hidden',!canRotate);
+    installPlacementButtons(wrapper,select);
     select.value='FIXO';
     select.onchange=()=>{
       const hint=element.querySelector('[data-quick-placement-hint]');
