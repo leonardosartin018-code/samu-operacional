@@ -2947,11 +2947,21 @@ function teamSearchText(p){
     (p.nome_exibicao||'')+' '+(p.nomes_anteriores||[]).join(' ')+' '+
     professionalFunctions(p).join(' '));
 }
+/* v60o: busca por palavras em qualquer ordem — "leonardo sartin" acha LEONARDO DE JESUS SARTIN.
+   Cada palavra digitada precisa aparecer no começo de alguma palavra do nome (ou dentro dela, com 4+ letras). */
+function searchMatches(p,q){
+  const query=norm(q);
+  if(!query)return true;
+  const text=teamSearchText(p);
+  if(text.includes(query))return true;
+  const words=text.split(/\s+/).filter(Boolean);
+  return query.split(/\s+/).filter(Boolean).every(t=>words.some(w=>w.startsWith(t)||(t.length>=4&&w.includes(t))));
+}
 function renderTeamSearch(q){
   const box=$('#teamSearchResults');
   const n=norm(q);
   if(n.length<3){box.classList.remove('show');box.innerHTML='';return}
-  const list=professionals.filter(p=>teamSearchText(p).includes(n)).slice(0,20);
+  const list=professionals.filter(p=>searchMatches(p,n)).slice(0,20);
   box.innerHTML=list.length?list.map(p=>
     '<div class="team-search-result"><div><div class="team-search-name">'+esc(displayName(p))+'</div><div class="team-search-meta">'+esc(p.nome_completo||'')+'</div></div><div class="team-search-meta">'+esc(professionalFunctions(p).join(' • '))+'</div><button class="btn primary" data-assign-prof="'+p.id+'">ESCALAR</button></div>'
   ).join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
@@ -3751,7 +3761,7 @@ function quickAutocomplete(key,preserveSelection=false){
   const cfg=quickCfg()[key],input=$(cfg.input),hidden=$(cfg.hidden),box=$(cfg.results),q=norm(input.value);
   const role=effectiveQuickRole(key);
   if(!preserveSelection){hidden.value='';updateQuickSelectionState(key);}
-  const list=searchForField(role,p=>teamSearchText(p).includes(q));
+  const list=searchForField(role,p=>searchMatches(p,q));
   showAutocomplete(box,list,role,input,hidden);
 }
 function bindQuickInputs(){
@@ -4133,7 +4143,7 @@ function doctorScaleAutocomplete(){
   const q=norm(input.value);
   // v60j: igual técnicos/enfermeiros — clicou no campo, a lista já aparece; digitando, filtra.
   const inScale=new Set(doctorScaleRows().map(m=>m.profissional_id));
-  const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&(!q||teamSearchText(p).includes(q)))
+  const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&(!q||searchMatches(p,q)))
     .sort((a,b)=>displayName(a).localeCompare(displayName(b),'pt-BR')).slice(0,q?12:60);
   box.innerHTML=(list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-doctor-add="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+'</small></button>').join(''):
     '<div class="autocomplete-empty">Nenhum médico encontrado.</div>')+'<button type="button" class="autocomplete-result" data-doctor-register="1"><b>+ CADASTRAR MÉDICO</b></button>';
@@ -6051,9 +6061,9 @@ function expressPermutaAutocomplete(){
   const box=$('#expressPermutaResults');
   $('#expressPermutaProId').value='';
   updateExpressPermutaModeLabels();
-  if(q.length<3){box.classList.remove('show');box.innerHTML='';return}
+  // v60o: abre a lista já ao clicar (sem precisar de 3 letras) e filtra a cada letra.
   const titularId=selectedExpressPermutaRow?.profissional_id;
-  const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&teamSearchText(p).includes(q));
+  const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&searchMatches(p,q),q?15:80);
   box.innerHTML=list.length
     ? list.map(p=>'<button type="button" class="autocomplete-result" data-express-perm-pro="'+p.id+'"><b>'+esc(professionalLabel(p,'driver'))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.funcao_sistema||'')+' • '+esc(p.nome_completo)+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional compatível encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
@@ -6271,7 +6281,7 @@ function expressSearch(role,q){
   const n=norm(q);
   const allowed=p=>role==='tech'?allowedForField(p,'tech'):canTakeField(p,'nurse');
   const selected=role==='tech'?expressTechSelected:expressNurseSelected;
-  const list=professionals.filter(p=>allowed(p)&&teamSearchText(p).includes(n)&&!selected.has(p.id))
+  const list=professionals.filter(p=>allowed(p)&&searchMatches(p,n)&&!selected.has(p.id))
     .sort((a,b)=>Number(techInNurseSlot(a,role))-Number(techInNurseSlot(b,role))).slice(0,15);
   box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-exp-prof="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+' • '+esc(p.funcao_sistema)+'</small></button>').join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-exp-register="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
@@ -7789,7 +7799,7 @@ function internalAutocomplete(code,q,root=document){
   const hidden=root.querySelector('[data-int-id="'+code+'"]');
   if(hidden)hidden.value='';
   if(n.length<3){box.classList.remove('show');box.innerHTML='';return}
-  const list=professionals.filter(p=>teamSearchText(p).includes(n))
+  const list=professionals.filter(p=>searchMatches(p,n))
     .sort((a,b)=>Number(professionalCanFillSlot(b,code))-Number(professionalCanFillSlot(a,code))||
       String(a.nome_completo).localeCompare(String(b.nome_completo),'pt-BR')).slice(0,15);
   const input=root.querySelector('[data-int-search="'+code+'"]'),idEl=root.querySelector('[data-int-id="'+code+'"]');
@@ -9395,6 +9405,7 @@ $('#confirmInternalBookBtn').onclick=()=>confirmInternalTeam('#internalScaleEdit
 $('#saveBookBtn').onclick=saveBook;$('#printBookBtn').onclick=()=>window.print();
 $('#bookObs').addEventListener('input',()=>{unsavedBook=true});
 $('#expressPermutaSearch').oninput=expressPermutaAutocomplete;
+$('#expressPermutaSearch').onfocus=()=>{if(!$('#expressPermutaProId').value)expressPermutaAutocomplete();};
 $$('#expressPermutaModeButtons [data-permuta-mode]').forEach(button=>{
   button.onclick=()=>setExpressPermutaMode(button.dataset.permutaMode);
 });
