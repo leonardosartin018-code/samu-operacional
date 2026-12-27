@@ -615,3 +615,9 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .drivers-pool-count{display:inline-block;margin-top:6px;padding:3px 9px;border-radius:6px;background:#fff;border:1px solid #f0c27a;color:#8a4a00;font-size:.8rem}
 .drivers-pool-box.low{border-color:#e98b8b;border-left-color:#c62828;background:#fdeaea}
 .drivers-pool-box.low .drivers-pool-count{background:#c62828;border-color:#c62828;color:#fff;animation:exitBlink 1.4s ease-in-out infinite}
+
+/* v60r — janela de permuta: lista de nomes dentro da janela, sem cortar */
+#expressPermutaModal .assign-dialog{width:min(560px,94vw);max-height:92vh;overflow:auto}
+#expressPermutaModal #expressPermutaResults.floating{position:static;margin-top:6px;max-height:min(46vh,360px)}
+#expressPermutaModal #expressPermutaResults .autocomplete-result{padding:10px 12px}
+#expressPermutaModal #expressPermutaResults .autocomplete-result b{font-size:.92rem}
