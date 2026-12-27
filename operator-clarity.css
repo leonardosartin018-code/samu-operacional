@@ -841,3 +841,16 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .cbm-pai{font-size:.8rem;color:#9a3412;font-weight:700;margin-top:4px}
 .cbm-more{margin-top:6px}
 .cbm-more summary{cursor:pointer;font-size:.8rem;font-weight:800;color:#33475b}
+
+/* v64b — Equipe do dia: quem não confirmou + médicos */
+.bd-vtr li.pending .bd-name{color:#9a3412;font-weight:700}
+.bd-vtr li.pending .bd-name::before{content:"🔸 "}
+.bd-vtr li.central .bd-name::before{content:"✅ "}
+.bd-vtr li.pending .bd-src{color:#9a3412;font-weight:800}
+.bd-pend{font-size:.72rem;font-weight:800;color:#9a3412}
+.base-day-doc-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px;min-height:20px}
+.base-day-doc-sug{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.78rem;color:#5d6b78}
+.base-day-doc-sug button{min-height:30px;padding:0 8px;border:1px solid #8a9bab;border-radius:6px;background:#fff;color:#1e3a5f;font-weight:700;cursor:pointer}
+.base-day-doc-sug button:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.base-day-saved{font-size:.78rem;color:#15803d;font-weight:700}
+.base-day-auto{font-size:.78rem;color:#5d6b78}

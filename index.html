@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-64">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-64b">
 </head>
 <body>
 
@@ -857,8 +857,9 @@
       <h3 id="baseDayScaleTitle">Escala da Central para as bases</h3>
       <label for="baseDayDoctors">Médico(s) regulador(es)</label>
       <textarea id="baseDayDoctors" rows="2" autocomplete="off" placeholder="Ex.: Dr. Fulano (até 19h) • Dra. Beltrana…"></textarea>
+      <div class="base-day-doc-line"><span id="baseDayDoctorSug" class="base-day-doc-sug"></span><span id="baseDayDoctorsSaved" class="base-day-saved" aria-live="polite"></span></div>
       <div class="base-day-radios">Rádio-operador(es): <b id="baseDayRadios"></b></div>
-      <div class="base-day-send"><button id="baseDaySendScale" type="button">ENVIAR ESCALA ÀS BASES</button><span id="baseDaySent"></span></div>
+      <div class="base-day-send"><button id="baseDaySendScale" type="button">ENVIAR ESCALA ÀS BASES</button><span id="baseDaySent"></span><span id="baseDayAuto" class="base-day-auto"></span></div>
     </section>
   </div>
 </div>
@@ -1074,6 +1075,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-64"></script>
+<script type="module" src="./app.js?v=20261130-offline-64b"></script>
 </body>
 </html>

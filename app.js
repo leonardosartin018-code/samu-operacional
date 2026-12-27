@@ -281,7 +281,7 @@ function markInternalDirty(root){
   clearTimeout(internalAutosaveTimer);
   internalAutosaveTimer=setTimeout(()=>{
     if(!currentPlantao||!canEditQuiet()||scaleAutosaveRunning)return;
-    confirmInternalTeam(internalAutosaveRoot,{auto:true});
+    Promise.resolve(confirmInternalTeam(internalAutosaveRoot,{auto:true})).then(()=>scheduleBaseScaleAuto()).catch(()=>{});
   },1000);
 }
 function clearInternalDirty(){
@@ -3077,6 +3077,7 @@ function renderRegional(){
 
 /* ---------- v64: Equipe do dia das bases (Telegram) ---------- */
 let basePresence={plantao:null,rows:[],groups:[],at:0};
+let baseScaleTimer=null,baseScaleSentSig=new Map();
 function baseDaySlots(){
   // Vagas por base regional: USA = condutor/enfermeiro/médico; USB = condutor/técnico (enfermeiro vale).
   const reg=vehicles.filter(v=>!isAnapolisVehicle(v)&&v.base_id);
@@ -3105,34 +3106,47 @@ async function loadBasePresence(force=false){
   basePresence={plantao:currentPlantao.id,rows:p.error?[]:(p.data||[]),groups:g.error?[]:(g.data||[]),at:Date.now()};
   return basePresence;
 }
+function baseSlotState(m,v,hasGroup){
+  if(!m)return 'miss';
+  if(m.origem_escala==='TELEGRAM_BASE')return 'ok';
+  const conf=basePresence.plantao===currentPlantao?.id&&basePresence.rows.some(r=>r.status==='ESCALADO'&&(r.equipe_plantao_id===m.id||(r.profissional_id===m.profissional_id&&r.viatura_id===v.id)));
+  return conf?'ok':hasGroup?'pending':'central';
+}
 function renderBaseDaySummary(){
   const el=$('#baseDaySummary');if(!el)return;
   if(!currentPlantao){el.textContent='';return;}
+  if(currentPlantao.escala_bases_enviada_em&&!baseScaleSentSig.has(currentPlantao.id)&&isOperator()){
+    const id=currentPlantao.id;baseScaleSentSig.set(id,null);
+    freshBaseScaleState().then(s=>{if(s)baseScaleSentSig.set(id,{sig:s.sig,at:s.plantao.escala_bases_enviada_em});else baseScaleSentSig.delete(id);}).catch(()=>baseScaleSentSig.delete(id));
+  }
   const bases=baseDaySlots();
-  const all=bases.flatMap(b=>b.vehicles.flatMap(x=>x.slots));
-  const filled=all.filter(s=>s.member).length;
+  const groups=new Set(basePresence.plantao===currentPlantao.id?basePresence.groups.map(g=>g.base_id):[]);
+  const states=bases.flatMap(b=>b.vehicles.flatMap(x=>x.slots.map(s=>baseSlotState(s.member,x.v,groups.has(b.id)))));
+  const n=k=>states.filter(s=>s===k).length;
   const conferir=basePresence.plantao===currentPlantao.id?basePresence.rows.filter(r=>r.status==='CONFERIR').length:0;
-  el.innerHTML='<b>'+filled+'</b> de <b>'+all.length+'</b> vagas'+(conferir?' • <span class="bd-warn">'+conferir+' para conferir</span>':'');
+  el.innerHTML='<b>'+(n('ok')+n('central'))+'</b> de <b>'+states.length+'</b> vagas'+
+    (n('pending')?' • <span class="bd-warn">'+n('pending')+' sem confirmar</span>':'')+
+    (conferir?' • <span class="bd-warn">'+conferir+' para conferir</span>':'');
   if(basePresence.plantao!==currentPlantao.id||Date.now()-basePresence.at>60000)
-    loadBasePresence().then(()=>{if(basePresence.rows.some(r=>r.status==='CONFERIR'))renderBaseDaySummary();}).catch(()=>{});
+    loadBasePresence().then(()=>{if(basePresence.plantao===currentPlantao?.id)renderBaseDaySummary();}).catch(()=>{});
 }
 function baseDayModalHtml(){
   const groups=new Map(basePresence.groups.map(g=>[g.base_id,g]));
-  const tgRows=basePresence.rows.filter(r=>r.status==='ESCALADO');
   const bases=baseDaySlots();
   return bases.map(b=>{
     const grp=groups.get(b.id);
     const conf=basePresence.rows.filter(r=>r.base_id===b.id&&r.status==='CONFERIR');
-    const total=b.vehicles.flatMap(x=>x.slots),ok=total.filter(s=>s.member).length;
+    const st=b.vehicles.flatMap(x=>x.slots.map(s=>baseSlotState(s.member,x.v,!!grp)));
+    const total=st,ok=st.filter(s=>s==='ok'||s==='central').length,pend=st.filter(s=>s==='pending').length;
     return '<section class="bd-base"><div class="bd-base-head"><h3>'+esc(b.nome)+'</h3>'+
-      '<span class="bd-count'+(ok===total.length?' full':'')+'">'+ok+'/'+total.length+'</span>'+
+      '<span class="bd-count'+(ok===total.length?' full':'')+'">'+ok+'/'+total.length+'</span>'+(pend?'<span class="bd-pend">'+pend+' sem confirmar</span>':'')+
       '<span class="bd-group '+(grp?'on':'off')+'">'+(grp?'Telegram ligado':'Sem grupo')+'</span></div>'+
       b.vehicles.map(({v,slots})=>'<div class="bd-vtr"><div class="bd-vtr-name">'+esc(v.nome||v.codigo)+'</div><ul>'+
         slots.map(s=>{
-          const m=s.member;
-          const viaTg=m&&(m.origem_escala==='TELEGRAM_BASE'||tgRows.some(r=>r.equipe_plantao_id===m.id||r.profissional_id===m.profissional_id&&r.viatura_id===v.id));
-          return '<li class="'+(m?'ok':'miss')+'"><span class="bd-role">'+roleLabel(s.role)+'</span>'+
-            (m?'<span class="bd-name">'+esc(displayName(m.profissionais)||m.nome_snapshot||'')+'</span><span class="bd-src">'+(viaTg?'Telegram':'Central')+'</span>'
+          const m=s.member,k=baseSlotState(m,v,!!grp);
+          return '<li class="'+k+'"><span class="bd-role">'+roleLabel(s.role)+'</span>'+
+            (m?'<span class="bd-name">'+esc(displayName(m.profissionais)||m.nome_snapshot||'')+'</span><span class="bd-src">'+
+              ({ok:'confirmou',pending:'não confirmou',central:'Central'})[k]+'</span>'
               :'<span class="bd-name">falta</span>')+'</li>';
         }).join('')+'</ul></div>').join('')+
       (conf.length?'<div class="bd-conf"><div class="bd-conf-title">Conferir</div>'+conf.map(r=>
@@ -3154,11 +3168,78 @@ function renderBaseDayModal(){
   $('#baseDayBody').querySelectorAll('[data-bd-resolve]').forEach(b=>b.onclick=()=>resolveBasePresence(b));
   const open=norm(currentPlantao?.status)==='ABERTO'&&isOperator();
   $('#baseDayAsk').disabled=!open;$('#baseDaySendScale').disabled=!open;
-  $('#baseDayDoctors').value=currentPlantao?.medicos_reguladores||$('#baseDayDoctors').value||'';
+  if(document.activeElement!==$('#baseDayDoctors'))$('#baseDayDoctors').value=currentPlantao?.medicos_reguladores||'';
+  $('#baseDayDoctors').readOnly=!open;
+  const sug=regulatorsFromOccurrences().filter(n=>!norm($('#baseDayDoctors').value).includes(norm(n)));
+  $('#baseDayDoctorSug').innerHTML=open&&sug.length?'<span>Dos acionamentos:</span>'+sug.map(n=>'<button type="button" data-bd-doc="'+esc(n)+'">+ '+esc(n)+'</button>').join(''):'';
+  $('#baseDayDoctorSug').querySelectorAll('[data-bd-doc]').forEach(b=>b.onclick=()=>{
+    const el=$('#baseDayDoctors');el.value=(el.value.trim()?el.value.trim()+' • ':'')+b.dataset.bdDoc;saveBaseDoctors().then(renderBaseDayModal);});
+  const ready=!!(currentPlantao?.medicos_reguladores)&&RADIO_CODES.every(c=>internalScaleRows.some(r=>r.plantao_id===currentPlantao?.id&&r.codigo_posicao===c&&r.profissional_id));
+  $('#baseDayAuto').textContent=currentPlantao?.escala_bases_enviada_em?'':ready?'Sai sozinha em instantes':'Sai sozinha quando RÁDIO 01, RÁDIO 02 e médicos estiverem preenchidos';
   const radios=internalScaleRows.filter(r=>r.plantao_id===currentPlantao?.id&&norm(r.funcao)==='RADIO'&&norm(r.status||'ATIVO')==='ATIVO').map(r=>professionalNameById(r.profissional_id)||r.nome_snapshot).filter(Boolean);
   $('#baseDayRadios').textContent=radios.length?radios.join(' • '):'nenhum escalado';
   $('#baseDaySent').textContent=currentPlantao?.escala_bases_enviada_em?'Enviada às '+fmtTime(currentPlantao.escala_bases_enviada_em):'';
   renderBaseDaySummary();
+}
+// v64b: escala da Central às bases sai sozinha quando RÁDIO 01, RÁDIO 02 e os
+// médicos reguladores estão definidos. Só o computador que mexeu na escala envia;
+// a 1ª mensagem é reservada no banco (primeira:true) para não sair duas vezes.
+function scheduleBaseScaleAuto(){
+  clearTimeout(baseScaleTimer);
+  baseScaleTimer=setTimeout(()=>autoSendBaseScale().catch(e=>console.warn('escala às bases',e)),20000);
+}
+async function freshBaseScaleState(){
+  const id=currentPlantao?.id;if(!id)return null;
+  const [pl,rd,gr]=await Promise.all([
+    remoteSupabase.from('plantoes').select('id,status,medicos_reguladores,escala_bases_enviada_em').eq('id',id).maybeSingle(),
+    remoteSupabase.from('escala_interna_plantao').select('codigo_posicao,profissional_id,status,nome_snapshot').eq('plantao_id',id).eq('funcao','RADIO'),
+    remoteSupabase.from('telegram_grupos_base').select('base_id')
+  ]);
+  if(pl.error||rd.error||!pl.data)return null;
+  const ativos=(rd.data||[]).filter(r=>r.profissional_id&&!/INATIV|CANCEL|AUSENT/i.test(String(r.status||'')));
+  const radios=['RADIO-01','RADIO-02'].map(c=>ativos.find(r=>r.codigo_posicao===c)).filter(Boolean);
+  const medicos=String(pl.data.medicos_reguladores||'').replace(/\s+/g,' ').trim();
+  const sig=radios.map(r=>r.codigo_posicao+':'+r.profissional_id).join('|')+'#'+norm(medicos);
+  return {plantao:pl.data,radiosOk:radios.length===2,medicos,sig,grupos:(gr.data||[]).length};
+}
+async function autoSendBaseScale(){
+  if(!currentPlantao||!isOperator()||!canEditQuiet())return;
+  const s=await freshBaseScaleState();
+  if(!s||norm(s.plantao.status)!=='ABERTO'||!s.grupos||!s.radiosOk||!s.medicos)return;
+  const first=!s.plantao.escala_bases_enviada_em;
+  const known=baseScaleSentSig.get(s.plantao.id);
+  if(!first){
+    if(known?.sig===s.sig)return;
+    // Outro computador enviou depois da última referência deste: ele já mandou o estado atual.
+    if(!known||known.at!==s.plantao.escala_bases_enviada_em){baseScaleSentSig.set(s.plantao.id,{sig:s.sig,at:s.plantao.escala_bases_enviada_em});return;}
+  }
+  const {data,error}=await remoteSupabase.functions.invoke('bases-equipe',{body:{acao:'enviar_escala',plantao_id:s.plantao.id,medicos:s.medicos,primeira:first,atualizada:!first}});
+  if(error||data?.ok===false){setSync('Escala às bases não enviada • use EQUIPE DO DIA','warn');return;}
+  const after=await freshBaseScaleState().catch(()=>null);
+  baseScaleSentSig.set(s.plantao.id,{sig:s.sig,at:after?.plantao?.escala_bases_enviada_em||s.plantao.escala_bases_enviada_em});
+  if(data?.pulado)return;
+  if(currentPlantao?.id===s.plantao.id){currentPlantao.medicos_reguladores=s.medicos;currentPlantao.escala_bases_enviada_em=new Date().toISOString();}
+  setSync((first?'Escala enviada às bases':'Escala atualizada enviada às bases')+': '+(data?.enviados??0)+' grupo(s)',(data?.erros||[]).length?'warn':'ok');
+  if($('#baseDayModal')?.classList.contains('show'))renderBaseDayModal();
+}
+function regulatorsFromOccurrences(){
+  const seen=new Map();
+  occurrences.filter(o=>o.plantao_id===currentPlantao?.id).forEach(o=>{
+    for(const m of String(o.observacao||'').matchAll(/^M[ée]dico regulador:\s*(.+)$/gmi)){
+      const name=m[1].trim().slice(0,60);if(name&&!seen.has(norm(name)))seen.set(norm(name),name);
+    }
+  });
+  return [...seen.values()];
+}
+async function saveBaseDoctors(){
+  if(!currentPlantao||!isOperator())return;
+  const medicos=$('#baseDayDoctors').value.replace(/\s+/g,' ').trim().slice(0,300);
+  if(medicos===String(currentPlantao.medicos_reguladores||''))return;
+  const {error}=await remoteSupabase.from('plantoes').update({medicos_reguladores:medicos||null}).eq('id',currentPlantao.id);
+  if(error)return alert('Não foi possível salvar os médicos: '+error.message);
+  currentPlantao.medicos_reguladores=medicos||null;
+  $('#baseDayDoctorsSaved').textContent=medicos?'Salvo':'';
+  scheduleBaseScaleAuto();
 }
 async function resolveBasePresence(btn){
   btn.disabled=true;
@@ -3182,13 +3263,20 @@ async function callBasesEquipe(body,btn,okText){
   finally{btn.disabled=false;btn.textContent=label;}
 }
 $('#baseDayBtn')?.addEventListener('click',openBaseDayModal);
+$('#baseDayDoctors')?.addEventListener('change',()=>saveBaseDoctors());
 $('#baseDayAsk')?.addEventListener('click',e=>callBasesEquipe({acao:'lembrete'},e.currentTarget,'Pedido enviado às bases'));
 $('#baseDaySendScale')?.addEventListener('click',async e=>{
-  const medicos=$('#baseDayDoctors').value.trim();
+  const btn=e.currentTarget;
+  const medicos=$('#baseDayDoctors').value.replace(/\s+/g,' ').trim();
   if(!medicos)return alert('Informe o(s) médico(s) regulador(es).');
   if(!confirm('Enviar a escala da Central para os grupos das bases?'))return;
-  const r=await callBasesEquipe({acao:'enviar_escala',plantao_id:currentPlantao.id,medicos},e.currentTarget,'Escala enviada às bases');
-  if(r&&currentPlantao){currentPlantao.medicos_reguladores=medicos;currentPlantao.escala_bases_enviada_em=new Date().toISOString();renderBaseDayModal();}
+  const reenvio=!!currentPlantao.escala_bases_enviada_em;
+  const r=await callBasesEquipe({acao:'enviar_escala',plantao_id:currentPlantao.id,medicos,atualizada:reenvio},btn,'Escala enviada às bases');
+  if(r&&currentPlantao){
+    currentPlantao.medicos_reguladores=medicos;currentPlantao.escala_bases_enviada_em=new Date().toISOString();
+    const s=await freshBaseScaleState().catch(()=>null);if(s)baseScaleSentSig.set(s.plantao.id,{sig:s.sig,at:s.plantao.escala_bases_enviada_em});
+    renderBaseDayModal();
+  }
 });
 
 function destinationCard(o){
