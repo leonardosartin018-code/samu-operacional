@@ -1620,15 +1620,15 @@ function vehicleCardHtml(v,options={}){
     (st.key==='occurrence'
       ? '<div class="vehicle-giroflex" aria-hidden="true"><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span></div>'
       : '')+
-    '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&isOpenShift(currentPlantao)?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><div class="vehicle-subhint">'+(rosterOnly?'CLIQUE PARA ESCALAR / EDITAR EQUIPE':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
+    '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&isOpenShift(currentPlantao)?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><div class="vehicle-subhint">'+(rosterOnly?'':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
     (isDaVezVehicle(v)?'<div class="da-vez-badge">★ DA VEZ — TRANSFERÊNCIA</div>':'')+
-    (rosterOnly&&!crewRowsForCard(v).length?'<div class="roster-unassigned">NÃO ESCALADO</div>':'')+
+
     (!rosterOnly&&isOperator()&&(!o||o.plantao_id===currentPlantao?.id)?'<button type="button" class="crew-edit-pencil" data-summary-team-edit="'+esc(v.id)+'" title="Editar equipe" aria-label="Editar equipe '+esc(v.nome||v.codigo)+'">✎</button>':'')+
     crewGridHtml(v,{hideReadiness:rosterOnly})+
     (rosterOnly?vehicleUnassignHtml(v):'')+
     (rosterOnly
-      ?'<div class="regional-roster-count">'+occurrences.filter(row=>row.viatura_id===v.id&&norm(row.status)==='FINALIZADA').length+' ocorrência(s) finalizada(s) no plantão</div>'+
-        (isOperator()?'<button type="button" class="regional-roster-edit" data-regional-team="'+esc(v.id)+'">ESCALAR / EDITAR EQUIPE</button>':'')
+      ?(isOperator()?'<div class="regional-card-btns"><button type="button" class="regional-roster-edit" data-regional-team="'+esc(v.id)+'">'+(crewRowsForCard(v).length?'EDITAR EQUIPE':'ESCALAR')+'</button>'+
+          '<button type="button" class="regional-wa-open" data-regional-import="'+esc(v.id)+'">COLAR DO WHATSAPP</button></div>':'')
       :occurrenceInfoHtml(v,o)+(primary?'<div style="margin-top:6px">'+primary+'</div>':'')+(!o&&isOperator()?'<div class="card-status-actions"><div class="card-action-label">SITUAÇÃO DA VIATURA</div>'+statusStripHtml(v)+'</div>':''))+
   '</article>';
 }
@@ -3257,8 +3257,7 @@ function renderRegionalQuickScale(){
     groups.get(base).push(v);
   });
   root.innerHTML=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR')).flatMap(([base,list])=>list.map(v=>
-    '<div class="regional-quick-base"><h3>'+esc(base)+'</h3><div class="regional-quick-unit">'+vehicleCardHtml(v,{rosterOnly:true})+
-      '<button type="button" class="regional-wa-open" data-regional-import="'+esc(v.id)+'">COLAR EQUIPE DO WHATSAPP</button></div></div>'
+    '<div class="regional-quick-base"><h3>'+esc(base)+'</h3><div class="regional-quick-unit">'+vehicleCardHtml(v,{rosterOnly:true})+'</div></div>'
   )).join('')||'<div class="priority-empty">Nenhuma viatura de base descentralizada cadastrada.</div>';
   bindUnassignButtons(root);
   root.querySelectorAll('[data-regional-team]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.regionalTeam));
@@ -5924,42 +5923,57 @@ function expressRowState(r){
   if(norm(decision?.tipo_alteracao_escala)==='AUSENTE')return {state:'absent',label:'AUSENTE',v,current:null};
   return {state:'vacant',label:'NÃO ESCALADO',v,current:null};
 }
+/* v61: cartão limpo (pesquisa ISA-101 / NN/g): cada informação uma vez, cor só em exceção,
+   à vista só FIXO | REVEZAR | AUSENTE; permuta, chegada, saída, nº, editar e desescalar no ⋯. */
+function expressMoreMenuHtml(items){
+  const list=items.filter(Boolean);
+  if(!list.length)return '';
+  return '<details class="exp-more"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="exp-more-menu">'+list.join('')+'</div></details>';
+}
+function expressOccCountHtml(m){
+  if(!m)return '';
+  const n=completedOccurrencesForMember(m).length;
+  return '<span class="exp-occ-count'+(n?' has':'')+'" title="Ocorrências finalizadas no plantão">'+n+'</span>';
+}
 function expressCard(r){
   const st=expressRowState(r),v=st.v,current=st.current;
   const titular=fixedReferenceName(r);
-  const currentName=current?displayName(current.profissionais):st.previsto?(displayName(st.previsto.profissionais)||st.previsto.nome_snapshot||'—'):'—';
-  const isFixed=st.state==='fixed';
-  const anapolisSeat=!!v&&isAnapolisVehicle(v)&&canEditOpenShift();
-  const scaleNow=current&&canEditOpenShift()?cachedDriverScale():null;
+  const person=current||st.previsto||null;
+  const currentName=current?displayName(current.profissionais):st.previsto?(displayName(st.previsto.profissionais)||st.previsto.nome_snapshot||'—'):'';
+  const isFixed=st.state==='fixed',permuta=st.state==='permuta'&&!!current;
+  const editable=canEditOpenShift();
+  const open=isOperator()&&norm(currentPlantao?.status)==='ABERTO';
+  const anapolisSeat=!!v&&isAnapolisVehicle(v)&&editable;
+  const scaleNow=current&&editable?cachedDriverScale():null;
   const needsDecision=!!(scaleNow&&classifyDriverRow(current,scaleNow).state==='decide');
+  const shown=currentName||titular||'SEM TITULAR';
+  const sub=permuta?'permuta de '+(titular||'titular')
+    :currentName&&titular&&norm(titular)!==norm(currentName)?'titular: '+titular:'';
+  const rot=permuta&&isRotationMember(current);
+  const seg=st.previsto?'':'<div class="exp-seg" role="group" aria-label="Situação do condutor">'+
+    (permuta&&editable
+      ?'<button type="button" class="'+(rot?'':'active')+'" data-exp-mode="'+esc(r.id)+'" data-mode="FIXO">FIXO</button>'+
+       '<button type="button" class="'+(rot?'active':'')+'" data-exp-mode="'+esc(r.id)+'" data-mode="REVEZAMENTO">REVEZAR</button>'
+      :'<button type="button" class="'+(isFixed?'active':'')+'" title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" data-exp-fixed="'+r.id+'">FIXO</button>'+
+       '<button type="button" class="'+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">REVEZAR</button>')+
+    '<button type="button" class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">AUSENTE</button></div>';
+  const more=open?expressMoreMenuHtml([
+    st.previsto?'':'<button type="button" data-exp-swap="'+r.id+'">⇄ Permuta</button>',
+    current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'">⏳ Ainda não chegou</button>':'',
+    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'">⏱ '+(anyExitScheduled(current)?'Editar saída':'Programar saída')+'</button>':'',
+    current?'<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>':'',
+    current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'">✎ Editar</button>':'',
+    current?'<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>':''
+  ]):'';
   return '<article class="express-driver-card '+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v?.nome||r.codigo_viatura)+'</div>'+
-      '<div class="express-driver-tools"><span class="express-row-badge '+st.state+'">'+st.label+'</span>'+
-      (current&&isOperator()&&norm(currentPlantao?.status)==='ABERTO'?
-        '<button type="button" class="roster-unassign-btn" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'" title="Desescalar '+esc(currentName)+'">DESESCALAR</button>':'')+
-      (current&&v&&r.profissional_id&&isOperator()&&norm(currentPlantao?.status)==='ABERTO'?
-        '<button type="button" class="express-driver-edit" data-exp-edit="'+esc(r.id)+'" '+
-        'title="Editar condutor escalado" aria-label="Editar condutor da '+esc(v.nome||r.codigo_viatura)+'">'+
-        '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'+
-        '<path d="m14 6 4 4M4 20l4-1 12-12-4-4L4 15z"/></svg></button>':'')+'</div></div>'+
-    '<div class="express-person-line"><span class="express-fixed-label">Titular</span><strong class="express-fixed-name">'+esc(titular||'SEM TITULAR')+'</strong></div>'+
-    '<div class="express-person-line"><span class="express-current-label">Em serviço</span><strong class="express-current-name">'+esc(currentName)+'</strong></div>'+
-    (st.state==='permuta'&&current&&canEditOpenShift()?'<div class="express-permuta-quick"><span><strong>'+esc(currentName)+'</strong> no lugar de <strong>'+esc(titular||'titular')+'</strong></span>'+
-      '<div class="express-permuta-quick-btns"><button type="button" class="'+(isRotationMember(current)?'':'is-selected')+'" data-exp-mode="'+esc(r.id)+'" data-mode="FIXO">FIXO</button>'+
-      '<button type="button" class="'+(isRotationMember(current)?'is-selected':'')+'" data-exp-mode="'+esc(r.id)+'" data-mode="REVEZAMENTO">REVEZAMENTO</button></div></div>':'')+
-    (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ '+esc(currentName)+' não é o titular: PERMUTA ou EXTRA? Decidir</button>':'')+
-    (st.previsto&&canEditOpenShift()?'<div class="express-late-box"><span>⏳ <strong>'+esc(currentName)+'</strong> está escalado, mas ainda não chegou. Não entra no revezamento nem no empenho.</span>'+
+      '<div class="express-driver-tools">'+(isFixed?'':'<span class="express-row-badge '+st.state+'">'+st.label+'</span>')+more+'</div></div>'+
+    '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(shown)+'</strong>'+expressOccCountHtml(current)+(current?exitBadgeHtml(current):'')+'</div>'+
+    (sub?'<div class="exp-person-sub">'+esc(sub)+'</div>':'')+
+    (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ Não é o titular: PERMUTA ou EXTRA?</button>':'')+
+    (st.previsto&&editable?'<div class="express-late-box"><span>⏳ AINDA NÃO CHEGOU</span>'+
       '<button type="button" class="crew-arrived-btn" data-arrived="'+esc(st.previsto.id)+'">✓ CHEGOU</button></div>':'')+
-    (current&&anapolisSeat?'<div class="express-extra-actions">'+
-      '<button type="button" class="exp-late-btn" data-exp-late="'+esc(current.id)+'">⏳ AINDA NÃO CHEGOU</button>'+
-      '<button type="button" class="exp-exit-btn'+(anyExitScheduled(current)?' scheduled':'')+'" data-exp-exit="'+esc(current.id)+'">⏱ '+
-        (anyExitScheduled(current)?esc(anyExitLabel(current)):'PROGRAMAR SAÍDA')+'</button></div>':'')+
-    (st.previsto?'':'<div class="express-driver-actions">'+
-      '<button title="'+(isFixed?'Clique novamente para desescalar':'Escalar o titular fixo nesta viatura')+'" class="fixed '+(isFixed?'active':'')+'" data-exp-fixed="'+r.id+'">'+(isFixed?'✓ FIXO':'✓ FIXO')+'</button>'+
-      '<button class="rotation '+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">↻ REVEZAR</button>'+
-      '<button class="swap '+(st.state==='permuta'?'active':'')+'" data-exp-swap="'+r.id+'">⇄ PERMUTA</button>'+
-      '<button class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">✕ AUSENTE</button>'+
-    '</div>')+
+    seg+
   '</article>';
 }
 // v59: na permuta, troca FIXO <-> REVEZAMENTO com um clique, mantendo o titular.
@@ -6000,15 +6014,16 @@ function vacantScaleVehicles(type){
 }
 function expressVacantCard(v){
   const current=activeTeamRows().find(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver');
-  const name=current?displayName(current.profissionais)||current.nome_snapshot:'—';
+  const name=current?displayName(current.profissionais)||current.nome_snapshot:'';
   const open=isOperator()&&norm(currentPlantao?.status)==='ABERTO';
+  const more=open&&current?expressMoreMenuHtml([
+    '<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>',
+    '<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>']):'';
   return '<article class="express-driver-card vacant'+(current?' has-driver':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v.nome||v.codigo)+'</div>'+
-      '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA / FORA DA ESCALA':'SEM TITULAR NA ESCALA')+'</span>'+
-      (current&&open?'<button type="button" class="roster-unassign-btn" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'" title="Desescalar '+esc(name)+'">DESESCALAR</button>':'')+'</div></div>'+
-    '<div class="express-person-line"><span class="express-fixed-label">Titular</span><strong class="express-fixed-name">SEM CONDUTOR PREVISTO</strong></div>'+
-    '<div class="express-person-line"><span class="express-current-label">Em serviço</span><strong class="express-current-name">'+esc(name)+'</strong></div>'+
-    (open?'<div class="express-driver-actions"><button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+(current?'✎ TROCAR CONDUTOR':'+ ESCALAR CONDUTOR')+'</button></div>':'')+
+      '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA':'SEM CONDUTOR')+'</span>'+more+'</div></div>'+
+    '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(name||'—')+'</strong>'+expressOccCountHtml(current)+'</div>'+
+    (open?'<div class="exp-seg single"><button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+(current?'TROCAR CONDUTOR':'+ ESCALAR CONDUTOR')+'</button></div>':'')+
   '</article>';
 }
 function renderExpressDrivers(){
@@ -6036,7 +6051,14 @@ function renderExpressDrivers(){
   $('#expressDriverGrid').querySelectorAll('[data-exp-mode]').forEach(b=>b.onclick=()=>expressQuickPermutaMode(b.dataset.expMode,b.dataset.mode));
   $('#expressDriverGrid').querySelectorAll('[data-exp-absent]').forEach(b=>b.onclick=()=>expressAbsent(b.dataset.expAbsent));
   $('#expressDriverGrid').querySelectorAll('[data-exp-vacant]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.expVacant,{driverOnly:true}));
+  $('#expressDriverGrid').querySelectorAll('[data-individual-occ]').forEach(b=>b.onclick=()=>openIndividualOccurrence(b.dataset.individualOcc));
 }
+// v61: menu ⋯ fecha ao escolher uma ação ou clicar fora.
+document.addEventListener('click',e=>{
+  document.querySelectorAll('details.exp-more[open]').forEach(d=>{
+    if(!d.contains(e.target)||e.target.closest('.exp-more-menu button'))d.removeAttribute('open');
+  });
+});
 async function expressUseFixed(...args){
   return offline.userAction('Escalar condutor fixo',()=>expressUseFixedLocal(...args));
 }
@@ -6558,21 +6580,25 @@ function renderExpressSelected(){
       return '<div class="express-person-card">'+
         '<div class="express-person-card-head"><strong>'+esc(displayName(p))+'</strong>'+
         '<button type="button" class="express-person-remove" data-exp-remove="'+esc(id)+'" aria-label="Remover '+esc(displayName(p))+'">×</button></div>'+
-        '<label class="express-person-field"><span>TIPO DE ESCALA</span>'+
-          '<select data-exp-mode="'+esc(id)+'" aria-label="Tipo de escala de '+esc(displayName(p))+'">'+
-            '<option value="REVEZAMENTO"'+(!fixed?' selected':'')+'>REVEZAMENTO</option>'+
-            '<option value="FIXO"'+(fixed?' selected':'')+'>FIXO EM VIATURA</option>'+
-          '</select></label>'+
-        (fixed?'<label class="express-person-field"><span>VIATURA FIXA</span>'+
-          '<select data-exp-vehicle="'+esc(id)+'" aria-label="Viatura fixa de '+esc(displayName(p))+'">'+
-            '<option value="">SELECIONE A VIATURA</option>'+choices+
-          '</select></label>':'<span class="express-person-hint">Fila '+(role==='tech'?'USB':'USA')+' de revezamento</span>')+
+        '<select class="exp-place" data-exp-place="'+esc(id)+'" aria-label="Escala de '+esc(displayName(p))+'">'+
+          (fixed&&!item.vehicleId?'<option value="" selected>ESCOLHA A VIATURA</option>':'')+
+          '<option value="REV"'+(!fixed?' selected':'')+'>REVEZAMENTO</option>'+choices+
+        '</select>'+
       '</div>';
     }).join('');
     element.querySelectorAll('[data-exp-remove]').forEach(btn=>btn.onclick=()=>{
       map.delete(btn.dataset.expRemove);
       markOperationalDirty();
       renderExpressSelected();
+    });
+    element.querySelectorAll('[data-exp-place]').forEach(select=>select.onchange=()=>{
+      const item=map.get(select.dataset.expPlace);
+      if(!item||!select.value)return;
+      item.mode=select.value==='REV'?'REVEZAMENTO':'FIXO';
+      item.vehicleId=select.value==='REV'?'':select.value;
+      markOperationalDirty();
+      renderExpressSelected();
+      maybeAutoSaveExpress();
     });
     element.querySelectorAll('[data-exp-mode]').forEach(select=>select.onchange=()=>{
       const item=map.get(select.dataset.expMode);
@@ -6616,7 +6642,7 @@ function renderExpressSavedList(rows,role){
   const busy=busyVehicleByPerson();
   const editable=canEditOpenShift();
   const vehiclesForRole=expressFixedVehicles(role);
-  box.innerHTML='<div class="express-saved-title">✓ Já escalados ('+list.length+')</div><div class="selected-chips express-saved-grid">'+list.map(m=>{
+  box.innerHTML='<div class="express-saved-title">Escalados ('+list.length+')</div><div class="selected-chips express-saved-grid">'+list.map(m=>{
     const name=displayName(m.profissionais)||m.nome_snapshot||'—';
     const fixed=!isRotationMember(m)&&!!m.viatura_id;
     const lock=!editable||busy.has(m.profissional_id);
@@ -6624,11 +6650,9 @@ function renderExpressSavedList(rows,role){
     return '<div class="express-person-card is-saved">'+
       '<div class="express-person-card-head"><strong>'+esc(name)+'</strong>'+
       (editable?'<button type="button" class="express-person-remove" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(m.viatura_id||'')+'" title="Desescalar '+esc(name)+'"'+(lock?' disabled':'')+'>×</button>':'')+'</div>'+
-      '<span class="express-saved-badge">✓ ESCALADO'+(busy.has(m.profissional_id)?' · EM OCORRÊNCIA':'')+'</span>'+
-      '<label class="express-person-field"><span>TIPO DE ESCALA</span><select data-saved-mode="'+esc(m.id)+'"'+(lock?' disabled':'')+'>'+
-        '<option value="FIXO"'+(fixed?' selected':'')+'>FIXO EM VIATURA</option><option value="REVEZAMENTO"'+(!fixed?' selected':'')+'>REVEZAMENTO</option></select></label>'+
-      (fixed?'<label class="express-person-field"><span>VIATURA FIXA</span><select data-saved-vehicle="'+esc(m.id)+'"'+(lock?' disabled':'')+'>'+choices+'</select></label>'
-        :'<span class="express-person-hint">Fila '+(role==='tech'?'USB':'USA')+' de revezamento</span>')+
+      (busy.has(m.profissional_id)?'<span class="express-saved-badge busy">EM OCORRÊNCIA</span>':'')+
+      '<select class="exp-place" data-saved-place="'+esc(m.id)+'" aria-label="Escala de '+esc(name)+'"'+(lock?' disabled':'')+'>'+
+        '<option value="REV"'+(!fixed?' selected':'')+'>REVEZAMENTO</option>'+choices+'</select>'+
     '</div>';
   }).join('')+'</div>';
   bindUnassignButtons(box);
@@ -6638,6 +6662,12 @@ function renderExpressSavedList(rows,role){
     if(!p)return alert('Profissional não encontrado no cadastro. Atualize a página.');
     if(sel.value==='REVEZAMENTO')addExpressSelection(p,role,'REVEZAMENTO','');
     else showExpressVehiclePicker(p,role);
+  });
+  box.querySelectorAll('[data-saved-place]').forEach(sel=>sel.onchange=()=>{
+    const p=proOf(sel.dataset.savedPlace);
+    if(!p)return alert('Profissional não encontrado no cadastro. Atualize a página.');
+    if(sel.value==='REV')addExpressSelection(p,role,'REVEZAMENTO','');
+    else addExpressSelection(p,role,'FIXO',sel.value);
   });
   box.querySelectorAll('[data-saved-vehicle]').forEach(sel=>sel.onchange=()=>{
     const p=proOf(sel.dataset.savedVehicle);
