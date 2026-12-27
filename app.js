@@ -5959,7 +5959,8 @@ function expressRowState(r){
 function expressMoreMenuHtml(items){
   const list=items.filter(Boolean);
   if(!list.length)return '';
-  return '<details class="exp-more"><summary aria-label="Mais ações" title="Mais ações">⋯</summary><div class="exp-more-menu">'+list.join('')+'</div></details>';
+  // v63d: ações à vista numa faixa discreta (pedido do Leonardo), não mais escondidas no ⋯.
+  return '<div class="exp-actions" role="group" aria-label="Outras ações">'+list.join('')+'</div>';
 }
 function expressOccCountHtml(m){
   if(!m)return '';
@@ -5989,22 +5990,22 @@ function expressCard(r){
        '<button type="button" class="'+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">REVEZAR</button>')+
     '<button type="button" class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">AUSENTE</button></div>';
   const more=open?expressMoreMenuHtml([
-    st.previsto?'':'<button type="button" data-exp-swap="'+r.id+'">⇄ Permuta</button>',
-    current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'">⏳ Ainda não chegou</button>':'',
-    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'">⏱ '+(anyExitScheduled(current)?'Editar saída':'Programar saída')+'</button>':'',
+    st.previsto?'':'<button type="button" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> Permuta</button>',
+    current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
+    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?esc(anyExitLabel(current)):'Saída')+'</button>':'',
     current?'<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>':'',
-    current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'">✎ Editar</button>':'',
+    current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'"><span aria-hidden="true">✎</span> Editar</button>':'',
     current?'<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>':''
   ]):'';
   return '<article class="express-driver-card '+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v?.nome||r.codigo_viatura)+'</div>'+
-      '<div class="express-driver-tools">'+(isFixed?'':'<span class="express-row-badge '+st.state+'">'+st.label+'</span>')+more+'</div></div>'+
+      '<div class="express-driver-tools">'+(isFixed?'':'<span class="express-row-badge '+st.state+'">'+st.label+'</span>')+'</div></div>'+
     '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(shown)+'</strong>'+expressOccCountHtml(current)+(current?exitBadgeHtml(current):'')+'</div>'+
     (sub?'<div class="exp-person-sub">'+esc(sub)+'</div>':'')+
     (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ Não é o titular: PERMUTA ou EXTRA?</button>':'')+
     (st.previsto&&editable?'<div class="express-late-box"><span>⏳ AINDA NÃO CHEGOU</span>'+
       '<button type="button" class="crew-arrived-btn" data-arrived="'+esc(st.previsto.id)+'">✓ CHEGOU</button></div>':'')+
-    seg+
+    seg+more+
   '</article>';
 }
 // v59: na permuta, troca FIXO <-> REVEZAMENTO com um clique, mantendo o titular.
@@ -6052,9 +6053,9 @@ function expressVacantCard(v){
     '<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>']):'';
   return '<article class="express-driver-card vacant'+(current?' has-driver':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v.nome||v.codigo)+'</div>'+
-      '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA':'SEM CONDUTOR')+'</span>'+more+'</div></div>'+
+      '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA':'SEM CONDUTOR')+'</span></div></div>'+
     '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(name||'—')+'</strong>'+expressOccCountHtml(current)+'</div>'+
-    (open?'<div class="exp-seg single"><button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+(current?'TROCAR CONDUTOR':'+ ESCALAR CONDUTOR')+'</button></div>':'')+
+    (open?'<div class="exp-seg single"><button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+(current?'TROCAR CONDUTOR':'+ ESCALAR CONDUTOR')+'</button></div>':'')+more+
   '</article>';
 }
 function renderExpressDrivers(){
