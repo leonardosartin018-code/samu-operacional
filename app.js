@@ -1737,9 +1737,52 @@ function driverScopeForMember(m){
   if(v&&vehicleType(v).includes('USB'))return 'USB';
   return 'USB';
 }
+/* v60n: MODO EXTRAORDINÁRIO — condutores de USA e USB no mesmo revezamento (falta de condutor de USB).
+   Fica marcado no plantão (obs_revezamento: [CONDUTORES-JUNTOS]). O sistema alerta para sempre
+   sobrarem pelo menos 2 condutores livres na base, para manter duas USA em QRV. */
+const DRIVERS_POOL_TAG='[CONDUTORES-JUNTOS]',DRIVERS_POOL_MIN=2;
+function driversPooled(){return String(currentPlantao?.obs_revezamento||'').includes(DRIVERS_POOL_TAG);}
+async function setDriversPooled(on){
+  if(!isOperator()||!currentPlantao?.id)return;
+  if(!canEditOpenShift())return alert('Reabra o plantão para mudar o modo do revezamento.');
+  if(on&&!confirm('LIGAR MODO EXTRAORDINÁRIO?\n\nCondutores de USA e de USB em revezamento passam a concorrer em TODAS as viaturas (USA e USB).\n\nO sistema vai alertar sempre que um empenho deixar menos de '+DRIVERS_POOL_MIN+' condutores livres na base, para manter duas USA em QRV.\n\nUse só quando faltar condutor.'))return;
+  const clean=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim();
+  const value=(clean+(on?' '+DRIVERS_POOL_TAG:'')).trim()||null;
+  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  if(error)return alert('Não foi possível mudar o modo: '+error.message);
+  currentPlantao={...currentPlantao,obs_revezamento:value};
+  renderAll();
+}
+// Condutores livres na base (Anápolis): fixos de viatura na base e do revezamento, fora de ocorrência.
+function freeDriversAtBase(excludeIds=[]){
+  const skip=new Set(excludeIds);
+  return activeTeamRows().filter(m=>{
+    if(teamRoleKey(m)!=='driver'||skip.has(m.profissional_id)||memberIsBusy(m))return false;
+    if(isRotationMember(m))return !earlyExitStatus(m)?.cutoff;
+    const v=vehicleById(m.viatura_id);
+    return !!v&&isAnapolisVehicle(v)&&statusInfo(v).key==='base'&&!activeOccurrence(v);
+  });
+}
+function driversPoolBoxHtml(){
+  if(!isOpenShift(currentPlantao))return '';
+  const on=driversPooled();
+  if(!on)return isOperator()?'<div class="drivers-pool-box off"><div><b>CONDUTORES USA + USB JUNTOS</b><small>Modo extraordinário para quando faltar condutor de USB.</small></div><button type="button" data-drivers-pool="1">LIGAR</button></div>':'';
+  const free=freeDriversAtBase().length,low=free<=DRIVERS_POOL_MIN;
+  return '<div class="drivers-pool-box on'+(low?' low':'')+'"><div><b>⚠ MODO EXTRAORDINÁRIO • CONDUTORES USA + USB JUNTOS</b>'+
+    '<small>Todos os condutores em revezamento concorrem em todas as viaturas. Mínimo de '+DRIVERS_POOL_MIN+' livres na base para duas USA em QRV.</small>'+
+    '<strong class="drivers-pool-count">Condutores livres na base: '+free+(low?' — NO LIMITE':'')+'</strong></div>'+
+    (isOperator()?'<button type="button" data-drivers-pool="0">DESLIGAR</button>':'')+'</div>';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest?.('[data-drivers-pool]');
+  if(!b)return;
+  e.preventDefault();
+  setDriversPooled(b.dataset.driversPool==='1').catch(err=>alert(err.message||err));
+});
 function driverRotationAllowsMember(m,type){
   if(teamRoleKey(m)!=='driver')return true;
   if(!isRotationMember(m))return true;
+  if(driversPooled())return true;
   const scope=driverScopeForMember(m);
   return scope==='BOTH'||scope===type;
 }
@@ -2677,7 +2720,7 @@ function renderRotation(){
     let exitSummary='';
     try{exitSummary=earlyExitSummaryHtml()}
     catch(e){console.error('Falha no resumo de saída antecipada',e)}
-    root.innerHTML=exitSummary+
+    root.innerHTML=driversPoolBoxHtml()+exitSummary+
       (!hasAnyRotation?'<p class="rotation-no-revezamento">Sem revezamento de profissionais neste plantão. Viaturas só aparecem na fila quando têm equipe fixa completa.</p>':'')+
       sections.join('');
     bindEarlyExitButtons(root);
@@ -5032,6 +5075,11 @@ async function saveOccurrenceLocal(){
         duplicateAddressApproval=duplicateAddressSignature;
       }
     }
+  }
+  if(v&&driversPooled()&&isAnapolisVehicle(v)&&vehicleType(v).includes('USB')){
+    const going=dispatchScheduledCrew.filter(m=>teamRoleKey(m)==='driver').map(m=>m.profissional_id);
+    const left=freeDriversAtBase(going).length;
+    if(left<DRIVERS_POOL_MIN&&!confirm('⚠ MODO EXTRAORDINÁRIO — RESERVA DAS USA\n\nCom este empenho ficam só '+left+' condutor(es) livre(s) na base.\nO mínimo é '+DRIVERS_POOL_MIN+' para manter duas USA em QRV se for preciso acioná-las.\n\nEmpenhar mesmo assim?'))return;
   }
   if(!await confirmNaturePopup(v))return;
   const payload={
