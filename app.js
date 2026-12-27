@@ -9654,7 +9654,7 @@ function rotationGroupKeyOf(m){
   return null;
 }
 function previousFixedVehicle(m){
-  const marks=[...String(m.observacao||'').matchAll(/\[ANTES-REV:([0-9a-f-]{36})\]/gi)];
+  const marks=[...String(m.observacao||'').matchAll(/\[(?:ANTES-REV|POOL-ANTES):([0-9a-f-]{36})\]/gi)];
   const last=marks.length?vehicleById(marks[marks.length-1][1]):null;
   if(last)return last;
   return teamRoleKey(m)==='driver'?previousVehicleOf(m):null;
@@ -9705,7 +9705,8 @@ async function applyGroupRotation(key,restore){
   try{
     await offline.userAction(restore?'Voltar ao normal ('+label+')':'Todos em revezamento ('+label+')',async()=>{
       for(const {m,v} of plan){
-        const obs=(m.observacao?m.observacao+'\n':'')+rotationStamp()+(restore
+        const prevObs=restore?String(m.observacao||'').replace(/\[POOL-ANTES:/gi,'[POOL-FEITO:'):m.observacao;
+        const obs=(prevObs?prevObs+'\n':'')+rotationStamp()+(restore
           ?' Voltou do revezamento para '+(v.nome||v.codigo)+'.'
           :' Fixo em '+(v?.nome||'viatura')+' → revezamento '+type+' [ANTES-REV:'+(v?.id||'')+']');
         const patch=restore
@@ -9720,7 +9721,17 @@ async function applyGroupRotation(key,restore){
   }catch(e){alert('Não foi possível concluir: '+(e.message||e)+'\n\nAtualize a escala e confira.');}
   markOperationalDirty();
   await loadAll(selectedDate());await loadExpressScale();
+  if(restore&&key.endsWith('_CONDUTOR'))await autoOffDriversPool();
   await refreshBookProjection().catch(()=>{});
+}
+// v60w: condutores de USA e USB de volta ao normal → modo extraordinário desliga sozinho.
+async function autoOffDriversPool(){
+  if(!driversPooled()||groupRestorableRows('USA_CONDUTOR').length||groupRestorableRows('USB_CONDUTOR').length)return;
+  const value=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim()||null;
+  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  if(error)return;
+  currentPlantao={...currentPlantao,obs_revezamento:value};
+  await loadAll(selectedDate());await loadExpressScale().catch(()=>{});
 }
 document.addEventListener('click',e=>{
   const rot=e.target.closest('[data-group-rotate]'),back=e.target.closest('[data-group-restore]');
