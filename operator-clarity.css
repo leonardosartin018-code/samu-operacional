@@ -696,3 +696,32 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 }
 :is(button,a,select,input,textarea,summary,[tabindex]):focus-visible{outline:3px solid #2f6fb0!important;outline-offset:2px!important}
 .rq-role{font-size:11px!important}
+
+/* v63 (27/12): rodada 2 — cor só em exceção, ⋯ no cartão, ocorrências só no Histórico, Livro sem editor repetido */
+.ops-information-grid{display:none!important}
+#history .section-history>.head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#history .section-history>.head p{display:none}
+.book-internal-editor,.book-actions [data-open-page="team"],.book-obs-highlight>:is(label,.book-obs-help,#bookObsNew,#registerBookObsBtn),.book-workspace>.head p{display:none!important}
+/* Viatura na base: cartão claro com faixa verde; cor forte só em ocorrência/retorno/pane */
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base,
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.kind-usa,
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base:is(.readiness-complete,.readiness-partial,.readiness-empty){--state:#1d6b43;--state-bg:#fff;background:#fff!important;border:1px solid #d5dee6!important;border-top:7px solid #1d6b43!important;color:#12263a!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.readiness-empty{border-top-color:#d48a00!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base :is(.vehicle-name,.vehicle-name-edit,.occ-address,.card-action-label,.vehicle-details>summary,.vehicle-subhint,.crew-slot,.crew-slot *){color:#12263a!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base .crew-slot{background:#f6f8fa!important;border-color:#dfe6ec!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base .status-badge{background:#e7f4ec!important;color:#1d6b43!important;border:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.readiness-empty .status-badge{background:#fff4e0!important;color:#8a5a00!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base .dispatch-btn{background:#1d6b43!important;color:#fff!important;border-color:#1d6b43!important;min-height:44px}
+/* ⋯ Mais do cartão (abre dentro do cartão) */
+.vehicle-card .card-more{margin-top:8px}
+.vehicle-card .card-more>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border:1px solid #c2ced9;border-radius:8px;background:#fff;color:#33475b!important;font-weight:800;font-size:.82rem;user-select:none}
+.vehicle-card .card-more>summary::-webkit-details-marker{display:none}
+.vehicle-card .card-more[open]>summary{background:#12263a;color:#fff!important;border-color:#12263a}
+.vehicle-card .card-more-menu{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding:8px;background:#fff;border:1px solid #d5dee6;border-radius:10px}
+.vehicle-card .card-more-menu>button{flex:1 1 140px;min-height:40px;border:1px solid #c2ced9;border-radius:8px;background:#fff;color:#1f3347!important;font-weight:700;font-size:.82rem;cursor:pointer}
+.vehicle-card .card-more-menu>button:hover{background:#eef4f9}
+.vehicle-card .card-more-menu .qta-btn{color:#b42318!important}
+.vehicle-card .card-more-label{flex-basis:100%;font-size:.72rem;font-weight:800;letter-spacing:.04em;color:#5d6b78!important;text-transform:uppercase;margin-top:4px}
+.vehicle-card .card-more-menu .status-strip{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.vehicle-card .card-more-menu .status-strip button{flex:1 1 70px;min-height:40px!important}
+@media (pointer:coarse){.vehicle-card .card-more>summary,.vehicle-card .card-more-menu>button,.vehicle-card .card-more-menu .status-strip button{min-height:44px!important}}

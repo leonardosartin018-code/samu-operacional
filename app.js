@@ -1590,13 +1590,29 @@ function occurrenceInfoHtml(v,o){
   // O horário da chegada já aparece no quadro "Chegada QTH" (pedido do Leonardo, 05/12).
   (st==='occurrence'&&!qth?'<button type="button" class="qth-btn" data-act="qth" data-o="'+esc(o.id)+'">CHEGADA AO QTH</button>':'')+
   victimDestinationControlsHtml(o,v)+'</div>'+
-  '<div class="card-secondary-actions" aria-label="Outras ações da ocorrência">'+
-  // QTA / cancelar só antes da chegada ao QTH (05/12).
-  (st==='occurrence'?(!qth?'<button type="button" class="qth-not-informed-btn" data-act="qth-not-informed" data-o="'+esc(o.id)+'" '+(missing?'disabled':'')+'>QTH NÃO INFORMADO</button>':'')+
-  (!qth&&!missing?'<button type="button" class="qta-btn" data-act="qta" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">QTA / cancelar atendimento</button>':''):'')+
-  (st==='returning'?'<button type="button" class="edit-team-btn" data-act="undo-return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Corrigir retorno</button>':'')+
-  (isOperator()?'<button type="button" class="time-edit-btn" data-summary-occ-edit="'+esc(o.id)+'">Editar</button>':'')+'</div>'+
-  (st==='occurrence'?'<button type="button" class="return-btn card-return-action" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">RETORNAR À BASE</button>':'')+'</div>';
+  // v63: antes do QTH o principal é CHEGADA AO QTH; depois (ou QTH não informado) é RETORNAR.
+  (st==='occurrence'&&(qth||missing)?'<button type="button" class="return-btn card-return-action" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">RETORNAR À BASE</button>':'')+'</div>';
+}
+// v63: ações raras do cartão da viatura num só lugar (⋯ Mais).
+function cardMoreMenuHtml(v,o){
+  if(!isOperator())return '';
+  const st=statusInfo(v).key,items=[];
+  const ownShift=!o||o.plantao_id===currentPlantao?.id;
+  if(o&&ownShift){
+    const qth=!!o.chegada_qth_em,missing=o.qth_nao_informado===true;
+    if(st==='occurrence'&&!qth&&!missing){
+      items.push('<button type="button" class="qth-not-informed-btn" data-act="qth-not-informed" data-o="'+esc(o.id)+'">QTH não informado</button>');
+      items.push('<button type="button" class="qta-btn" data-act="qta" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">QTA / cancelar</button>');
+      items.push('<button type="button" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Retornar à base</button>');
+    }
+    if(st==='returning')items.push('<button type="button" data-act="undo-return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Corrigir retorno</button>');
+    items.push('<button type="button" data-summary-occ-edit="'+esc(o.id)+'">Editar ocorrência</button>');
+  }
+  if(ownShift)items.push('<button type="button" data-summary-team-edit="'+esc(v.id)+'">Equipe</button>');
+  const strip=!o?statusStripHtml(v):'';
+  if(!items.length&&!strip)return '';
+  return '<details class="card-more"><summary>⋯ Mais</summary><div class="card-more-menu">'+items.join('')+
+    (strip?'<div class="card-more-label">Situação</div>'+strip:'')+'</div></details>';
 }
 
 function statusStripHtml(v){
@@ -1634,13 +1650,13 @@ function vehicleCardHtml(v,options={}){
     '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&isOpenShift(currentPlantao)?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><div class="vehicle-subhint">'+(rosterOnly?'':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
     (isDaVezVehicle(v)?'<div class="da-vez-badge">★ DA VEZ — TRANSFERÊNCIA</div>':'')+
 
-    (!rosterOnly&&isOperator()&&(!o||o.plantao_id===currentPlantao?.id)?'<button type="button" class="crew-edit-pencil" data-summary-team-edit="'+esc(v.id)+'" title="Editar equipe" aria-label="Editar equipe '+esc(v.nome||v.codigo)+'">✎</button>':'')+
+
     crewGridHtml(v,{hideReadiness:rosterOnly})+
     (rosterOnly?vehicleUnassignHtml(v):'')+
     (rosterOnly
       ?(isOperator()?'<div class="regional-card-btns"><button type="button" class="regional-roster-edit" data-regional-team="'+esc(v.id)+'">'+(crewRowsForCard(v).length?'EDITAR EQUIPE':'ESCALAR')+'</button>'+
           '<button type="button" class="regional-wa-open" data-regional-import="'+esc(v.id)+'">COLAR DO WHATSAPP</button></div>':'')
-      :occurrenceInfoHtml(v,o)+(primary?'<div style="margin-top:6px">'+primary+'</div>':'')+(!o&&isOperator()?'<div class="card-status-actions"><div class="card-action-label">SITUAÇÃO DA VIATURA</div>'+statusStripHtml(v)+'</div>':''))+
+      :occurrenceInfoHtml(v,o)+(primary?'<div style="margin-top:6px">'+primary+'</div>':'')+cardMoreMenuHtml(v,o))+
   '</article>';
 }
 function operationalGroup(title,subtitle,cls,list,extra=''){
@@ -3368,6 +3384,8 @@ function renderHistory(){
   bindOccurrenceActions($('#history'));
 }
 
+// v63: "Lançar ocorrência manual" fica no HISTÓRICO (o quadro do Painel repetia o histórico).
+(()=>{const b=document.getElementById('manualOccBtn'),head=document.querySelector('#history .section-history>.head');if(b&&head)head.appendChild(b);})();
 function bindVehicleActions(root){
   bindSummaryEditors(root);
   root.querySelectorAll('[data-team-card]').forEach(card=>{
