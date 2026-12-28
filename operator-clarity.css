@@ -821,6 +821,14 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .coverage-mode-btn:focus-visible,.cbm-tel:focus-visible,.cbm-wa:focus-visible,#cbmCity:focus-visible,.cbm-more summary:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
 #cbmCity{min-height:40px;width:min(360px,100%);font:inherit;padding:0 10px;border:1px solid #8a9bab;border-radius:8px}
 .cbm-list{display:grid;gap:8px}
+.cbm-cities{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;margin:4px 0 10px}
+.cbm-city-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:48px;padding:6px 10px;border:1px solid #c2ced9;border-radius:8px;background:#fff;color:#14212b;font:inherit;text-align:left;cursor:pointer;touch-action:manipulation;min-width:0}
+.cbm-city-btn b{font-size:.86rem}
+.cbm-city-btn span{font-size:.74rem;color:#5d6b78;font-weight:700;overflow-wrap:anywhere}
+.cbm-city-btn:hover{border-color:#c2410c}
+.cbm-city-btn[aria-pressed="true"]{background:#1e3a5f;border-color:#1e3a5f;color:#fff}
+.cbm-city-btn[aria-pressed="true"] span{color:#e2e8f0}
+.cbm-city-btn:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
 .cbm-summary{margin:2px 0 8px;padding:8px 12px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;color:#14212b;font-size:.9rem;overflow-wrap:anywhere}
 .cbm-summary b{color:#9a3412}
 .cbm-sub{font-size:.75rem;font-weight:800;color:#5d6b78;text-transform:uppercase;letter-spacing:.04em;margin-top:4px}

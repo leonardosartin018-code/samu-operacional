@@ -2917,47 +2917,52 @@ function renderCbmCoverage(panel){
     }
     return;
   }
+  // v64e: só as cidades em que o SAMU atua; cada uma já mostra o quartel que dá apoio.
   const coords=cbmData.GOIAS_MUNICIPIOS_COORD;
-  const names=Object.keys(coords).sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  const key=norm(cbmCoverageCity);
-  const city=names.find(n=>norm(n)===key)||'Anápolis';cbmCoverageCity=city;
-  const units=cbmData.CBMGO_UNIDADES.filter(u=>u.tipo!=='COB');
-  // Distrito (ex.: Jaranápolis, de Pirenópolis) usa a unidade do município.
-  const cityKey=({JARANAPOLIS:'PIRENOPOLIS'})[norm(city)]||norm(city);
-  const ref=units.filter(u=>u.tipo!=='ESPECIAL'&&((u.atende||[]).some(c=>norm(c)===cityKey)||
-    (u.distritos||[]).some(d=>norm(String(d).split('(')[0])===norm(city))));
-  const here=coords[city];
-  const kmOf=u=>here&&Number.isFinite(u.lat)?cbmKm(here,[u.lat,u.lon]):null;
-  const rank=u=>(['BBM','CIBM'].includes(u.tipo)?0:1);
-  ref.sort((a,b)=>rank(a)-rank(b)||(kmOf(a)??1e9)-(kmOf(b)??1e9));
-  ref.splice(6);
-  const near=here?units.filter(u=>!ref.includes(u)&&u.tipo!=='ESPECIAL'&&Number.isFinite(u.lat))
-    .map(u=>({u,km:cbmKm(here,[u.lat,u.lon])})).sort((a,b)=>a.km-b.km).slice(0,4):[];
+  const coordName=label=>Object.keys(coords).find(n=>norm(n)===norm(label))||label;
+  const ours=['ANAPOLIS',...REGIONAL_ORDER].map(k=>coordName(REGIONAL_COVERAGE_CITY[k]?.label||k));
+  if(!ours.includes(cbmCoverageCity))cbmCoverageCity=ours[0];
+  const city=cbmCoverageCity;
+  const plans=new Map(ours.map(c=>[c,cbmPlan(c)]));
+  const {ref,near,kmOf}=plans.get(city);
   const cob=cbmData.CBMGO_COB;
   const fonte=cbmData.CBMGO_FONTE;
+  const first=p=>p.ref[0]?{u:p.ref[0],km:p.kmOf(p.ref[0])}:p.near[0]||null;
+  const cityBtn=c=>{const f=first(plans.get(c));
+    return '<button type="button" class="cbm-city-btn" data-cbm-city="'+esc(c)+'" aria-pressed="'+(c===city)+'">'+
+      '<b>'+esc(c)+'</b><span>'+(f?esc(f.u.nome)+(f.km!=null?' • '+cbmKmText(f.km):''):'sem quartel')+'</span></button>';};
   panel.innerHTML=coverageModeTabs()+
-    '<div class="coverage-header"><div><h3>Quartel do Corpo de Bombeiros</h3></div>'+
-    '<span class="coverage-counter">'+units.length+' unidades em Goiás</span></div>'+
-    '<div class="coverage-filters"><label>Cidade<input id="cbmCity" list="cbmCityList" autocomplete="off" spellcheck="false" value="'+esc(city)+'"></label>'+
-    '<datalist id="cbmCityList">'+names.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist></div>'+
+    '<div class="coverage-header"><div><h3>Apoio do Corpo de Bombeiros</h3></div></div>'+
+    '<div class="cbm-cities" role="group" aria-label="Cidade que precisa de apoio">'+ours.map(cityBtn).join('')+'</div>'+
     '<p class="cbm-summary" aria-live="polite"><b>'+esc(city)+'</b> → '+(ref.length
       ?'atendida por <b>'+esc(ref[0].nome)+'</b> • '+esc(ref[0].cidade)+(kmOf(ref[0])!=null?' • '+cbmKmText(kmOf(ref[0])):'')
-      :near.length?'sem área oficial • mais próximo: <b>'+esc(near[0].u.nome)+'</b> • '+cbmKmText(near[0].km):'sem área oficial')+'</p>'+
+      :near.length?'mais próximo: <b>'+esc(near[0].u.nome)+'</b> • '+cbmKmText(near[0].km):'sem quartel cadastrado')+'</p>'+
     '<div class="cbm-list">'+
-      (ref.length?ref.map(u=>cbmUnitHtml(u,'ref',kmOf(u))).join(''):'')+
-      (near.length?'<div class="cbm-sub">Mais próximos</div>'+near.map(x=>cbmUnitHtml(x.u,'near',x.km)).join(''):'')+
+      ref.map(u=>cbmUnitHtml(u,'ref',kmOf(u))).join('')+
+      (near.length?'<div class="cbm-sub">Também podem apoiar</div>'+near.map(x=>cbmUnitHtml(x.u,'near',x.km)).join(''):'')+
       '<div class="cbm-sub">Se não atender</div>'+
       '<article class="cbm-unit cob"><div class="cbm-unit-head"><b>'+esc(cob.nome)+'</b><span class="cbm-city">Goiânia • 24 h</span></div>'+
         '<ul class="cbm-phones">'+cbmMainFirst((cob.telefones||[]).filter(p=>p.tipo==='operacional')).slice(0,3).map((p,i)=>cbmPhoneHtml(p,i===0)).join('')+'</ul></article>'+
     '</div>'+
     '<p class="coverage-source">Fonte: site oficial do CBMGO e Portaria 4700/2026, consulta em '+esc(String(fonte.atualizado||'').split('-').reverse().join('/'))+'. Números não testados. Distância em linha reta, não é rota.</p>';
   bindCoverageModeTabs(panel);
-  const input=$('#cbmCity');
-  input.oninput=()=>input.removeAttribute('aria-invalid');
-  input.onchange=()=>{const v=names.find(n=>norm(n)===norm(input.value));
-    if(!v){input.setAttribute('aria-invalid','true');return;}
-    cbmCoverageCity=v;renderRegionalCoverage(true);
-    const el=$('#cbmCity');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}};
+  panel.querySelectorAll('[data-cbm-city]').forEach(b=>b.onclick=()=>{
+    cbmCoverageCity=b.dataset.cbmCity;renderRegionalCoverage(true);
+    panel.querySelector('[data-cbm-city="'+CSS.escape(cbmCoverageCity)+'"]')?.focus();
+  });
+}
+// Quartel da área oficial (BBM/CIBM primeiro) e os mais próximos de uma cidade.
+function cbmPlan(city){
+  const units=cbmData.CBMGO_UNIDADES.filter(u=>u.tipo!=='COB'&&u.tipo!=='ESPECIAL');
+  // Distrito (ex.: Jaranápolis, de Pirenópolis) usa a unidade do município.
+  const cityKey=({JARANAPOLIS:'PIRENOPOLIS'})[norm(city)]||norm(city);
+  const here=cbmData.GOIAS_MUNICIPIOS_COORD[city];
+  const kmOf=u=>here&&Number.isFinite(u.lat)?cbmKm(here,[u.lat,u.lon]):null;
+  const rank=u=>(['BBM','CIBM'].includes(u.tipo)?0:1);
+  const ref=units.filter(u=>(u.atende||[]).some(c=>norm(c)===cityKey)||(u.distritos||[]).some(d=>norm(String(d).split('(')[0])===norm(city)))
+    .sort((a,b)=>rank(a)-rank(b)||(kmOf(a)??1e9)-(kmOf(b)??1e9)).slice(0,3);
+  const near=here?units.filter(u=>!ref.includes(u)&&Number.isFinite(u.lat)).map(u=>({u,km:kmOf(u)})).sort((a,b)=>a.km-b.km).slice(0,3):[];
+  return {ref,near,kmOf};
 }
 
 function coverageCityKey(name){
