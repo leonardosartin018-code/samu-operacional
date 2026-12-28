@@ -1803,6 +1803,18 @@ function poolDriverPlan(on){
   }
   return {plan,held,blocked,name};
 }
+// v64c: obs_revezamento é lido de novo no banco antes de gravar, para um computador
+// não apagar a marca que outro acabou de pôr (DA VEZ, modo extraordinário).
+async function writeObsRevezamento(transform){
+  const fresh=await remoteSupabase.from('plantoes').select('obs_revezamento').eq('id',currentPlantao.id).maybeSingle();
+  if(fresh.error)return {error:fresh.error};
+  const base=String((fresh.data?fresh.data.obs_revezamento:currentPlantao.obs_revezamento)||'');
+  const value=(transform(base)||'').replace(/\s+/g,' ').trim()||null;
+  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  if(!error)currentPlantao={...currentPlantao,obs_revezamento:value};
+  return {error,value};
+}
+const DRIVERS_POOL_AUTO='[POOL-AUTO]';
 async function setDriversPooled(on){
   if(!isOperator()||!currentPlantao?.id)return;
   if(!canEditOpenShift())return alert('Reabra o plantão para mudar o modo do revezamento.');
@@ -1831,11 +1843,10 @@ async function setDriversPooled(on){
     });
     if(actionFailed(moved)){await loadAll(selectedDate());await loadExpressScale().catch(()=>{});return;}}
   }catch(e){alert('Não foi possível mover todos os condutores: '+(e.message||e)+'\n\nAtualize a escala e confira.');return;}
-  const clean=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim();
-  const value=(clean+(on?' '+DRIVERS_POOL_TAG:'')).trim()||null;
-  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  // Desligamento automático só quando o modo foi ligado tirando alguém do FIXO.
+  const {error}=await writeObsRevezamento(obs=>obs.split(DRIVERS_POOL_TAG).join('').split(DRIVERS_POOL_AUTO).join('')+
+    (on?' '+DRIVERS_POOL_TAG+(plan.length?' '+DRIVERS_POOL_AUTO:''):''));
   if(error)return alert('Não foi possível mudar o modo: '+error.message);
-  currentPlantao={...currentPlantao,obs_revezamento:value};
   await loadAll(selectedDate());
   await loadExpressScale().catch(()=>{});
   await refreshBookProjection().catch(()=>{});
@@ -2839,7 +2850,7 @@ let regionalCoverageTarget='';
 let regionalCoverageType='USB';
 let regionalCoverageMode='SAMU';
 let cbmCoverageCity='Anápolis';
-let cbmData=null,cbmLoading=null;
+let cbmData=null,cbmLoading=null,cbmLoadFailed=false;
 function coverageModeTabs(){
   const tab=(v,l)=>'<button type="button" role="tab" aria-selected="'+(regionalCoverageMode===v)+'" class="coverage-mode-btn'+(regionalCoverageMode===v?' active':'')+'" data-coverage-mode="'+v+'">'+l+'</button>';
   return '<div class="coverage-mode-tabs" role="tablist" aria-label="Tipo de consulta">'+tab('SAMU','SAMU • BASES')+tab('CBM','BOMBEIROS • CBMGO')+'</div>';
@@ -2879,9 +2890,18 @@ function cbmUnitHtml(u,kind,km){
 }
 function renderCbmCoverage(panel){
   if(!cbmData){
+    if(cbmLoadFailed&&!cbmLoading){
+      // v64c: falhou ao carregar → mostra o aviso e só tenta de novo quando o operador tocar (sem repetir sozinho).
+      panel.innerHTML=coverageModeTabs()+'<p class="coverage-empty">Não carregou a lista de quartéis. <button type="button" class="tg-resend-btn" id="cbmRetry">TENTAR DE NOVO</button></p>';
+      bindCoverageModeTabs(panel);
+      $('#cbmRetry').onclick=()=>{cbmLoadFailed=false;renderRegionalCoverage();};
+      return;
+    }
     panel.innerHTML=coverageModeTabs()+'<p class="coverage-empty">Carregando quartéis…</p>';bindCoverageModeTabs(panel);
-    cbmLoading??=import('./bombeiros-goias.js?v=20261130-offline-64').then(m=>{cbmData=m;}).catch(()=>{cbmLoading=null;});
-    cbmLoading.then(()=>{if(regionalCoverageMode==='CBM')renderRegionalCoverage();});
+    if(!cbmLoading){
+      cbmLoading=import('./bombeiros-goias.js?v=20261130-offline-64').then(m=>{cbmData=m;}).catch(e=>{console.warn('bombeiros-goias',e);cbmLoadFailed=true;})
+        .finally(()=>{cbmLoading=null;if(regionalCoverageMode==='CBM')renderRegionalCoverage();});
+    }
     return;
   }
   const coords=cbmData.GOIAS_MUNICIPIOS_COORD;
@@ -3299,6 +3319,9 @@ function destinationCard(o){
   '</article>';
 }
 function renderDestinations(){
+  // v64c: quadro escondido pela interface atual — não montar a cada recarga.
+  const grid=document.querySelector('.ops-information-grid');
+  if(grid&&getComputedStyle(grid).display==='none')return;
   const active=occurrences.filter(o=>norm(o.status)!=='CANCELADA');
   const anIds=new Set(vehicles.filter(isAnapolisVehicle).map(v=>v.id));
   const isAnOccurrence=o=>o.viatura_id&&(anIds.has(o.viatura_id)||
@@ -3551,11 +3574,8 @@ async function setDaVezBase(base){
   if(!isOperator()||!currentPlantao?.id)return;
   if(!canEditOpenShift())return alert('Reabra o plantão para mudar quem é da vez.');
   const next=base===daVezBase()?null:base;
-  const clean=String(currentPlantao.obs_revezamento||'').replace(/\s*\[DA-VEZ-PJ:[A-Z]+\]/g,'').trim();
-  const value=(clean+(next?' [DA-VEZ-PJ:'+next+']':'')).trim()||null;
-  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  const {error}=await writeObsRevezamento(obs=>obs.replace(/\s*\[DA-VEZ-PJ:[A-Z]+\]/g,'')+(next?' [DA-VEZ-PJ:'+next+']':''));
   if(error)return alert('Não foi possível salvar quem é da vez: '+error.message);
-  currentPlantao={...currentPlantao,obs_revezamento:value};
   renderAll();
 }
 function daVezBoxHtml(){
@@ -4746,6 +4766,17 @@ async function openTeamModal(vId,opts={}){
   openModal('teamModal');
   if(!driverInput.readOnly)setTimeout(()=>driverInput.focus(),30);
 }
+// v64c: quem está "ainda não chegou" (PREVISTO) num lugar não pode ficar também ATIVO em outro.
+function previstoRowOf(proId){return team.find(m=>norm(m.status)==='PREVISTO'&&m.profissional_id===proId)||null;}
+async function closePrevistoRows(filter,now=new Date().toISOString()){
+  const rows=team.filter(m=>norm(m.status)==='PREVISTO'&&filter(m));
+  for(const m of rows){
+    const {error}=await supabase.from('equipe_plantao').update({status:'INATIVO',saiu_em:now}).eq('id',m.id).eq('status','PREVISTO');
+    if(error)throw error;
+  }
+  if(rows.length)markOperationalDirty();
+  return rows.length;
+}
 async function deactivateTeamRow(m,now){
   if(memberIsBusy(m))throw new Error('Este integrante está em atendimento. Aguarde o retorno ou use a correção da equipe da ocorrência.');
   const r=await supabase.from('equipe_plantao').update({status:'INATIVO',saiu_em:now}).eq('id',m.id);
@@ -4779,7 +4810,11 @@ async function assignProfessionalToVehicle(proId,vId,funcao,source='EDICAO_RAPID
     const oldV=vehicleById(elsewhere.viatura_id);
     if(!transferApproved&&!confirm(pro.nome_completo+' já está em '+(oldV?.nome||elsewhere.viatura_snapshot||'outra escala')+'.\n\nDeseja transferir para '+v.nome+'?'))return false;
   }
+  const prevRow=previstoRowOf(proId);
+  if(prevRow&&!elsewhere&&!transferApproved&&!confirm(pro.nome_completo+' está marcado como "não chegou" na '+
+    (vehicleById(prevRow.viatura_id)?.nome||prevRow.viatura_snapshot||'outra posição')+'.\n\nEscalar na '+v.nome+' e tirar de lá?'))return false;
   if(currentSameRole)await deactivateTeamRow(currentSameRole,now);
+  await closePrevistoRows(m=>m.profissional_id===proId,now);
   const placement={funcao,tipo_escala:'FIXO EM VIATURA',viatura_id:vId,viatura_snapshot:v.nome,
     grupo_revezamento:null,revezamento_tipo_viatura:null,origem_escala:source,...preservePermutaMetadata(elsewhere,driverMetadata)};
   const ins=elsewhere?await supabase.from('equipe_plantao').update(placement).eq('id',elsewhere.id).eq('status','ATIVO').select('id').single():
@@ -6011,7 +6046,6 @@ async function saveOccurrenceCrewCorrectionLocal(){
   if(!confirm(message))return;
   const btn=$('#saveOccCrewCorrectBtn');
   btn.disabled=true;btn.textContent='SALVANDO EQUIPE...';
-  let committed=false;
   try{
     const {data,error}=await supabase.rpc('corrigir_equipe_ocorrencia',{
       p_ocorrencia_id:draft.occurrenceId,
@@ -6020,20 +6054,17 @@ async function saveOccurrenceCrewCorrectionLocal(){
       p_anteriores:draft.oldIds
     });
     if(error)throw error;
-    committed=true;
     {const oid=draft.occurrenceId;if(!offline.afterCommit(()=>notifyCrewTelegram(oid,{atualizar:true})))notifyCrewTelegram(oid,{atualizar:true});}
     closeModal('occCrewCorrectModal');
     selectedCrewCorrection=null;
-    await loadAll(selectedDate(),currentPlantao?.turno);
-    setSync(data+' profissional(is) na equipe corrigida • ocorrência e escala preservadas.','ok');
+    // v64c: recarregar só depois de o banco confirmar (falha na tela não desfaz a gravação).
+    const refresh=async()=>{
+      try{await loadAll(selectedDate(),currentPlantao?.turno);setSync(data+' profissional(is) na equipe corrigida • ocorrência e escala preservadas.','ok');}
+      catch(e){setSync('Equipe corrigida • recarregue o painel','warn');}
+    };
+    if(!offline.afterCommit(refresh))await refresh();
   }catch(error){
-    const message=error.message||String(error);
-    if(committed){
-      alert('A equipe foi salva no banco, mas houve falha ao atualizar a tela: '+message+
-        '\n\nRecarregue o painel; não salve novamente.');
-    }else{
-      $('#occCrewCorrectStatus').textContent='Não foi possível corrigir: '+message;
-    }
+    $('#occCrewCorrectStatus').textContent='Não foi gravado: '+(error.message||String(error))+'. Tente de novo.';
   }finally{
     btn.disabled=false;btn.textContent='SALVAR EQUIPE CORRIGIDA';
   }
@@ -6135,8 +6166,17 @@ async function saveOccurrenceEdit(...args){
 async function saveOccurrenceEditLocal(){
   if(!isOperator()||!selectedEditOccurrence)return;
   const payload={numero:$('#editOccNumber').value.trim()||null,natureza:$('#editOccNature').value.trim()||null,bairro:$('#editOccBairro').value.trim()||null,destino:$('#editOccDestino').value.trim()||null,endereco:$('#editOccEndereco').value.trim()||null,observacao:$('#editOccObs').value.trim()||null};
-  const {error}=await supabase.from('ocorrencias').update(payload).eq('id',selectedEditOccurrence.id);
+  const before=selectedEditOccurrence;
+  const {error}=await supabase.from('ocorrencias').update(payload).eq('id',before.id);
   if(error)return alert(error.message);
+  // v64c: endereço mudou numa ocorrência ativa → a equipe recebe o endereço novo no Telegram.
+  const moved=(before.endereco||null)!==payload.endereco||(before.bairro||null)!==payload.bairro;
+  if(moved&&!['FINALIZADA','QTA','CANCELADA'].includes(norm(before.status))){
+    const send=()=>remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:before.id,aviso:'ENDERECO'}})
+      .then(({data,error:e})=>{if(e||data?.ok===false||data?.erros?.length)setSync('Telegram: endereço novo não chegou para todos. Avise pelo rádio.','warn');})
+      .catch(()=>setSync('Telegram: endereço novo não enviado. Avise pelo rádio.','warn'));
+    if(!offline.afterCommit(send))send();
+  }
   closeModal('occEditModal');selectedEditOccurrence=null;await loadAll(selectedDate());
 }
 async function deleteOccurrence(...args){
@@ -6146,8 +6186,15 @@ async function deleteOccurrenceLocal(id){
   if(!isOperator())return;
   const o=occurrences.find(x=>x.id===id);if(!o)return;
   if(!confirm('EXCLUIR A OCORRÊNCIA #'+(o.numero||'—')+'?\n\nEla será removida do histórico e esta ação não pode ser desfeita.'))return;
-  if(o.viatura_id && !['FINALIZADA','QTA','CANCELADA'].includes(norm(o.status))){
-    await supabase.from('viaturas').update({status_atual:'BASE'}).eq('id',o.viatura_id);
+  const active=!['FINALIZADA','QTA','CANCELADA'].includes(norm(o.status));
+  // v64c: avisa a equipe ANTES de apagar (as confirmações do Telegram somem junto com a ocorrência).
+  if(active&&occurrenceConfirmations.filter(c=>c.ocorrencia_id===id).some(c=>norm(c.status)!=='RETIRADO')){
+    try{await remoteSupabase.functions.invoke('acionar-equipe',{body:{ocorrencia_id:id,aviso:'EXCLUIDA'}});}
+    catch(e){console.warn('Aviso de exclusão pelo Telegram',e);}
+  }
+  if(o.viatura_id&&active){
+    const {error:ev}=await supabase.from('viaturas').update({status_atual:'BASE'}).eq('id',o.viatura_id);
+    if(ev)return alert('Viatura não voltou para a base: '+ev.message);
   }
   const {error}=await supabase.from('ocorrencias').delete().eq('id',id);
   if(error)alert(error.message);else await loadAll(selectedDate());
@@ -6286,7 +6333,7 @@ function expressCard(r){
   const sub=permuta?'permuta de '+(titular||'titular')
     :currentName&&titular&&norm(titular)!==norm(currentName)?'titular: '+titular:'';
   const rot=permuta&&isRotationMember(current);
-  const seg0=st.previsto?'':'<div class="exp-seg" role="group" aria-label="Situação do condutor">'+
+  const seg0=st.previsto?'<div class="exp-seg" role="group" aria-label="Situação do condutor"><button type="button" class="absent" data-exp-absent="'+r.id+'">AUSENTE</button></div>':'<div class="exp-seg" role="group" aria-label="Situação do condutor">'+
     (permuta&&editable
       ?'<button type="button" class="'+(rot?'':'active')+'" data-exp-mode="'+esc(r.id)+'" data-mode="FIXO">FIXO</button>'+
        '<button type="button" class="'+(rot?'active':'')+'" data-exp-mode="'+esc(r.id)+'" data-mode="REVEZAMENTO">REVEZAR</button>'
@@ -6295,7 +6342,7 @@ function expressCard(r){
     '<button type="button" class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">AUSENTE</button></div>';
   const seg=editable?seg0:seg0.replace(/<button type="button"/g,'<button type="button" disabled');
   const more=open?expressMoreMenuHtml([
-    st.previsto?'':'<button type="button" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> Permuta</button>',
+    '<button type="button" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> Permuta</button>',
     current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
     current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+(fixedExitInfo(current)?.due?' is-due':'')+'" title="'+esc(anyExitScheduled(current)?anyExitLabel(current):'Programar saída')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?esc((anyExitLabel(current).match(/\d{1,2}:\d{2}/)||['Saída'])[0]):'Saída')+'</button>':'',
     current?'<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>':'',
@@ -6581,6 +6628,8 @@ async function saveExpressPermutaLocal(){
       const now=new Date().toISOString();
       if(old)await deactivateTeamRow(old,now);
       if(elsewhere)await deactivateTeamRow(elsewhere,now);
+      const seatPrev=expressRowState(r).previsto;
+      await closePrevistoRows(m=>m.profissional_id===proId||m.id===seatPrev?.id,now);
       const {error}=await supabase.from('equipe_plantao').insert({
         ...assignment,
         plantao_id:currentPlantao.id,profissional_id:pro.id,nome_snapshot:pro.nome_completo,
@@ -6670,6 +6719,8 @@ async function expressAbsentLocal(rowId){
     if(st.current&&!expressMemberOwnsSeat(r,v,st.current))
       throw new Error('A equipe encontrada pertence a outra posição. Nenhuma alteração realizada.');
     if(st.state==='absent')return; // v64: já está AUSENTE (antes cada clique criava outra linha)
+    if(st.previsto&&!confirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE (não veio)?'))return;
+    if(st.previsto)await closePrevistoRows(m=>m.id===st.previsto.id,now);
     if(st.current&&st.current.profissional_id===r.profissional_id&&
       !confirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE e tirar da '+(v.nome||v.codigo)+'?'))return;
     if(st.current&&st.current.profissional_id!==r.profissional_id&&
@@ -7092,6 +7143,7 @@ function validateExpressSelections(entries){
 }
 async function putProfessionalInRotation(pro,group,funcao,driverMetadata=null){
   const now=new Date().toISOString();
+  await closePrevistoRows(m=>m.profissional_id===pro.id,now);
   const existing=activeTeamRows().find(m=>m.profissional_id===pro.id);
   if(existing){
       const {error}=await supabase.from('equipe_plantao').update({funcao,tipo_escala:'REVEZAMENTO',grupo_revezamento:group,viatura_id:null,viatura_snapshot:null,revezamento_tipo_viatura:group.startsWith('USA')?'USA':'USB',origem_escala:'ESCALA_EXPRESSA',...preservePermutaMetadata(existing,driverMetadata)}).eq('id',existing.id).eq('status','ATIVO');
@@ -7451,7 +7503,6 @@ async function applyBulkRotationLocal(){
   }
   const btn=$('#bulkRotationApplyBtn');
   btn.disabled=true;btn.textContent='SALVANDO REVEZAMENTO...';
-  let recorded=false;
   try{
     const {data,error}=await supabase.rpc('converter_fixos_para_revezamento',{
       p_plantao_id:draft.plantaoId,
@@ -7459,20 +7510,20 @@ async function applyBulkRotationLocal(){
       p_ids:draft.ids
     });
     if(error)throw error;
-    recorded=true;
     bulkRotationDraft=null;
     closeModal('bulkRotationModal');
-    await loadAll(selectedDate(),currentPlantao?.turno);
-    await loadExpressScale();
-    await refreshBookProjection();
-    clearOperationalDirty();
-    setSync(data+' profissional(is) passaram ao revezamento. Fila das viaturas preservada • escala confirmada.','ok');
+    const refresh=async()=>{
+      try{
+        await loadAll(selectedDate(),currentPlantao?.turno);
+        await loadExpressScale();
+        await refreshBookProjection();
+        clearOperationalDirty();
+        setSync(data+' profissional(is) passaram ao revezamento. Fila das viaturas preservada • escala confirmada.','ok');
+      }catch(refreshError){setSync('Revezamento gravado • recarregue o painel','warn');}
+    };
+    if(!offline.afterCommit(refresh))await refresh();
   }catch(e){
-    if(recorded){
-      alert('O revezamento coletivo foi gravado no banco, mas houve uma falha ao atualizar a tela ou o Livro: '+
-        (e.message||e)+'\n\nAtualize o painel. Não confirme a operação novamente.');
-      try{await loadAll(selectedDate(),currentPlantao?.turno)}catch(refreshError){console.error(refreshError)}
-    }else{
+    {
       alert('A conversão foi cancelada sem alterações porque: '+(e.message||e)+
         '\n\nAtualize a escala e confira os profissionais antes de tentar novamente.');
       try{await loadAll(selectedDate(),currentPlantao?.turno)}catch(refreshError){console.error(refreshError)}
@@ -7762,7 +7813,7 @@ async function saveIndividualOccurrenceLocal(){
   const {error:memberError}=await supabase.from('equipe_plantao')
     .update({ocorrencias_validas:Number(m.ocorrencias_validas||0)+1,ultima_ocorrencia_em:now,ultimo_retorno_em:now})
     .eq('id',m.id);
-  if(memberError)return alert('Ocorrência registrada, mas a atualização individual falhou: '+memberError.message);
+  if(memberError)return alert('Nada foi registrado: '+memberError.message+'. Tente de novo.');
   const {error:manualError}=await supabase.from('prioridade_manual_revezamento')
     .delete().eq('plantao_id',currentPlantao.id).eq('equipe_plantao_id',m.id);
   if(manualError)console.warn('Prioridade pontual invalidada pelo retorno individual:',manualError);
@@ -10096,19 +10147,20 @@ async function applyGroupRotationInner(key,restore){
   }catch(e){alert('Não foi possível concluir: '+(e.message||e)+'\n\nAtualize a escala e confira.');}
   markOperationalDirty();
   await loadAll(selectedDate());await loadExpressScale();
-  if(restore&&key.endsWith('_CONDUTOR'))await autoOffDriversPool();
+  if(restore&&key.endsWith('_CONDUTOR'))await autoOffDriversPool(true);
   await refreshBookProjection().catch(()=>{});
 }
 // v60w: condutores de USA e USB de volta ao normal → modo extraordinário desliga sozinho.
-async function autoOffDriversPool(){
+async function autoOffDriversPool(force=false){
   if(!driversPooled())return;
   // v62: desliga quando nenhum condutor que era FIXO continua no revezamento esperando voltar (marcas ainda abertas).
   const waiting=activeTeamRows().some(m=>teamRoleKey(m)==='driver'&&isRotationMember(m)&&/\[(?:POOL-ANTES|ANTES-REV):/i.test(String(m.observacao||'')));
   if(waiting)return;
-  const value=String(currentPlantao.obs_revezamento||'').split(DRIVERS_POOL_TAG).join('').replace(/\s+/g,' ').trim()||null;
-  const {error}=await supabase.from('plantoes').update({obs_revezamento:value}).eq('id',currentPlantao.id);
+  // Ligado sem mover ninguém: um FIXO isolado não desliga; VOLTAR AO NORMAL (force) desliga.
+  if(!force&&!String(currentPlantao.obs_revezamento||'').includes(DRIVERS_POOL_AUTO))return;
+  const {error}=await writeObsRevezamento(obs=>obs.split(DRIVERS_POOL_TAG).join('').split(DRIVERS_POOL_AUTO).join(''));
   if(error)return;
-  currentPlantao={...currentPlantao,obs_revezamento:value};
+  setSync('Modo extraordinário desligado: todos os fixos voltaram','warn');
   await loadAll(selectedDate());await loadExpressScale().catch(()=>{});
 }
 document.addEventListener('click',e=>{
