@@ -2864,28 +2864,41 @@ function cbmKm(a,b){
   const h=Math.sin(dLat/2)**2+Math.cos(r(a[0]))*Math.cos(r(b[0]))*Math.sin(dLon/2)**2;
   return 2*R*Math.asin(Math.sqrt(h));
 }
-function cbmPhoneHtml(p){
+// v64d: rótulos curtos e o principal destacado (LIGAR PRIMEIRO).
+const CBM_ROT=[[/^193 chave$/i,'Principal'],[/^193 busca$/i,'Busca'],[/^193 COB/i,'COB'],[/^193$/,'Linha'],[/^Comandante/i,'Comando'],[/^Subcomandante/i,'Subcomando'],[/^SAD/i,'Administrativo'],[/SAT|vistoria|projetos/i,'Vistoria'],[/^Rádio-operador/i,'Rádio COB']];
+const cbmKmText=km=>km<1?'na cidade':'≈ '+Math.round(km)+' km';
+function cbmShortLabel(r){const t=String(r||'').trim();const m=CBM_ROT.find(([re])=>re.test(t));return m?m[1]:t;}
+function cbmPhoneHtml(p,main=false){
   const digits=String(p.numero||'').replace(/\D/g,'');
-  const flag=p.confianca==='nao_confirmado'?' <span class="cbm-flag">não confirmado</span>':p.confianca==='terceiros'?' <span class="cbm-flag">fonte não oficial</span>':'';
-  const wa=p.whatsapp?' <a class="cbm-wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/55'+digits+'">WhatsApp'+(p.tipo==='sat'?' • vistoria':'')+'</a>':'';
-  return '<li class="cbm-phone '+esc(p.tipo)+'"><a class="cbm-tel" href="tel:+55'+digits+'">📞 '+esc(p.numero)+'</a><span class="cbm-rot">'+esc(p.rotulo||'')+'</span>'+wa+flag+'</li>';
+  const flag=p.confianca==='nao_confirmado'?'<span class="cbm-flag">não confirmado</span>':p.confianca==='terceiros'?'<span class="cbm-flag">fonte não oficial</span>':'';
+  const wa=p.whatsapp?'<a class="cbm-wa" target="_blank" rel="noopener noreferrer" href="https://wa.me/55'+digits+'" aria-label="WhatsApp '+esc(p.numero)+'">WhatsApp</a>':'';
+  const rot=main?'LIGAR PRIMEIRO':cbmShortLabel(p.rotulo);
+  return '<li class="cbm-phone '+esc(p.tipo)+(main?' main':'')+'"><a class="cbm-tel" href="tel:+55'+digits+'" title="'+esc(p.rotulo||'')+'">'+
+    '<span aria-hidden="true">📞</span> <b>'+esc(p.numero)+'</b>'+(rot?'<small>'+esc(rot)+'</small>':'')+'</a>'+wa+flag+'</li>';
+}
+function cbmMainFirst(list){
+  const i=list.findIndex(p=>/^193 chave$/i.test(String(p.rotulo||'').trim()));
+  return i>0?[list[i],...list.slice(0,i),...list.slice(i+1)]:list;
 }
 function cbmUnitHtml(u,kind,km){
   const all=u.telefones||[];
-  const op=all.filter(p=>p.tipo==='operacional');
+  const op=cbmMainFirst(all.filter(p=>p.tipo==='operacional'));
   const rest=all.filter(p=>p.tipo!=='operacional');
   const pai=!op.length&&u.paiId?cbmData.CBMGO_UNIDADES.find(x=>x.id===u.paiId):null;
-  const paiOp=pai?(pai.telefones||[]).filter(p=>p.tipo==='operacional').slice(0,2):[];
+  const paiOp=pai?cbmMainFirst((pai.telefones||[]).filter(p=>p.tipo==='operacional')).slice(0,2):[];
   const origin=u.coordAprox?(u.cidade+', Goiás, Brasil'):(u.lat+','+u.lon);
   const route='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(origin)+'&destination='+encodeURIComponent(cbmCoverageCity+', Goiás, Brasil')+'&travelmode=driving';
+  const phones=list=>'<ul class="cbm-phones">'+list.map((p,i)=>cbmPhoneHtml(p,i===0)).join('')+'</ul>';
+  const extra=op.slice(3).concat(rest);
   return '<article class="cbm-unit '+kind+'">'+
     '<div class="cbm-unit-head"><b>'+esc(u.nome)+'</b><span class="cbm-city">'+esc(u.cidade)+'</span>'+
-      (kind==='ref'?'<span class="cbm-tag ref">ÁREA OFICIAL</span>':km!=null?'<span class="cbm-tag">≈ '+Math.round(km)+' km em linha reta</span>':'')+'</div>'+
-    (op.length?'<ul class="cbm-phones">'+op.slice(0,3).map(cbmPhoneHtml).join('')+'</ul>'
-      :paiOp.length?'<div class="cbm-pai">Sem linha própria • ligar no '+esc(pai.nome)+'</div><ul class="cbm-phones">'+paiOp.map(cbmPhoneHtml).join('')+'</ul>'
+      (kind==='ref'?'<span class="cbm-tag ref">ÁREA OFICIAL</span>':'')+
+      (km!=null?'<span class="cbm-km">'+cbmKmText(km)+'</span>':'')+
+      '<a class="cbm-route" target="_blank" rel="noopener noreferrer" href="'+route+'" aria-label="Rota no Maps até '+esc(cbmCoverageCity)+'">Rota ↗</a></div>'+
+    (op.length?phones(op.slice(0,3))
+      :paiOp.length?'<div class="cbm-pai">Sem linha própria • ligar no '+esc(pai.nome)+'</div>'+phones(paiOp)
       :'<div class="cbm-pai">Sem linha operacional • usar o COB</div>')+
-    ((op.length>3||rest.length)?'<details class="cbm-more"><summary>Outros números ('+(Math.max(0,op.length-3)+rest.length)+')</summary><ul class="cbm-phones">'+op.slice(3).concat(rest).map(cbmPhoneHtml).join('')+'</ul></details>':'')+
-    '<a class="coverage-map-link" target="_blank" rel="noopener noreferrer" href="'+route+'">ROTA NO MAPS ↗</a>'+
+    (extra.length?'<details class="cbm-more"><summary>Outros números ('+extra.length+')</summary><ul class="cbm-phones">'+extra.map(p=>cbmPhoneHtml(p)).join('')+'</ul></details>':'')+
   '</article>';
 }
 function renderCbmCoverage(panel){
@@ -2912,8 +2925,12 @@ function renderCbmCoverage(panel){
   // Distrito (ex.: Jaranápolis, de Pirenópolis) usa a unidade do município.
   const cityKey=({JARANAPOLIS:'PIRENOPOLIS'})[norm(city)]||norm(city);
   const ref=units.filter(u=>u.tipo!=='ESPECIAL'&&((u.atende||[]).some(c=>norm(c)===cityKey)||
-    (u.distritos||[]).some(d=>norm(String(d).split('(')[0])===norm(city)))).slice(0,6);
+    (u.distritos||[]).some(d=>norm(String(d).split('(')[0])===norm(city))));
   const here=coords[city];
+  const kmOf=u=>here&&Number.isFinite(u.lat)?cbmKm(here,[u.lat,u.lon]):null;
+  const rank=u=>(['BBM','CIBM'].includes(u.tipo)?0:1);
+  ref.sort((a,b)=>rank(a)-rank(b)||(kmOf(a)??1e9)-(kmOf(b)??1e9));
+  ref.splice(6);
   const near=here?units.filter(u=>!ref.includes(u)&&u.tipo!=='ESPECIAL'&&Number.isFinite(u.lat))
     .map(u=>({u,km:cbmKm(here,[u.lat,u.lon])})).sort((a,b)=>a.km-b.km).slice(0,4):[];
   const cob=cbmData.CBMGO_COB;
@@ -2923,17 +2940,24 @@ function renderCbmCoverage(panel){
     '<span class="coverage-counter">'+units.length+' unidades em Goiás</span></div>'+
     '<div class="coverage-filters"><label>Cidade<input id="cbmCity" list="cbmCityList" autocomplete="off" spellcheck="false" value="'+esc(city)+'"></label>'+
     '<datalist id="cbmCityList">'+names.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist></div>'+
+    '<p class="cbm-summary" aria-live="polite"><b>'+esc(city)+'</b> → '+(ref.length
+      ?'atendida por <b>'+esc(ref[0].nome)+'</b> • '+esc(ref[0].cidade)+(kmOf(ref[0])!=null?' • '+cbmKmText(kmOf(ref[0])):'')
+      :near.length?'sem área oficial • mais próximo: <b>'+esc(near[0].u.nome)+'</b> • '+cbmKmText(near[0].km):'sem área oficial')+'</p>'+
     '<div class="cbm-list">'+
-      (ref.length?ref.map(u=>cbmUnitHtml(u,'ref',here&&Number.isFinite(u.lat)?cbmKm(here,[u.lat,u.lon]):null)).join(''):'<p class="coverage-empty">Sem unidade oficial cadastrada para esta cidade.</p>')+
+      (ref.length?ref.map(u=>cbmUnitHtml(u,'ref',kmOf(u))).join(''):'')+
       (near.length?'<div class="cbm-sub">Mais próximos</div>'+near.map(x=>cbmUnitHtml(x.u,'near',x.km)).join(''):'')+
       '<div class="cbm-sub">Se não atender</div>'+
       '<article class="cbm-unit cob"><div class="cbm-unit-head"><b>'+esc(cob.nome)+'</b><span class="cbm-city">Goiânia • 24 h</span></div>'+
-        '<ul class="cbm-phones">'+(cob.telefones||[]).filter(p=>p.tipo==='operacional').slice(0,3).map(cbmPhoneHtml).join('')+'</ul></article>'+
+        '<ul class="cbm-phones">'+cbmMainFirst((cob.telefones||[]).filter(p=>p.tipo==='operacional')).slice(0,3).map((p,i)=>cbmPhoneHtml(p,i===0)).join('')+'</ul></article>'+
     '</div>'+
     '<p class="coverage-source">Fonte: site oficial do CBMGO e Portaria 4700/2026, consulta em '+esc(String(fonte.atualizado||'').split('-').reverse().join('/'))+'. Números não testados. Distância em linha reta, não é rota.</p>';
   bindCoverageModeTabs(panel);
   const input=$('#cbmCity');
-  input.onchange=()=>{const v=names.find(n=>norm(n)===norm(input.value));if(v){cbmCoverageCity=v;renderRegionalCoverage();$('#cbmCity')?.focus();}};
+  input.oninput=()=>input.removeAttribute('aria-invalid');
+  input.onchange=()=>{const v=names.find(n=>norm(n)===norm(input.value));
+    if(!v){input.setAttribute('aria-invalid','true');return;}
+    cbmCoverageCity=v;renderRegionalCoverage(true);
+    const el=$('#cbmCity');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}};
 }
 
 function coverageCityKey(name){
@@ -2958,12 +2982,13 @@ function coverageRouteUrl(origin,destination){
   return 'https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(a.map)+
     '&destination='+encodeURIComponent(b.map)+'&travelmode=driving';
 }
-function renderRegionalCoverage(){
+function renderRegionalCoverage(force=false){
   const panel=$('#regionalCoverage');
   if(!panel)return;
   if(regionalCoverageMode==='CBM'){
-    // Não redesenha enquanto o operador digita a cidade (o painel recarrega a cada 60 s).
-    if(panel.contains(document.activeElement)&&document.activeElement.id==='cbmCity'&&cbmData)return;
+    // Não redesenha sozinho enquanto o operador digita a cidade (o painel recarrega a cada 60 s).
+    // v64d: escolher a cidade (force) redesenha mesmo com o cursor na caixa.
+    if(!force&&panel.contains(document.activeElement)&&document.activeElement.id==='cbmCity'&&cbmData)return;
     return renderCbmCoverage(panel);
   }
   const regionalKeys=[...new Set(vehicles.filter(v=>!isAnapolisVehicle(v)).map(v=>coverageCityKey(v.bases?.nome)).filter(Boolean))];
