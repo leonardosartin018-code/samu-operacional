@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-64e">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-65">
 </head>
 <body>
 
@@ -85,6 +85,7 @@
     <button class="tab book-tab" data-page="book">LIVRO</button>
     <button class="tab" data-page="team" data-team-view="roster">RESUMO DA EQUIPE</button>
     <button class="tab" data-page="history">HISTÓRICO</button>
+    <button class="tab" data-page="kmcalc">CALCULAR KM</button>
   </nav>
 
   <main>
@@ -494,6 +495,24 @@
           </table>
           </div>
         </details>
+      </section>
+    </section>
+
+    <section id="kmcalc" class="page">
+      <section class="section km-section" aria-labelledby="kmTitle">
+        <div class="head"><div><h2 id="kmTitle">Calcular km da transferência</h2></div>
+          <span class="km-limit-chip">Autonomia <b><span id="kmLimitText">500</span> km</b> ida + volta</span></div>
+        <form id="kmForm" class="km-form" autocomplete="off" novalidate>
+          <label class="km-field"><span>Sai de</span>
+            <select id="kmFrom" name="from" required></select></label>
+          <label class="km-field km-dest"><span>Vai para</span>
+            <input id="kmTo" name="to" list="kmToList" placeholder="Digite a cidade…" spellcheck="false" required aria-describedby="kmToHint">
+            <datalist id="kmToList"></datalist>
+            <small id="kmToHint">Goiás, DF e cidades vizinhas</small></label>
+          <button type="submit" id="kmGo" class="km-go">CALCULAR</button>
+        </form>
+        <div id="kmResult" class="km-result" aria-live="polite"></div>
+        <p class="coverage-source">Rota pela estrada calculada pelo OSRM (OpenStreetMap). Só os nomes das cidades saem do sistema. Confira a rota no Maps antes de liberar.</p>
       </section>
     </section>
   </main>
@@ -1075,6 +1094,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-64e"></script>
+<script type="module" src="./app.js?v=20261130-offline-65"></script>
 </body>
 </html>

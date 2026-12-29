@@ -875,3 +875,37 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .base-day-doc-sug button:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
 .base-day-saved{font-size:.78rem;color:#15803d;font-weight:700}
 .base-day-auto{font-size:.78rem;color:#5d6b78}
+
+/* v65: calcular km da transferência */
+#kmcalc .km-section{max-width:880px}
+#kmcalc .head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.km-limit-chip{font-size:.8rem;color:#33475b;background:#eef3f7;border:1px solid #c2ced9;border-radius:999px;padding:4px 12px;font-variant-numeric:tabular-nums}
+.km-form{display:grid;grid-template-columns:minmax(160px,1fr) minmax(220px,2fr) auto;gap:10px;align-items:end;margin:6px 0 14px}
+.km-field{display:grid;gap:4px;min-width:0}
+.km-field>span{font-size:.75rem;font-weight:800;color:#33475b;text-transform:uppercase;letter-spacing:.04em}
+.km-field select,.km-field input{min-height:44px;width:100%;font:inherit;font-size:1rem;padding:0 12px;border:1px solid #8a9bab;border-radius:8px;background:#fff;color:#14212b}
+.km-field input[aria-invalid="true"]{border-color:#b91c1c}
+.km-field small{font-size:.72rem;color:#5d6b78}
+.km-field select:focus-visible,.km-field input:focus-visible,.km-go:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.km-go{min-height:44px;padding:0 22px;border:0;border-radius:8px;background:#1e3a5f;color:#fff;font:inherit;font-weight:800;letter-spacing:.03em;cursor:pointer;touch-action:manipulation}
+.km-go:hover{background:#16304f}.km-go:disabled{opacity:.7;cursor:progress}
+.km-form .km-dest{grid-row:span 1}
+.km-msg{margin:0;padding:12px;border-radius:8px;background:#f1f5f9;color:#33475b;font-weight:700}
+.km-msg.warn{background:#fef2f2;color:#991b1b}
+.km-card{border:1px solid #c2ced9;border-left:6px solid #15803d;border-radius:12px;padding:14px 16px;background:#fff;display:grid;gap:12px}
+.km-card.limit{border-left-color:#b45309}.km-card.no{border-left-color:#b91c1c}
+.km-route{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:1.05rem;color:#14212b;min-width:0}
+.km-route b{overflow-wrap:anywhere}.km-route>span[aria-hidden]{color:#5d6b78}
+.km-est{font-size:.72rem;font-weight:800;color:#b45309;border:1px solid #f5c26b;background:#fffbeb;border-radius:999px;padding:2px 8px}
+.km-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0}
+.km-nums div{background:#f6f9fc;border:1px solid #dbe4ec;border-radius:8px;padding:8px 10px}
+.km-nums dt{font-size:.72rem;font-weight:800;color:#5d6b78;text-transform:uppercase;letter-spacing:.04em}
+.km-nums dd{margin:2px 0 0;font-size:1.25rem;font-weight:800;color:#14212b;font-variant-numeric:tabular-nums}
+.km-nums .total{background:#14212b;border-color:#14212b}.km-nums .total dt{color:#cbd5e1}.km-nums .total dd{color:#fff}
+.km-bar{position:relative;height:10px;border-radius:999px;background:#e2e8f0;overflow:hidden}
+.km-bar span{display:block;height:100%;background:#15803d;border-radius:999px}
+.km-card.limit .km-bar span{background:#b45309}.km-card.no .km-bar span{background:#b91c1c}
+.km-verdict{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-weight:700;color:#33475b}
+.km-badge{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:8px;font-weight:800;letter-spacing:.03em;color:#fff;background:#15803d}
+.km-card.limit .km-badge{background:#b45309}.km-card.no .km-badge{background:#b91c1c}
+@media(max-width:700px){.km-form{grid-template-columns:1fr}.km-nums{grid-template-columns:repeat(2,minmax(0,1fr))}}

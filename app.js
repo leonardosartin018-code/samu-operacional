@@ -768,6 +768,7 @@ function openPage(id, options={}){
     : '.tab[data-page="'+id+'"]';
   document.querySelector(tabSelector)?.classList.add('active');
   if(id==='history') renderHistory();
+  if(id==='kmcalc') initKmCalc();
   if(id==='team'){
     $('#teamOperationalPanel')?.classList.toggle('roster-only',teamView==='roster');
     const navigateToTeamSection=()=>{
@@ -9795,7 +9796,105 @@ $('#offlineArchive').onclick=async()=>{
   if(navigator.onLine)await offline.prepare();
   await loadAll(selectedDate(),currentPlantao?.turno);
 };
-$$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
+$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
+
+/* ---------- v65: calcular km da transferência (autonomia da viatura) ---------- */
+const KM_LIMIT=500,KM_WARN=450;
+// Fora de Goiás: destinos comuns de transferência (centro da cidade).
+const KM_EXTRA_CITIES={
+  'Brasília (DF)':[-15.7939,-47.8828],'Taguatinga (DF)':[-15.8333,-48.0564],'Ceilândia (DF)':[-15.8193,-48.1083],
+  'Gama (DF)':[-16.0194,-48.0653],'Sobradinho (DF)':[-15.6531,-47.7916],'Planaltina (DF)':[-15.6203,-47.6526],
+  'Uberlândia (MG)':[-18.9186,-48.2772],'Uberaba (MG)':[-19.7472,-47.9381],'Araguari (MG)':[-18.6456,-48.1934],
+  'Ituiutaba (MG)':[-18.9689,-49.4653],'Patos de Minas (MG)':[-18.5789,-46.5181],'Paracatu (MG)':[-17.2222,-46.8747],
+  'Unaí (MG)':[-16.3575,-46.9061],'Belo Horizonte (MG)':[-19.9167,-43.9345],
+  'Palmas (TO)':[-10.1840,-48.3336],'Gurupi (TO)':[-11.7292,-49.0686],'Araguaína (TO)':[-7.1920,-48.2045],
+  'Cuiabá (MT)':[-15.6014,-56.0979],'Barra do Garças (MT)':[-15.8900,-52.2567],'Rondonópolis (MT)':[-16.4673,-54.6372],
+  'Campo Grande (MS)':[-20.4697,-54.6201],'Barreiras (BA)':[-12.1528,-44.9900],
+  'Ribeirão Preto (SP)':[-21.1775,-47.8103],'Franca (SP)':[-20.5386,-47.4008],'São Paulo (SP)':[-23.5505,-46.6333]
+};
+let kmCities=null,kmReady=false;
+const kmRouteCache=new Map();
+async function kmLoadCities(){
+  if(kmCities)return kmCities;
+  if(!cbmData)cbmData=await import('./bombeiros-goias.js?v=20261130-offline-64');
+  const goias=Object.entries(cbmData.GOIAS_MUNICIPIOS_COORD).map(([n,c])=>[n,c]);
+  kmCities=new Map([...goias,...Object.entries(KM_EXTRA_CITIES)]);
+  return kmCities;
+}
+function kmBaseCities(){
+  return ['ANAPOLIS',...REGIONAL_ORDER].map(k=>REGIONAL_COVERAGE_CITY[k]?.label).filter(Boolean);
+}
+function kmFindCity(text){
+  const t=norm(text);if(!t||!kmCities)return null;
+  for(const n of kmCities.keys())if(norm(n)===t)return n;
+  // Aceita sem o estado: "Uberlandia" → "Uberlândia (MG)".
+  for(const n of kmCities.keys())if(norm(n.replace(/\s*\([A-Z]{2}\)$/,''))===t)return n;
+  return null;
+}
+async function initKmCalc(){
+  const res=$('#kmResult');
+  if(kmReady)return $('#kmTo')?.focus();
+  $('#kmLimitText').textContent=KM_LIMIT;
+  try{await kmLoadCities();}
+  catch(e){res.innerHTML='<p class="km-msg warn">Não carregou a lista de cidades. Recarregue a página.</p>';return;}
+  const from=$('#kmFrom');
+  from.innerHTML=kmBaseCities().map(n=>{const k=kmFindCity(n)||n;return '<option value="'+esc(k)+'">'+esc(n)+'</option>';}).join('');
+  $('#kmToList').innerHTML=[...kmCities.keys()].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(n=>'<option value="'+esc(n)+'">').join('');
+  $('#kmTo').oninput=()=>$('#kmTo').removeAttribute('aria-invalid');
+  $('#kmForm').onsubmit=e=>{e.preventDefault();kmCalculate();};
+  from.onchange=()=>{if($('#kmTo').value.trim())kmCalculate();};
+  kmReady=true;
+  $('#kmTo').focus();
+}
+async function kmRoute(a,b){
+  const key=a.join(',')+'|'+b.join(',');
+  if(kmRouteCache.has(key))return kmRouteCache.get(key);
+  const ctrl=new AbortController();const t=setTimeout(()=>ctrl.abort(),9000);
+  try{
+    const url='https://router.project-osrm.org/route/v1/driving/'+a[1]+','+a[0]+';'+b[1]+','+b[0]+'?overview=false&alternatives=false&steps=false';
+    const r=await fetch(url,{signal:ctrl.signal,referrerPolicy:'no-referrer',credentials:'omit'});
+    const j=await r.json();
+    if(j.code!=='Ok'||!j.routes?.[0])throw new Error(j.code||'sem rota');
+    const out={km:j.routes[0].distance/1000,min:j.routes[0].duration/60,real:true};
+    kmRouteCache.set(key,out);return out;
+  }catch(e){
+    // Sem o serviço de rotas: linha reta + 25% (marcado como estimativa).
+    const km=cbmKm(a,b)*1.25;return {km,min:km/75*60,real:false};
+  }finally{clearTimeout(t);}
+}
+function kmFmtTime(min){const h=Math.floor(min/60),m=Math.round(min%60);return h?h+' h '+String(m).padStart(2,'0'):m+' min';}
+let kmSeq=0;
+async function kmCalculate(){
+  const res=$('#kmResult'),to=$('#kmTo'),btn=$('#kmGo');
+  const from=$('#kmFrom').value,dest=kmFindCity(to.value);
+  if(!dest){to.setAttribute('aria-invalid','true');res.innerHTML='<p class="km-msg warn">Cidade não encontrada. Escolha uma da lista.</p>';to.focus();return;}
+  if(norm(dest)===norm(from)){res.innerHTML='<p class="km-msg">Origem e destino são a mesma cidade.</p>';return;}
+  to.value=dest;
+  const seq=++kmSeq;btn.disabled=true;btn.textContent='CALCULANDO…';
+  res.innerHTML='<p class="km-msg">Calculando a rota…</p>';
+  try{
+    const r=await kmRoute(kmCities.get(from),kmCities.get(dest));
+    if(seq!==kmSeq)return;
+    const ida=Math.round(r.km),total=ida*2;
+    const st=total>KM_LIMIT?'no':total>KM_WARN?'limit':'ok';
+    const label={ok:'DÁ PARA FAZER',limit:'NO LIMITE',no:'NÃO DÁ'}[st];
+    const icon={ok:'✅',limit:'⚠️',no:'❌'}[st];
+    const note=st==='no'?'Passa '+(total-KM_LIMIT)+' km do limite de '+KM_LIMIT+' km':
+      st==='limit'?'Sobram só '+(KM_LIMIT-total)+' km de folga':'Sobram '+(KM_LIMIT-total)+' km de folga';
+    const pct=Math.min(100,Math.round(total/KM_LIMIT*100));
+    const maps='https://www.google.com/maps/dir/?api=1&origin='+encodeURIComponent(from.replace(/\s*\(([A-Z]{2})\)$/,', $1')+(/\([A-Z]{2}\)$/.test(from)?'':', Goiás')+', Brasil')+
+      '&destination='+encodeURIComponent(dest.replace(/\s*\(([A-Z]{2})\)$/,', $1')+(/\([A-Z]{2}\)$/.test(dest)?'':', Goiás')+', Brasil')+'&travelmode=driving';
+    res.innerHTML='<article class="km-card '+st+'">'+
+      '<div class="km-route"><b>'+esc(kmBaseCities().find(n=>norm(n)===norm(from))||from)+'</b><span aria-hidden="true">→</span><b>'+esc(dest)+'</b>'+
+        (r.real?'':'<span class="km-est">estimativa</span>')+'</div>'+
+      '<dl class="km-nums"><div><dt>Ida</dt><dd>'+ida+' km</dd></div><div><dt>Volta</dt><dd>'+ida+' km</dd></div>'+
+        '<div class="total"><dt>Total</dt><dd>'+total+' km</dd></div><div><dt>Tempo ida</dt><dd>≈ '+kmFmtTime(r.min)+'</dd></div></dl>'+
+      '<div class="km-bar" role="img" aria-label="'+total+' de '+KM_LIMIT+' km"><span style="width:'+pct+'%"></span></div>'+
+      '<div class="km-verdict"><span class="km-badge">'+icon+' '+label+'</span><span>'+note+'</span></div>'+
+      '<a class="cbm-route" target="_blank" rel="noopener noreferrer" href="'+maps+'">Conferir rota no Maps ↗</a>'+
+      '</article>';
+  }finally{if(seq===kmSeq){btn.disabled=false;btn.textContent='CALCULAR';}}
+}
 // Telas mais limpas (05/12): blocos pouco usados ficam recolhidos.
 $('#toggleScaleReferenceBtn')?.addEventListener('click',()=>{
   const box=$('#toggleScaleReferenceBtn').closest('.express-controls');
