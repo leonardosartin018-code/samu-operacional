@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-65c">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-65e">
 </head>
 <body>
 
@@ -506,8 +506,9 @@
           <label class="km-field"><span>Sai de</span>
             <select id="kmFrom" name="from" required></select></label>
           <label class="km-field km-dest"><span>Vai para</span>
-            <input id="kmTo" name="to" list="kmToList" placeholder="Digite a cidade…" spellcheck="false" required aria-describedby="kmToHint">
-            <datalist id="kmToList"></datalist>
+            <input id="kmTo" name="to" placeholder="Digite a cidade…" spellcheck="false" required aria-describedby="kmToHint"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="kmToList">
+            <ul id="kmToList" class="km-sugg" role="listbox" aria-label="Cidades encontradas" hidden></ul>
             <small id="kmToHint">Goiás, DF e cidades vizinhas</small></label>
           <button type="submit" id="kmGo" class="km-go">CALCULAR</button>
         </form>
@@ -1094,6 +1095,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-65c"></script>
+<script type="module" src="./app.js?v=20261130-offline-65e"></script>
 </body>
 </html>

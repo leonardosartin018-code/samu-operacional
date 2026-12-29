@@ -913,3 +913,18 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 /* v65c: 6 abas (CALCULAR KM) numa linha só; no celular ela ocupa a última linha inteira */
 .tabs{grid-template-columns:1fr 1.45fr .8fr 1fr .85fr .9fr}
 @media (max-width:720px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.tabs [data-page="kmcalc"]{grid-column:1/-1}}
+
+/* v65d: sugestões da busca de cidade (CALCULAR KM) */
+.km-dest{position:relative}
+.km-sugg{position:absolute;z-index:30;top:calc(100% - 18px);left:0;right:0;margin:0;padding:4px;list-style:none;background:#fff;border:1px solid #8a9bab;border-radius:8px;box-shadow:0 8px 24px rgba(20,33,43,.18);max-height:min(320px,50vh);overflow-y:auto;overscroll-behavior:contain}
+.km-sugg li{min-height:40px;display:flex;align-items:center;padding:0 12px;border-radius:6px;color:#14212b;cursor:pointer;font-size:.95rem}
+.km-sugg li:hover,.km-sugg li[aria-selected="true"]{background:#e8f0f7;color:#0c2d48;font-weight:700}
+.km-sugg .km-sugg-empty{color:#5d6b78;cursor:default;font-style:italic}
+.km-sugg .km-sugg-empty:hover{background:none;font-weight:400}
+.km-pick{min-height:36px;margin:4px 6px 0 0;padding:0 12px;border:1px solid #1e3a5f;border-radius:8px;background:#fff;color:#1e3a5f;font:inherit;font-weight:800;cursor:pointer}
+.km-pick:hover{background:#1e3a5f;color:#fff}
+.km-pick:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.km-form{align-items:start}
+.km-form .km-go{margin-top:20px}
+@media(max-width:700px){.km-form .km-go{margin-top:0}}
+#kmcalc .km-section{overflow:visible}

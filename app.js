@@ -9824,12 +9824,75 @@ async function kmLoadCities(){
 function kmBaseCities(){
   return ['ANAPOLIS',...REGIONAL_ORDER].map(k=>REGIONAL_COVERAGE_CITY[k]?.label).filter(Boolean);
 }
+// v65d: busca tolerante — sem acento, palavra faltando ("aguas lindas"), erro pequeno ("anapolos"), sigla do estado.
+const KM_SKIP=new Set(['DE','DA','DO','DOS','DAS','E','GO','GOIAS','CIDADE']);
+const kmWords=t=>norm(t).replace(/[^A-Z0-9 ]/g,' ').split(/\s+/).filter(Boolean);
+function kmEdit(a,b,max){
+  if(Math.abs(a.length-b.length)>max)return max+1;
+  let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){
+    const cur=[i];let best=i;
+    for(let j=1;j<=b.length;j++){cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));best=Math.min(best,cur[j]);}
+    if(best>max)return max+1;prev=cur;
+  }
+  return prev[b.length];
+}
+function kmScore(q,name){
+  const qn=kmWords(q).join(' '),nn=kmWords(name).join(' ');
+  if(!qn)return 0;
+  if(nn===qn)return 1000;
+  const base=kmWords(name.replace(/\s*\([A-Z]{2}\)$/,'')).join(' ');
+  if(base===qn)return 950;
+  if(nn.startsWith(qn))return 900-nn.length;
+  const qs=kmWords(q).filter(w=>!KM_SKIP.has(w)),ns=kmWords(name);
+  if(!qs.length)return 0;
+  let total=0;
+  for(const w of qs){
+    let best=-1;
+    for(const n of ns){
+      if(n===w)best=Math.max(best,100);
+      else if(n.startsWith(w)&&w.length>=2)best=Math.max(best,80);
+      else if(w.length>=4){const d=kmEdit(w,n.slice(0,Math.max(w.length,n.length)),w.length>=7?2:1);if(d<=(w.length>=7?2:1))best=Math.max(best,60-d*10);}
+    }
+    if(best<0)return 0;
+    total+=best;
+  }
+  return Math.round(total/qs.length)*5-ns.length;
+}
+function kmSearch(text,limit=8){
+  if(!kmCities)return [];
+  return [...kmCities.keys()].map(n=>({n,s:kmScore(text,n)})).filter(x=>x.s>0)
+    .sort((a,b)=>b.s-a.s||a.n.localeCompare(b.n,'pt-BR')).slice(0,limit).map(x=>x.n);
+}
 function kmFindCity(text){
-  const t=norm(text);if(!t||!kmCities)return null;
-  for(const n of kmCities.keys())if(norm(n)===t)return n;
-  // Aceita sem o estado: "Uberlandia" → "Uberlândia (MG)".
-  for(const n of kmCities.keys())if(norm(n.replace(/\s*\([A-Z]{2}\)$/,''))===t)return n;
-  return null;
+  const hits=kmSearch(text,2);if(!hits.length)return null;
+  if(hits.length===1)return hits[0];
+  // Só escolhe sozinho quando não há dúvida; senão pergunta "Qual destas?".
+  const s1=kmScore(text,hits[0]),s2=kmScore(text,hits[1]);
+  if(s1>=950)return hits[0];
+  if(s1>=800&&s2>=800)return null;
+  return s1-s2>=20?hits[0]:null;
+}
+let kmSuggIndex=-1;
+function kmShowSugg(){
+  const input=$('#kmTo'),list=$('#kmToList');
+  const q=input.value.trim();
+  const items=q?kmSearch(q):[];
+  kmSuggIndex=-1;
+  if(!items.length){list.hidden=true;list.innerHTML='';input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
+    if(q.length>=3)list.hidden=false,list.innerHTML='<li class="km-sugg-empty" role="option" aria-disabled="true">Nenhuma cidade parecida</li>',input.setAttribute('aria-expanded','true');
+    return;}
+  list.innerHTML=items.map((n,i)=>'<li id="kmSugg'+i+'" role="option" aria-selected="false" data-km-city="'+esc(n)+'">'+esc(n)+'</li>').join('');
+  list.hidden=false;input.setAttribute('aria-expanded','true');
+}
+function kmHideSugg(){const list=$('#kmToList');list.hidden=true;$('#kmTo').setAttribute('aria-expanded','false');$('#kmTo').removeAttribute('aria-activedescendant');kmSuggIndex=-1;}
+function kmPick(name){$('#kmTo').value=name;kmHideSugg();kmCalculate();}
+function kmMoveSugg(step){
+  const opts=[...$('#kmToList').querySelectorAll('[data-km-city]')];if(!opts.length)return;
+  kmSuggIndex=(kmSuggIndex+step+opts.length)%opts.length;
+  opts.forEach((o,i)=>o.setAttribute('aria-selected',String(i===kmSuggIndex)));
+  $('#kmTo').setAttribute('aria-activedescendant',opts[kmSuggIndex].id);
+  opts[kmSuggIndex].scrollIntoView({block:'nearest'});
 }
 async function initKmCalc(){
   const res=$('#kmResult');
@@ -9839,8 +9902,18 @@ async function initKmCalc(){
   catch(e){res.innerHTML='<p class="km-msg warn">Não carregou a lista de cidades. Recarregue a página.</p>';return;}
   const from=$('#kmFrom');
   from.innerHTML=kmBaseCities().map(n=>{const k=kmFindCity(n)||n;return '<option value="'+esc(k)+'">'+esc(n)+'</option>';}).join('');
-  $('#kmToList').innerHTML=[...kmCities.keys()].sort((a,b)=>a.localeCompare(b,'pt-BR')).map(n=>'<option value="'+esc(n)+'">').join('');
-  $('#kmTo').oninput=()=>$('#kmTo').removeAttribute('aria-invalid');
+  const to=$('#kmTo'),list=$('#kmToList');
+  to.oninput=()=>{to.removeAttribute('aria-invalid');kmShowSugg();};
+  to.onkeydown=e=>{
+    if(list.hidden)return;
+    if(e.key==='ArrowDown'){e.preventDefault();kmMoveSugg(1);}
+    else if(e.key==='ArrowUp'){e.preventDefault();kmMoveSugg(-1);}
+    else if(e.key==='Escape'){kmHideSugg();}
+    else if(e.key==='Enter'&&kmSuggIndex>=0){e.preventDefault();kmPick(list.querySelectorAll('[data-km-city]')[kmSuggIndex].dataset.kmCity);}
+  };
+  to.onblur=()=>setTimeout(kmHideSugg,150);
+  // pointerdown: escolhe antes do blur fechar a lista (mouse e toque).
+  list.onpointerdown=e=>{const li=e.target.closest('[data-km-city]');if(li){e.preventDefault();kmPick(li.dataset.kmCity);}};
   $('#kmForm').onsubmit=e=>{e.preventDefault();kmCalculate();};
   from.onchange=()=>{if($('#kmTo').value.trim())kmCalculate();};
   kmReady=true;
@@ -9867,7 +9940,16 @@ let kmSeq=0;
 async function kmCalculate(){
   const res=$('#kmResult'),to=$('#kmTo'),btn=$('#kmGo');
   const from=$('#kmFrom').value,dest=kmFindCity(to.value);
-  if(!dest){to.setAttribute('aria-invalid','true');res.innerHTML='<p class="km-msg warn">Cidade não encontrada. Escolha uma da lista.</p>';to.focus();return;}
+  kmHideSugg();
+  if(!dest){
+    const opts=kmSearch(to.value,5);
+    to.setAttribute('aria-invalid','true');
+    res.innerHTML=opts.length
+      ?'<div class="km-msg warn">Qual destas? '+opts.map(n=>'<button type="button" class="km-pick" data-km-city="'+esc(n)+'">'+esc(n)+'</button>').join('')+'</div>'
+      :'<p class="km-msg warn">Cidade não encontrada. Confira o nome.</p>';
+    res.querySelectorAll('[data-km-city]').forEach(b=>b.onclick=()=>kmPick(b.dataset.kmCity));
+    to.focus();return;
+  }
   if(norm(dest)===norm(from)){res.innerHTML='<p class="km-msg">Origem e destino são a mesma cidade.</p>';return;}
   to.value=dest;
   const seq=++kmSeq;btn.disabled=true;btn.textContent='CALCULANDO…';
