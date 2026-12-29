@@ -9796,7 +9796,7 @@ $('#offlineArchive').onclick=async()=>{
   if(navigator.onLine)await offline.prepare();
   await loadAll(selectedDate(),currentPlantao?.turno);
 };
-$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
+$$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
 
 /* ---------- v65: calcular km da transferência (autonomia da viatura) ---------- */
 const KM_LIMIT=500,KM_WARN=450;
