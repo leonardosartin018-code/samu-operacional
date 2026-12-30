@@ -4820,9 +4820,19 @@ function preservePermutaMetadata(row,metadata){
 }
 async function assignProfessionalToVehicle(proId,vId,funcao,source='EDICAO_RAPIDA',transferApproved=false,driverMetadata=null){
   if(!currentPlantao)await ensurePlantaoForBook();
-  const pro=professionals.find(p=>p.id===proId);
-  const v=vehicleById(vId);
-  if(!pro||!v)throw new Error('Profissional ou viatura não encontrado.');
+  let pro=professionals.find(p=>p.id===proId);
+  let v=vehicleById(vId);
+  // v65f: a lista local pode estar vazia/desatualizada durante um recarregamento; busca direto no banco.
+  if(!pro&&proId){
+    const r=await supabase.from('profissionais').select('id,legacy_id,nome_completo,nome_de_guerra,nome_exibicao,nomes_anteriores,funcao_sistema,funcoes_habilitadas,categoria_origem,topico_ntfy,ativo,base_descentralizada,bases_atuacao').eq('id',proId).maybeSingle();
+    if(r.data){pro=r.data;if(!professionals.some(p=>p.id===pro.id))professionals.push(pro);}
+  }
+  if(!v&&vId){
+    const r=await supabase.from('viaturas').select('*').eq('id',vId).maybeSingle();
+    if(r.data){v=vehicleWithDisplayName({...r.data});if(!vehicles.some(x=>x.id===v.id))vehicles.push(v);}
+  }
+  if(!pro)throw new Error(proId?'Profissional não encontrado no cadastro ativo. Confira se está ATIVO.':'Profissional não informado.');
+  if(!v)throw new Error(vId?'Viatura não encontrada. Atualize a página (Ctrl + F5).':'Escolha a viatura antes de salvar.');
   const now=new Date().toISOString();
   const currentSameRole=norm(funcao).includes('TECN')&&vehicleType(v).includes('USB')
     ?currentByRole(vId,'tech'):activeTeamRows().find(m=>m.viatura_id===vId&&norm(m.funcao)===norm(funcao));
