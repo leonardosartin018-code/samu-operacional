@@ -1059,11 +1059,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .aware-row.wait{background:#fffbeb}.aware-row.wait span{color:#92400e;animation:needsBlink 1.2s ease-in-out infinite}
 .aware-row.wait.late{background:#fee2e2}.aware-row.wait.late span{color:#b91c1c}
 .aware-row.radio{background:#f1f5f9}.aware-row.radio span{color:#475569}
-.occ-aware.quiet .aware-row span{animation:none}
-.aware-mark{min-height:30px;padding:3px 9px;border:1px solid #64748b;border-radius:6px;background:#fff;color:#1e293b;font-size:12px;font-weight:900;cursor:pointer}
-.aware-mark:hover{background:#dcfce7;border-color:#15803d}
-.occ-aware.all-ok{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;border-color:#86efac;background:#f0fdf4}
-.occ-aware.all-ok b{color:#15803d;font-weight:900}.occ-aware.all-ok span{color:#334155;font-size:13px;font-weight:700}
 
 /* 28. Desfazer */
 .undo-bar{position:fixed;z-index:900;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:16px;width:max-content;max-width:calc(100vw - 24px);padding:10px 10px 10px 18px;border-radius:12px;background:#0f172a;color:#fff;box-shadow:0 12px 32px #0f172a80;font-size:16px}
@@ -1243,15 +1238,6 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head{margin:0 0 10px!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important}
 #vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head b{font-size:18px!important;letter-spacing:0;color:#0f172a!important}
 
-/* Em ocorrência / retornando: cor só na faixa do topo e na borda */
-:is(#vehicles,#regionalGrid) .vehicle-card.status-occurrence,:is(#vehicles,#regionalGrid) .vehicle-card.status-returning{--state-bg:#fff!important;padding:0 12px 12px!important;background:#fff!important;border:2px solid var(--occ)!important;overflow:hidden;box-shadow:none}
-:is(#vehicles,#regionalGrid) .vehicle-card.status-occurrence{--occ:#b91c1c}
-:is(#vehicles,#regionalGrid) .vehicle-card.status-returning{--occ:#b45309}
-:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top{margin:0 -12px 8px!important;padding:8px 12px!important;background:var(--occ)}
-:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top :is(.vehicle-name,.vehicle-name-edit){color:#fff!important}
-:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top .status-badge{background:#fff!important;color:var(--occ)!important}
-:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-giroflex{margin:0 -12px!important;border-radius:0!important}
-:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .crew-slot{background:#f8fafc!important;border:1px solid #cbd5e1!important}
 :is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-identity-line{padding:0!important;margin:0!important;border:0!important;background:none!important}
 :is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-identity-line .occ-number{color:#fff!important;font-size:16px!important}
 :is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-address{color:#334155!important}
@@ -1304,3 +1290,35 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #priority .rotation-panel-group.no-rotation{padding:4px 10px}
 #priority .rotation-person-row.rotation-person-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
 #priority .rotation-person-row>*{grid-column:auto!important;margin-top:0!important;margin-bottom:0!important}
+
+/* v68: card inteiro na cor da situação. USB = vermelho; USA = vermelho mais escuro; retornando = amarelo */
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-occurrence{--occ:#b8433f;--occ-dark:#8f2f2c;--on:#fff;--soft:#ffffffd9;--tile:#0000002b}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-occurrence.kind-usa{--occ:#842b2b;--occ-dark:#5f1c1c}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-returning{--occ:#f3d27a;--occ-dark:#c99a1e;--on:#3a2a00;--soft:#4d3a06;--tile:#ffffff8c}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning){--state-bg:var(--occ)!important;padding:10px 12px 12px!important;background:var(--occ)!important;border:2px solid var(--occ-dark)!important;color:var(--on)!important;box-shadow:none}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top :is(.vehicle-name,.vehicle-name-edit){color:var(--on)!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top .status-badge{background:#fff!important;color:var(--occ-dark)!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-returning .vehicle-top .status-badge{color:#5c4300!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning) .crew-slot{background:#fff!important;border:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning) .occ-body .occ-number{background:#fff!important;color:var(--occ-dark)!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-returning .occ-body .occ-number{color:#5c4300!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning) .occ-body .occ-nature{color:var(--on)!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:is(.status-occurrence,.status-returning) .occ-body .occ-address{color:var(--soft)!important}
+.vehicle-card:is(.status-occurrence,.status-returning) .occ-steps{border:0;background:var(--tile)}
+.vehicle-card:is(.status-occurrence,.status-returning) .occ-step{background:none;color:var(--on)}
+.vehicle-card:is(.status-occurrence,.status-returning) .occ-step+.occ-step{border-left:1px solid var(--occ)}
+.vehicle-card:is(.status-occurrence,.status-returning) .occ-aware{border:0;background:#e2e8f0}
+.occ-body .victim-destination-card,.occ-body .victim-destination-card.recorded{border:0!important;background:#fff!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card .occ-body .victim-destination-card .victim-destination-btn{border:1px solid #64748b!important;background:#fff!important;color:#0f172a!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-occurrence .occ-body .occ-main-btn{background:#fff!important;color:var(--occ-dark)!important}
+.aware-row.wait{background:#fff7d6}.aware-row.wait span{color:#8a3b00}
+.aware-row.radio{background:#fff}
+
+/* v68: três pontinhos no canto do card */
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card{position:relative}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:has(>.card-more) .vehicle-top{padding-right:46px!important;min-height:38px!important;margin-bottom:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card details.card-more{position:relative;margin:0 0 8px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card details.card-more>summary{position:absolute;right:0;bottom:100%;width:38px;height:38px;min-height:0!important;padding:0;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#1e293b!important;font-size:22px;font-weight:900;line-height:1}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card details.card-more[open]>summary{background:#12263a;color:#fff!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card .card-more-menu{margin-top:8px}
+@media(pointer:coarse){:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card details.card-more>summary{width:44px;height:44px}:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:has(>.card-more) .vehicle-top{padding-right:52px!important;min-height:44px!important}}

@@ -1395,13 +1395,15 @@ function renderSummary(){
 }
 
 /* v60k: saída programada visível no card da viatura e no resumo da equipe. */
+// v68: passou do horário pedido = a pessoa saiu; em atendimento, sai quando voltar.
+function exitDoneText(m){return memberIsBusy(m)?'SAI AO VOLTAR':'SAIU '+earlyExitTimeLabel(m);}
 function exitBadgeHtml(m){
   if(!m?.saida_prevista_em||norm(m.status||'ATIVO')!=='ATIVO')return '';
   const ms=new Date(m.saida_prevista_em).getTime();
   if(!Number.isFinite(ms))return '';
   const left=Math.ceil((ms-Date.now())/60000);
   const cls=left<=0?'due':left<=30?'soon':'';
-  const txt=left<=0?'⏱ SAÍDA '+earlyExitTimeLabel(m)+' ATINGIDA':'⏱ SAI '+earlyExitTimeLabel(m)+(left<=30?' • '+left+' min':'');
+  const txt=left<=0?'⏱ '+exitDoneText(m):'⏱ SAI '+earlyExitTimeLabel(m)+(left<=30?' • '+left+' min':'');
   return '<small class="crew-exit-badge '+cls+'" title="Saída programada">'+esc(txt)+'</small>';
 }
 function memberSlotHtml(m){
@@ -1649,12 +1651,12 @@ async function loadOccurrenceConfirmations(ids){
 }
 const telegramSending=new Set();
 function telegramConfirmationsHtml(o){
-  // v66: uma linha por profissional. Só pisca enquanto a equipe está a caminho.
+  // v68: uma linha por profissional. Pisca até a pessoa confirmar no Telegram.
   if(norm(o.status)!=='EM OCORRENCIA')return '';
   const rows=occurrenceConfirmations.filter(c=>c.ocorrencia_id===o.id&&norm(c.status)!=='RETIRADO');
   const crew=occurrenceMembers(o.id);
   if(!crew.length)return '';
-  const op=isOperator(),sending=telegramSending.has(o.id),quiet=!!o.chegada_qth_em;
+  const op=isOperator(),sending=telegramSending.has(o.id);
   const people=crew.map(m=>{
     const c=rows.find(x=>x.profissional_id===m.profissional_id),st=norm(c?.status||'');
     const name=displayName(m.profissionais)||m.nome_snapshot||c?.nome_snapshot||'—';
@@ -1662,39 +1664,22 @@ function telegramConfirmationsHtml(o){
     return {m,c,st,name,state};
   });
   const test=rows.some(c=>c.teste)?'<span class="tg-test">TESTE</span>':'';
-  if(people.every(x=>x.state==='ok'))
-    return '<div class="occ-aware all-ok" aria-label="Ciência da equipe"><b>EQUIPE CIENTE ✓</b>'+test+'<span>'+people.map(x=>esc(x.name)+' '+fmtTime(x.c.confirmado_em)).join(' • ')+'</span></div>';
   const line=x=>{
     if(x.state==='ok')return '<div class="aware-row ok"><b>'+esc(x.name)+'</b><span>✓ CIENTE '+fmtTime(x.c.confirmado_em)+'</span></div>';
     if(x.state==='sending')return '<div class="aware-row wait"><b>'+esc(x.name)+'</b><span>ENVIANDO…</span></div>';
     const since=x.state==='wait'?Date.parse(x.c.enviado_em||'')||Date.now():0;
     const text=x.state==='wait'?'<span data-aware-since="'+since+'">'+awareWaitText(since)+'</span>'
-      :'<span>'+(x.st==='ERRO'?'NÃO RECEBEU':x.st==='SEM TELEGRAM'||x.st==='SEM ADMIN'?'SEM TELEGRAM':'NÃO ENVIADO')+' • AVISAR POR RÁDIO</span>';
-    return '<div class="aware-row '+x.state+(x.state==='wait'&&Date.now()-since>180000?' late':'')+'"><b>'+esc(x.name)+'</b>'+text+
-      (op&&x.m.profissional_id?'<button type="button" class="aware-mark" data-aware-mark="'+esc(x.m.profissional_id)+'" data-o="'+esc(o.id)+'" aria-label="Marcar '+esc(x.name)+' como ciente">MARCAR CIENTE</button>':'')+'</div>';
+      :'<span>'+(x.st==='ERRO'?'NÃO RECEBEU':x.st==='SEM TELEGRAM'||x.st==='SEM ADMIN'?'SEM TELEGRAM':'NÃO ENVIADO')+'</span>';
+    return '<div class="aware-row '+x.state+(x.state==='wait'&&Date.now()-since>180000?' late':'')+'"><b>'+esc(x.name)+'</b>'+text+'</div>';
   };
   const retry=people.some(x=>x.st==='ERRO'||(x.state==='wait'&&Date.now()-Date.parse(x.c.enviado_em||0)>120000));
   const resend=op&&!sending?(!rows.length?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'">ENVIAR AGORA</button>'
     :retry?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'" data-tg-reenviar="1">REENVIAR</button>':''):'';
-  return '<div class="occ-aware'+(quiet?' quiet':'')+'" aria-label="Ciência da equipe"><div class="aware-head"><b>CIÊNCIA DA EQUIPE</b>'+test+resend+'</div>'+people.map(line).join('')+'</div>';
+  return '<div class="occ-aware" aria-label="Ciência da equipe"><div class="aware-head"><b>CIÊNCIA DA EQUIPE</b>'+test+resend+'</div>'+people.map(line).join('')+'</div>';
 }
 function awareWaitText(since){
   const min=Math.max(0,Math.floor((Date.now()-since)/60000));
-  return '⏳ AGUARDANDO'+(min?' há '+min+' min':'');
-}
-// Ciência dada pelo rádio: fica registrada na mesma tabela, com canal "radio".
-async function markAwareByRadio(occurrenceId,proId){
-  if(!isOperator())return;
-  const m=occurrenceMembers(occurrenceId).find(x=>x.profissional_id===proId),now=new Date().toISOString();
-  if(!m)return;
-  const c=occurrenceConfirmations.find(x=>x.ocorrencia_id===occurrenceId&&x.profissional_id===proId);
-  const patch={status:'CIENTE',confirmado_em:now,observacao:'Ciência dada pelo rádio'};
-  const r=c?await remoteSupabase.from('confirmacoes').update(patch).eq('id',c.id)
-    :await remoteSupabase.from('confirmacoes').insert({...patch,ocorrencia_id:occurrenceId,profissional_id:proId,funcao:m.funcao,canal:'radio',enviado_em:now,
-      nome_snapshot:displayName(m.profissionais)||m.nome_snapshot,viatura_snapshot:m.viatura_snapshot||null});
-  if(r.error)return alert('Não foi possível marcar ciente: '+r.error.message);
-  await loadOccurrenceConfirmations([...new Set([...occurrences,...externalActiveOccurrences].map(o=>o.id))]);
-  renderAll();announceChange();
+  return 'ENVIADO • NÃO CONFIRMOU'+(min?' • '+min+' min':'');
 }
 async function notifyCrewTelegram(occurrenceId,extra={}){
   // v59: a ocorrência pode ainda estar sendo gravada quando o envio começa
@@ -1731,12 +1716,6 @@ async function notifyQtaTelegram(occurrenceId){
     else if(data?.erros?.length)setSync('QTA: não avisados pelo Telegram — '+data.erros.join(', ')+'. Avise pelo rádio.','warn');
   }catch(e){console.warn('Aviso de QTA pelo Telegram',e);}
 }
-document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-aware-mark]');
-  if(!b||b.disabled)return;
-  e.preventDefault();e.stopPropagation();b.disabled=true;
-  markAwareByRadio(b.dataset.o,b.dataset.awareMark).catch(error=>alert(error.message||error)).finally(()=>{b.disabled=false;});
-},true);
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-tg-send]');
   if(!b)return;
@@ -1795,11 +1774,13 @@ function cardMoreMenuHtml(v,o){
     if(last)items.unshift('<button type="button" class="undo-step" data-undo-step="'+last+'" data-o="'+esc(o.id)+'">↶ DESFAZER: '+esc(OCC_STEP_LABEL[last])+'</button>');
     items.push('<button type="button" data-summary-occ-edit="'+esc(o.id)+'">Editar ocorrência</button>');
   }
+  const arrival=!o&&st==='base'?lastArrivalOf(v):null;
+  if(arrival)items.unshift('<button type="button" class="undo-step" data-undo-step="arrived" data-o="'+esc(arrival.oid)+'">↶ DESFAZER: '+esc(OCC_STEP_LABEL.arrived)+'</button>');
   if(ownShift)items.push('<button type="button" data-summary-team-edit="'+esc(v.id)+'">Equipe</button>');
   if(!o&&st==='base'&&activatedWithoutDriver(v)&&missingFixedDriver(v))items.push('<button type="button" data-deactivate-no-driver="'+esc(v.id)+'">Voltar para baixada</button>');
   const strip=!o?statusStripHtml(v):'';
   if(!items.length&&!strip)return '';
-  return '<details class="card-more" data-fold-key="more-'+esc(v.id)+'"><summary>··· Mais</summary><div class="card-more-menu">'+items.join('')+
+  return '<details class="card-more" data-fold-key="more-'+esc(v.id)+'"><summary aria-label="Mais opções de '+esc(v.nome||v.codigo)+'" title="Mais opções">⋮</summary><div class="card-more-menu">'+items.join('')+
     (strip?'<div class="card-more-label">Situação</div>'+strip:'')+'</div></details>';
 }
 
@@ -1840,12 +1821,12 @@ function vehicleCardHtml(v){
     (st.key==='occurrence'
       ? '<div class="vehicle-giroflex" aria-hidden="true">'+'<span class="giroflex-led red"></span>'.repeat(6)+'</div>'
       : '')+
-    '<div class="vehicle-top"><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&open?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><span class="status-badge'+badgeCls+'">'+esc(badgeLabel)+'</span></div>'+
+    '<div class="vehicle-top"><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&open?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><span class="status-badge'+badgeCls+'">'+esc(badgeLabel)+'</span></div>'+cardMoreMenuHtml(v,o)+
     (isDaVezVehicle(v)?'<div class="da-vez-badge">★ DA VEZ — TRANSFERÊNCIA</div>':'')+
     (late&&activatedWithoutDriver(v)?'<div class="no-driver-strip"><span><b>SEM CONDUTOR FIXO • REVEZAMENTO</b>'+esc(priorityPersonName(late))+' não chegou</span>'+
       (isOperator()&&open?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(late.id)+'">✓ CHEGOU</button>':'')+'</div>':'')+
     crewGridHtml(v)+
-    occurrenceInfoHtml(v,o)+(primary?'<div class="card-primary">'+primary+'</div>':'')+cardMoreMenuHtml(v,o)+
+    occurrenceInfoHtml(v,o)+(primary?'<div class="card-primary">'+primary+'</div>':'')+
   '</article>';
 }
 function operationalGroup(title,cls,list){
@@ -2080,7 +2061,7 @@ function earlyExitPriorityBonus(m){
 function earlyExitStatusLabel(m){
   const p=earlyExitStatus(m);
   if(!p)return '';
-  if(p.due)return 'SAÍDA '+earlyExitTimeLabel(m)+' • HORÁRIO ATINGIDO';
+  if(p.due)return exitDoneText(m);
   if(p.cutoff)return 'SAÍDA '+earlyExitTimeLabel(m)+' • NÃO SUGERIR NOVOS ACIONAMENTOS';
   return 'SAÍDA '+earlyExitTimeLabel(m)+' • '+p.completed+'/'+p.goal+' ATENDIMENTOS DA META';
 }
@@ -2097,7 +2078,8 @@ function anyExitLabel(m){
   if(earlyExitStatus(m))return earlyExitStatusLabel(m);
   const p=fixedExitInfo(m);
   if(!p)return '';
-  return 'SAÍDA '+earlyExitTimeLabel(m)+' • '+(p.due?'HORÁRIO ATINGIDO':p.cutoff?'MENOS DE 1H':'ALERTA');
+  if(p.due)return exitDoneText(m);
+  return 'SAÍDA '+earlyExitTimeLabel(m)+' • '+(p.cutoff?'MENOS DE 1H':'ALERTA');
 }
 function earlyExitSummaryHtml(){
   const rows=activeTeamRows().filter(m=>earlyExitStatus(m)||fixedExitInfo(m))
@@ -2105,7 +2087,7 @@ function earlyExitSummaryHtml(){
   if(!rows.length)return '';
   return '<section class="exit-strip" aria-label="Saídas programadas"><b class="exit-strip-title">⏱ SAÍDAS</b>'+rows.map(m=>{
     const st=earlyExitStatus(m)||fixedExitInfo(m),v=isRotationMember(m)?null:vehicleById(m.viatura_id);
-    return '<div class="exit-strip-row'+(st.due?' due':st.cutoff?' soon':'')+'"><b>'+esc(earlyExitTimeLabel(m))+'</b><span>'+esc(priorityPersonName(m))+' • '+esc(v?.nome||'REVEZAMENTO')+(st.due?' • ATINGIDO':'')+'</span>'+
+    return '<div class="exit-strip-row'+(st.due?' due':st.cutoff?' soon':'')+'"><b>'+esc(earlyExitTimeLabel(m))+'</b><span>'+esc(priorityPersonName(m))+' • '+esc(v?.nome||'REVEZAMENTO')+(st.due?' • '+(memberIsBusy(m)?'SAI AO VOLTAR':'SAIU'):'')+'</span>'+
       (isOperator()?'<button type="button" data-schedule-exit="'+esc(m.id)+'">EDITAR</button>':'')+'</div>';
   }).join('')+'</section>';
 }
@@ -5464,7 +5446,7 @@ function openOccurrenceModal(vId=null){
     if(!ex){ex=document.createElement('div');ex.id='exitDispatchNote';$('#occModal .dispatch-sections')?.before(ex);}
     const leaving=v0?activeTeamRows().filter(m=>m.viatura_id===v0.id&&fixedExitInfo(m)?.cutoff):[];
     ex.className=leaving.length?'exit-dispatch-note':'hidden';
-    ex.innerHTML=leaving.map(m=>'⏱ <b>'+esc(priorityPersonName(m))+'</b> ('+esc(roleLabel(teamRoleKey(m)))+') tem saída programada às <b>'+esc(earlyExitTimeLabel(m))+'</b>'+(fixedExitInfo(m).due?' — HORÁRIO JÁ ATINGIDO':'')+'.').join('<br>');
+    ex.innerHTML=leaving.map(m=>'⏱ <b>'+esc(priorityPersonName(m))+'</b> ('+esc(roleLabel(teamRoleKey(m)))+') tem saída programada às <b>'+esc(earlyExitTimeLabel(m))+'</b>'+(fixedExitInfo(m).due?' — JÁ SAIU':'')+'.').join('<br>');
   }
   $('#occNumber').value='';$('#occNature').value='';$('#occBairro').value='';$('#occDestino').value='';$('#occEndereco').value='';$('#occObs').value='';$('#occStart').value=datetimeLocal(new Date().toISOString());
   resetRegulationImport();
@@ -5795,16 +5777,28 @@ async function withUndo(kind,oid,run){
   return result;
 }
 let undoBarTimer=null;
+// v68: última chegada à base de cada viatura, para desfazer pelos três pontinhos.
+const lastArrivals=new Map();
+function lastArrivalOf(v){
+  const a=lastArrivals.get(v.id),o=a&&occurrences.find(x=>x.id===a.oid);
+  return o&&norm(o.status)==='FINALIZADA'&&Date.parse(o.retorno_base_em)===a.at?a:null;
+}
 function hideUndoBar(){clearInterval(undoBarTimer);undoBarTimer=null;$('#undoBar')?.remove();}
 function showUndoBar(kind,before,now){
   hideUndoBar();
+  if(kind==='arrived'){
+    const ids=new Set(before.crew.map(m=>m.id));
+    before.after=activeTeamRows().filter(m=>ids.has(m.id)).map(m=>({id:m.id,n:m.ocorrencias_validas??0,at:Date.parse(m.ultimo_retorno_em)||0}));
+    lastArrivals.set(now.viatura_id,{oid:now.id,before,at:Date.parse(now.retorno_base_em)});
+    renderAll();
+  }
   const label=OCC_STEP_LABEL[kind],bar=document.createElement('div');
   bar.id='undoBar';bar.className='undo-bar';bar.setAttribute('role','status');
   bar.innerHTML='<span><b>'+esc(label.charAt(0).toUpperCase()+label.slice(1))+'</b> '+esc(vehicleById(now.viatura_id)?.nome||now.viatura_snapshot||'')+'</span>'+
-    '<button type="button">↶ DESFAZER <em>15</em></button>';
+    '<button type="button">↶ DESFAZER <em>10</em></button>';
   bar.querySelector('button').onclick=()=>{hideUndoBar();undoOccurrenceStep(kind,now.id,before);};
   document.body.append(bar);
-  const until=Date.now()+15000;
+  const until=Date.now()+10000;
   undoBarTimer=setInterval(()=>{
     const left=Math.ceil((until-Date.now())/1000);
     if(left<=0)return hideUndoBar();
@@ -5812,12 +5806,12 @@ function showUndoBar(kind,before,now){
   },500);
 }
 async function undoStepFromMenu(kind,oid){
-  const o=occurrences.find(x=>x.id===oid);
-  if(!o||lastOccurrenceStep(o)!==kind)return alert('A ocorrência mudou. Confira o card.');
-  const at=kind==='qth'?fmtTime(o.chegada_qth_em):kind==='returning'?fmtTime(o.inicio_retorno_em):kind==='destination'?victimDestinationDisplay(o.destino):'';
+  const o=occurrences.find(x=>x.id===oid),arrival=o&&kind==='arrived'?lastArrivalOf({id:o.viatura_id}):null;
+  if(!o||(kind==='arrived'?arrival?.oid!==oid:lastOccurrenceStep(o)!==kind))return alert('A ocorrência mudou. Confira o card.');
+  const at=kind==='qth'?fmtTime(o.chegada_qth_em):kind==='returning'?fmtTime(o.inicio_retorno_em):kind==='destination'?victimDestinationDisplay(o.destino):kind==='arrived'?fmtTime(o.retorno_base_em):'';
   if(!await uiAsk('DESFAZER ETAPA\n\n'+(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'')+' • '+OCC_STEP_LABEL[kind]+(at?' • '+at:''),{ok:'DESFAZER',cancel:'VOLTAR'}))return;
   hideUndoBar();
-  await undoOccurrenceStep(kind,oid);
+  await undoOccurrenceStep(kind,oid,arrival?.before||null);
 }
 async function undoOccurrenceStep(kind,oid,before=null){
   return actionFailed(await offline.userAction('Desfazer '+OCC_STEP_LABEL[kind],()=>undoOccurrenceStepLocal(kind,oid,before)));
@@ -5840,6 +5834,13 @@ async function undoOccurrenceStepLocal(kind,oid,before){
   const moved=kind==='returning'?['RETORNANDO','OCORRENCIA']:kind==='arrived'?['BASE','RETORNANDO']:null;
   try{
     if(kind==='arrived'&&v&&activeOccurrence(v))throw new Error('A viatura já foi empenhada de novo.');
+    if(kind==='arrived'&&before.after){
+      // Se alguém da equipe já saiu de novo, desfazer estragaria a contagem do revezamento.
+      const {data:crewNow,error:crewError}=await supabase.from('equipe_plantao').select('id,status,ocorrencias_validas,ultimo_retorno_em').in('id',before.after.map(x=>x.id));
+      if(crewError)throw crewError;
+      const same=before.after.every(x=>{const n=(crewNow||[]).find(y=>y.id===x.id);return n&&norm(n.status)==='ATIVO'&&(n.ocorrencias_validas??0)===x.n&&(Date.parse(n.ultimo_retorno_em)||0)===x.at;});
+      if(!same||activeTeamRows().some(m=>before.after.some(x=>x.id===m.id)&&memberIsBusy(m)))throw new Error('A equipe já mudou ou saiu em outra ocorrência.');
+    }
     const {data,error}=await supabase.from('ocorrencias').update({...patch,observacao}).eq('id',oid).eq('status',o.status).select('id').maybeSingle();
     if(error)throw error;
     if(!data)throw new Error('A ocorrência mudou. Atualize o painel.');
