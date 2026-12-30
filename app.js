@@ -5098,7 +5098,8 @@ function dispatchRoleName(role){
 function dispatchSuggestion(v,role,choices){
   const suggested=automaticDispatchCrew(v).find(m=>dispatchRoleMatch(m,role,v));
   return choices.find(m=>m.profissional_id===suggested?.profissional_id)||
-    (role==='doctor'?null:choices[0]||null);
+    // v65i: nunca sugerir sozinho o fixo de OUTRA viatura (troca pontual só por escolha do operador).
+    (role==='doctor'?null:choices.find(m=>isRotationMember(m)||!m.viatura_id||m.viatura_id===v.id)||null);
 }
 function renderDispatchCrewPanel(){
   const v=vehicleById($('#occVehicleSelect').value);
