@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-65i">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-66">
 </head>
 <body>
 
@@ -81,6 +81,7 @@
 
   <nav class="tabs" aria-label="Navegação principal">
     <button class="tab active" data-page="base">PAINEL OPERACIONAL</button>
+    <button type="button" class="tab-shortcut" id="destShortcut">DESTINOS <span id="destShortcutCount"></span></button>
     <button class="tab" data-page="team" data-team-view="edit">MONTAR OU ALTERAR EQUIPE DO DIA <span id="teamUnassigned" class="team-unassigned" hidden>NÃO ESCALADO</span></button>
     <button class="tab book-tab" data-page="book">LIVRO</button>
     <button class="tab" data-page="team" data-team-view="roster">RESUMO DA EQUIPE</button>
@@ -119,8 +120,7 @@
           <section class="section cockpit-rotation">
             <div class="head">
               <div>
-                <h2>Controle de revezamento</h2>
-                <p>USA e USB separadas • mostra somente os profissionais em revezamento e os fixos necessários. Motolância não participa.</p>
+                <h2>Revezamento</h2>
               </div>
             </div>
             <div class="criterion-row">
@@ -130,9 +130,9 @@
                   <option value="occurrences">Menor nº de ocorrências</option>
                 </select>
               </label>
-              <div class="criterion-start">Início: <b id="realShiftStart">—</b></div>
+              <div id="poolSwitchBox" class="pool-switch-box"></div>
+              <b id="realShiftStart" hidden>—</b>
             </div>
-            <div id="rotationRuleHelp" class="rotation-rule-help">Padrão: quem está há mais tempo disponível na base fica na frente. Em empate, passa na frente quem tem menos ocorrências.</div>
             <div id="priority" class="priority-list"></div>
           </section>
         </aside>
@@ -155,36 +155,15 @@
         <div id="regionalGrid" class="regional-grid"></div>
       </section>
 
-      <div class="ops-information-grid">
-        <details class="section ops-details" open>
-          <summary>
-            <div>
-              <h2>Ocorrências atendidas e destinos</h2>
-              <p>Abra para conferir, editar ou excluir um atendimento.</p>
-            </div>
-            <span class="ops-open-hint">ABRIR</span>
-          </summary>
-          <div class="details-content">
-            <div class="destination-actions">
-              <button class="btn primary" id="manualOccBtn" type="button">LANÇAR OCORRÊNCIA MANUAL</button>
-            </div>
-            <div class="destination-stack">
-              <div class="destination-split-card">
-                <div class="destination-split-title">Anápolis <small id="destAnapolisCount">0 registros</small></div>
-                <div id="destAnapolis" class="destination-board"></div>
-              </div>
-              <div class="destination-split-card">
-                <div class="destination-split-title">Bases descentralizadas <small id="destRegionalCount">0 registros</small></div>
-                <div id="destRegional" class="destination-board"></div>
-              </div>
-              <div id="destUnassignedWrap" class="destination-split-card hidden">
-                <div class="destination-split-title">Sem viatura informada <small id="destUnassignedCount">0 registros</small></div>
-                <div id="destUnassigned" class="destination-board"></div>
-              </div>
-            </div>
-          </div>
-        </details>
-      </div>
+      <details id="destinationsPanel" class="section destinations-panel" open>
+        <summary><h2>Ocorrências atendidas e destinos</h2><span id="destSummary" class="dest-summary"></span></summary>
+        <div class="destinations-body">
+          <button class="btn primary" id="manualOccBtn" type="button">LANÇAR OCORRÊNCIA MANUAL</button>
+          <section class="dest-group"><h3>ANÁPOLIS <small id="destAnapolisCount">0</small></h3><div id="destAnapolis"></div></section>
+          <section class="dest-group"><h3>DESCENTRALIZADAS <small id="destRegionalCount">0</small></h3><div id="destRegional"></div></section>
+          <section id="destUnassignedWrap" class="dest-group hidden"><h3>SEM VIATURA <small id="destUnassignedCount">0</small></h3><div id="destUnassigned"></div></section>
+        </div>
+      </details>
 
       <section class="section cockpit-coverage-guide" aria-label="Guia para consulta de cobertura entre bases">
         <details class="regional-coverage-details"><summary>Guia de cobertura • SAMU e Bombeiros — abrir</summary><section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section></details>
@@ -237,22 +216,20 @@
           <div id="expressDriverGrid"></div>
 
           <div class="express-quick-wrap doctor-scale-wrap">
-            <div class="express-quick-title">Equipe médica do plantão</div>
-            <p class="doctor-scale-hint">Médico não fica fixo em viatura: no acionamento da USA o sistema sugere o médico com mais tempo na base.</p>
-            <div class="autocomplete-shell"><input id="doctorScaleSearch" autocomplete="off" placeholder="Clique para ver os nomes ou digite para buscar"><div id="doctorScaleResults" class="autocomplete-results floating"></div></div>
+            <h2 class="express-quick-title">Equipe médica do plantão</h2>
+            <div class="autocomplete-shell"><input id="doctorScaleSearch" autocomplete="off" placeholder="Digite o nome"><div id="doctorScaleResults" class="autocomplete-results floating"></div></div>
             <div id="doctorScaleList" class="doctor-scale-list"></div>
             <div class="section-save-row"><button type="button" class="section-save-btn" data-section-save="doctors"></button><span class="section-save-note" data-section-save-note="doctors"></span></div>
           </div>
 
           <div class="express-quick-wrap">
-            <div class="express-quick-title">Escalar equipe de enfermagem</div>
-            <div class="express-quick-sub">Digite o nome, aperte Enter e escolha FIXO (com a viatura) ou REVEZAMENTO. Ao terminar cada parte, clique em SALVAR.</div>
+            <h2 class="express-quick-title">Equipe de enfermagem</h2>
             <div class="express-quick-grid">
               <div class="express-quick-card">
-                <div class="nursing-card-head"><span class="nursing-unit">USB</span><div><h3>Escala dos técnicos e técnicas de enfermagem</h3><p>Unidades de Suporte Básico</p></div><span class="nursing-count"><strong id="expressTechCount">0</strong> selecionados</span></div>
-                <label class="nursing-search-label" for="expressTechSearch">Buscar profissional para escalar</label>
+                <div class="nursing-card-head"><span class="nursing-unit">USB</span><div><h3>Técnicos de enfermagem</h3></div><span class="nursing-count"><strong id="expressTechCount">0</strong> selecionados</span></div>
+                <label class="nursing-search-label" for="expressTechSearch">Buscar técnico ou enfermeiro</label>
                 <div class="autocomplete-shell">
-                  <input id="expressTechSearch" placeholder="Clique para ver os nomes ou digite para buscar" autocomplete="off">
+                  <input id="expressTechSearch" placeholder="Digite o nome" autocomplete="off">
                   <div id="expressTechResults" class="autocomplete-results"></div>
                 </div>
                 <div class="express-register-row"><button id="expressTechAddBtn" type="button" class="express-register-btn">+ Cadastrar novo técnico / enfermeiro</button><button id="expressTechAllRotationBtn" type="button" class="express-all-rotation-btn" hidden>↻ TODOS EM REVEZAMENTO</button></div>
@@ -260,10 +237,10 @@
                 <div class="section-save-row"><button type="button" class="section-save-btn" data-section-save="tech"></button><span class="section-save-note" data-section-save-note="tech"></span></div>
               </div>
               <div class="express-quick-card">
-                <div class="nursing-card-head"><span class="nursing-unit">USA</span><div><h3>Escala dos enfermeiros e enfermeiras</h3><p>Unidades de Suporte Avançado</p></div><span class="nursing-count"><strong id="expressNurseCount">0</strong> selecionados</span></div>
-                <label class="nursing-search-label" for="expressNurseSearch">Buscar enfermeiro para escalar</label>
+                <div class="nursing-card-head"><span class="nursing-unit">USA</span><div><h3>Enfermeiros</h3></div><span class="nursing-count"><strong id="expressNurseCount">0</strong> selecionados</span></div>
+                <label class="nursing-search-label" for="expressNurseSearch">Buscar enfermeiro</label>
                 <div class="autocomplete-shell">
-                  <input id="expressNurseSearch" placeholder="Clique para ver os nomes ou digite para buscar" autocomplete="off">
+                  <input id="expressNurseSearch" placeholder="Digite o nome" autocomplete="off">
                   <div id="expressNurseResults" class="autocomplete-results"></div>
                 </div>
                 <button id="expressNurseAddBtn" type="button" class="express-register-btn">+ Cadastrar novo enfermeiro</button>
@@ -314,10 +291,9 @@
         <section id="regionalQuickScale" class="regional-quick-scale" aria-label="Escala e acionamento das bases descentralizadas">
           <div class="regional-quick-head">
             <div>
-              <h2>Escalar equipes das bases descentralizadas</h2>
-              <p>Escolha a viatura para escalar ou editar a equipe. Os acionamentos ficam no Painel operacional.</p>
+              <h2>Bases descentralizadas</h2>
             </div>
-            <span>SEM ALTERAR O REVEZAMENTO DE ANÁPOLIS</span>
+            <span id="regionalQuickCount" class="regional-quick-count" role="status"></span>
           </div>
           <div id="daVezBox"></div>
           <div id="regionalQuickScaleGrid" class="regional-quick-grid"></div>
@@ -367,7 +343,6 @@
             <div>
               <div class="express-kicker">SERVIÇO INTERNO • ANÁPOLIS</div>
               <h2>Escala interna do plantão</h2>
-              <p>Rádio-operadores, TARM, ambulâncias sanitárias e lavadores. A escala fixa vem pré-carregada pela Ala e turno; altere somente ausências e permutas.</p>
             </div>
             <div class="internal-head-actions">
               <span id="internalAlaTurnoBadge" class="count-badge">—</span>
@@ -376,9 +351,7 @@
               <button id="confirmInternalBtn" class="btn internal-confirm-btn hidden" hidden>CONFIRMAR EQUIPE INTERNA</button>
             </div>
           </div>
-          <div class="internal-guidance">
-            Em cada posição use <b>ESCALAR</b>, <b>AUSENTE</b> ou <b>PERMUTA</b>. Tudo é salvo sozinho.
-          </div>
+          
           <div id="teamInternalEditor" class="internal-scale-grid"></div>
         </section>
       </div>
@@ -582,24 +555,21 @@
 
 <div id="earlyExitModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="earlyExitTitle">
   <div class="dialog early-exit-dialog">
-    <div class="dialog-head"><div><div class="dialog-kicker">REVEZAMENTO • SAÍDA ANTECIPADA</div><h2 id="earlyExitTitle">Programar saída antecipada</h2></div>
-      <button type="button" class="icon-close" data-close-modal="earlyExitModal" aria-label="Fechar">×</button>
-    </div>
-    <div id="earlyExitProfessional" class="early-exit-person"></div>
-    <p class="early-exit-explainer">Prioridade leve e temporária, sem colocar o profissional sempre em primeiro. A quantidade de ocorrências é uma meta, não uma garantia. Uma hora antes da saída, ele deixa de ser sugerido para novos acionamentos.</p>
+    <div class="dialog-head"><h2 id="earlyExitTitle">SAÍDA ANTECIPADA</h2><button type="button" class="icon-close" data-close-modal="earlyExitModal" aria-label="Fechar">×</button></div>
     <div class="early-exit-form">
-      <label for="earlyExitTime">Horário solicitado de saída
+      <label for="earlyExitTime">Horário da saída
         <input id="earlyExitTime" type="time" required step="300">
       </label>
-      <label for="earlyExitExtra">Meta de atendimentos após programar
-        <select id="earlyExitExtra"><option value="1">Até 1 ocorrência</option><option value="2" selected>Até 2 ocorrências</option></select>
+      <div id="earlyExitHours" class="early-exit-hours" role="group" aria-label="Horários rápidos"></div>
+      <label for="earlyExitExtra" class="early-exit-goal">Atendimentos antes de sair
+        <select id="earlyExitExtra"><option value="1">Até 1</option><option value="2" selected>Até 2</option></select>
       </label>
     </div>
-    <div id="earlyExitPreview" class="early-exit-preview"></div>
+    <div id="earlyExitPreview" class="early-exit-preview hidden" role="alert"></div>
     <div class="modal-actions">
-      <button id="earlyExitRemoveBtn" type="button" class="btn" style="margin-right:auto">CANCELAR PROGRAMAÇÃO</button>
+      <button id="earlyExitRemoveBtn" type="button" class="btn danger" style="margin-right:auto">CANCELAR SAÍDA</button>
       <button type="button" class="btn" data-close-modal="earlyExitModal">FECHAR</button>
-      <button id="earlyExitSaveBtn" type="button" class="btn primary">SALVAR PROGRAMAÇÃO</button>
+      <button id="earlyExitSaveBtn" type="button" class="btn primary">SALVAR</button>
     </div>
   </div>
 </div>
@@ -607,72 +577,69 @@
 <div id="occModal" class="modal">
   <div class="dialog dispatch-dialog">
     <div class="dialog-head">
-      <div><div class="dialog-kicker">CENTRAL DE DESPACHO • ACIONAMENTO</div><h2 id="occModalTitle">Acionar viatura</h2></div>
+      <h2 id="occModalTitle">Acionar viatura</h2>
       <button type="button" class="icon-close" data-close-modal="occModal" aria-label="Fechar">×</button>
     </div>
     <div class="dispatch-sections">
+      <section class="dispatch-section dispatch-import">
+        <div class="dispatch-section-heading"><label for="occImportRaw"><i>1</i> COLAR DA REGULAÇÃO</label>
+          <span id="occImportStatus" role="status" aria-live="polite"></span>
+          <button id="occImportClearBtn" type="button" class="dispatch-clear">LIMPAR</button></div>
+        <textarea id="occImportRaw" rows="2" spellcheck="false" placeholder="Ctrl + V"></textarea>
+        <p id="occImportWarnings" class="dispatch-import-warnings"></p>
+      </section>
       <section class="dispatch-section dispatch-basics">
-        <div class="dispatch-section-heading"><b>DADOS DO ACIONAMENTO</b><span>Identificação, natureza e horário</span></div>
-        <div class="form-grid dispatch-basic-grid">
-          <label>Nº ocorrência<input id="occNumber" inputmode="numeric" placeholder="Número da ocorrência"></label>
-          <label>Natureza<input id="occNature" placeholder="Ex.: clínico, colisão, transferência"></label>
-          <label class="dispatch-vehicle-field">Viatura<select id="occVehicleSelect"></select></label>
-          <label class="dispatch-start-field">Data e hora de início / saída<input id="occStart" type="datetime-local"></label>
+        <div class="dispatch-section-heading"><b><i>2</i> OCORRÊNCIA</b></div>
+        <div class="dispatch-grid">
+          <label class="w3">Nº<input id="occNumber" inputmode="numeric" autocomplete="off"></label>
+          <label class="w9">Natureza<input id="occNature" autocomplete="off"></label>
+          <label class="w6 dispatch-vehicle-field">Viatura<select id="occVehicleSelect"></select></label>
+          <label class="w6 dispatch-start-field">Saída<input id="occStart" type="datetime-local"></label>
+          <label class="w6 import-only">Paciente<input id="occImportPaciente" autocomplete="off"></label>
+          <label class="w3 import-only">Idade<input id="occImportIdade" autocomplete="off"></label>
+          <label class="w3 import-only">Sexo<input id="occImportSexo" autocomplete="off"></label>
+          <label class="w6 import-only">Médico regulador<textarea id="occImportMedico" rows="1" spellcheck="false"></textarea></label>
+          <label class="w6 import-only">Horário da avaliação<textarea id="occImportData" rows="1" spellcheck="false"></textarea></label>
         </div>
-      </section>
-      <section class="dispatch-section dispatch-import" aria-label="Importação de dados da regulação">
-        <div class="dispatch-section-heading"><b>IMPORTAÇÃO RÁPIDA DA REGULAÇÃO</b><span>Copie tudo no sistema principal e cole uma vez</span></div>
-        <label class="dispatch-import-label" for="occImportRaw">Texto copiado da ocorrência</label>
-        <textarea id="occImportRaw" rows="3" spellcheck="false" placeholder="Clique aqui e pressione Ctrl+V com Avaliação Médica, Localização da Ocorrência e, se houver, Observação."></textarea>
-        <div class="dispatch-import-actions">
-          <button id="occImportParseBtn" type="button" class="btn primary">ORGANIZAR DADOS</button>
-          <button id="occImportClearBtn" type="button" class="btn">LIMPAR IMPORTAÇÃO</button>
-          <span id="occImportStatus" role="status" aria-live="polite">Cole o texto para preencher automaticamente os dados.</span>
-        </div>
-        <div id="occImportReview" class="dispatch-import-review hidden">
-          <div class="dispatch-import-review-title"><b>CONFERÊNCIA DOS DADOS IMPORTADOS</b><span>Edite o que precisar. Bairro e endereço aparecem em Local e Detalhes.</span></div>
-          <div class="form-grid dispatch-import-grid">
-            <label>Paciente<input id="occImportPaciente" autocomplete="off"></label>
-            <label>Idade<input id="occImportIdade" autocomplete="off"></label>
-            <label>Sexo<input id="occImportSexo" autocomplete="off"></label>
-            <label class="full">Médico(s) regulador(es)<textarea id="occImportMedico" rows="2" spellcheck="false"></textarea></label>
-            <label class="full">Data/hora de cada avaliação médica<textarea id="occImportData" rows="2" spellcheck="false"></textarea></label>
-            <label>Município<input id="occImportMunicipio" autocomplete="off"></label>
-            <label>Logradouro<input id="occImportLogradouro" autocomplete="off"></label>
-            <label>Complemento<input id="occImportComplemento" autocomplete="off"></label>
-            <label class="full">Ponto de referência<input id="occImportReferencia" autocomplete="off"></label>
-            <label class="full">Histórico médico completo (todas as avaliações)<textarea id="occImportHistorico" rows="4"></textarea></label>
-            <label class="full">Observação copiada da regulação<textarea id="occImportObservacao" rows="2" placeholder="Sem observação quando o campo vier vazio"></textarea></label>
-          </div>
-          <p id="occImportWarnings" class="dispatch-import-warnings"></p>
-          <p class="dispatch-import-note">Se houver várias avaliações, históricos, médicos e horários aparecem numerados na mesma ordem. O horário médico não altera a saída da viatura nem o destino da vítima.</p>
-        </div>
-      </section>
-      <section id="dispatchCrewPanel" class="dispatch-section dispatch-crew-panel hidden" aria-label="Guarnição escolhida para o acionamento">
-        <div class="dispatch-section-heading"><b>EQUIPE DO ACIONAMENTO</b><span>Revise antes de empenhar</span></div>
-        <p id="dispatchCrewHint" class="dispatch-crew-hint">A sugestão segue o revezamento e mantém os fixos da viatura.</p>
-        <div id="dispatchCrewFields" class="dispatch-crew-grid"></div>
-        <p id="dispatchCrewWarning" class="dispatch-crew-warning hidden"></p>
       </section>
       <section class="dispatch-section dispatch-location">
-        <div class="dispatch-section-heading"><b>LOCAL E DETALHES</b><span>Preencha o que estiver disponível</span></div>
-        <div class="form-grid">
-          <label>Bairro<input id="occBairro" placeholder="Ex.: Jundiaí, Jaiara, Centro"></label>
-          <label class="full">Endereço / referência<input id="occEndereco" placeholder="Rua, número, ponto de referência"></label>
-          <section id="duplicateAddressWarning" class="duplicate-address-warning full hidden" aria-labelledby="duplicateAddressTitle">
-            <strong id="duplicateAddressTitle">Atenção: já há atendimento neste endereço ou em local semelhante</strong>
+        <div class="dispatch-section-heading"><b><i>3</i> LOCAL</b></div>
+        <div class="dispatch-grid">
+          <label class="w6 import-only">Município<input id="occImportMunicipio" autocomplete="off"></label>
+          <label class="w6 grow">Bairro<input id="occBairro" autocomplete="off"></label>
+          <label class="w12">Endereço / referência<input id="occEndereco" autocomplete="off"></label>
+          <section id="duplicateAddressWarning" class="duplicate-address-warning w12 hidden" aria-labelledby="duplicateAddressTitle">
+            <strong id="duplicateAddressTitle">JÁ HÁ ATENDIMENTO NESTE ENDEREÇO</strong>
             <div id="duplicateAddressMatches" aria-live="polite"></div>
-            <label class="duplicate-address-consent"><input id="duplicateAddressApproved" type="checkbox"> Conferi o atendimento e preciso enviar outra viatura para este local.</label>
-            <label>Motivo do envio adicional (opcional)<input id="duplicateAddressReason" maxlength="300" placeholder="Ex.: apoio solicitado ou múltiplas vítimas"></label>
+            <label class="duplicate-address-consent"><input id="duplicateAddressApproved" type="checkbox"> Enviar outra viatura para este local</label>
+            <label>Motivo (opcional)<input id="duplicateAddressReason" maxlength="300" placeholder="Apoio, múltiplas vítimas…"></label>
           </section>
-          <small id="duplicateAddressScope" class="duplicate-address-scope full"></small>
-          <label class="full">Destino informado na abertura (opcional)<input id="occDestino" placeholder="Se já for conhecido; poderá atualizar após o QTH"></label>
-          <label class="full">Observação operacional<textarea id="occObs" placeholder="Informações complementares para o empenho"></textarea></label>
+          <small id="duplicateAddressScope" class="duplicate-address-scope w12"></small>
+          <details id="occMoreObs" class="w12 dispatch-more"><summary>+ Observação e destino</summary>
+            <div class="dispatch-grid">
+              <label class="w12">Observação<textarea id="occObs" rows="2"></textarea></label>
+              <label class="w12">Destino, se já souber<input id="occDestino" autocomplete="off"></label>
+            </div>
+          </details>
+          <details id="occImportReview" class="w12 dispatch-more import-only"><summary>+ Histórico e dados lidos da regulação</summary>
+            <div class="dispatch-grid">
+              <label class="w12">Histórico médico<textarea id="occImportHistorico" rows="4"></textarea></label>
+              <label class="w12">Observação da regulação<textarea id="occImportObservacao" rows="2"></textarea></label>
+              <label class="w6">Logradouro<input id="occImportLogradouro" autocomplete="off"></label>
+              <label class="w6">Complemento<input id="occImportComplemento" autocomplete="off"></label>
+              <label class="w12">Ponto de referência<input id="occImportReferencia" autocomplete="off"></label>
+            </div>
+          </details>
         </div>
+      </section>
+      <section id="dispatchCrewPanel" class="dispatch-section dispatch-crew-panel hidden">
+        <div class="dispatch-section-heading"><b><i>4</i> EQUIPE</b></div>
+        <div id="dispatchCrewFields" class="dispatch-crew-grid"></div>
+        <p id="dispatchCrewWarning" class="hidden"></p>
       </section>
     </div>
     <div class="modal-actions dispatch-actions">
-      <span id="dispatchTeamStatus" class="dispatch-team-status">Confira os dados do acionamento.</span>
+      <span id="dispatchTeamStatus" class="sr-only" role="status"></span>
       <button type="button" class="btn" data-close-modal="occModal">CANCELAR</button>
       <button type="button" id="saveOcc" class="btn primary">CONFIRMAR ACIONAMENTO</button>
     </div>
@@ -1007,7 +974,7 @@
     <div class="form-grid">
       <label class="full"><span id="expressPermutaPersonLabel">Quem está substituindo</span>
         <div class="autocomplete-shell">
-          <input id="expressPermutaSearch" autocomplete="off" placeholder="Clique ou digite o nome">
+          <input id="expressPermutaSearch" autocomplete="off" placeholder="Digite o nome">
           <input id="expressPermutaProId" type="hidden">
           <div id="expressPermutaResults" class="autocomplete-results floating"></div>
         </div>
@@ -1095,6 +1062,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-65i"></script>
+<script type="module" src="./app.js?v=20261130-offline-66"></script>
 </body>
 </html>

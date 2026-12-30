@@ -1,3 +1,4 @@
+import { uiAsk } from './ui-dialog.js';
 import { isBombeiroProfessional, canonicalProfessionalFunction } from './professional-functions.js';
 
 // Conferência destinada exclusivamente ao nome que será exibido nos cards.
@@ -24,9 +25,9 @@ export async function openNamesReview({client,canEdit,isReady,afterSave}){
  const shown=p=>p.nome_exibicao||p.nome_de_guerra||String(p.nome_completo||'').trim().split(/\s+/).slice(0,2).join(' ');
  const original=p=>[p.nome_completo,p.nome_de_guerra,p.nome_exibicao];
  const findRow=id=>dialog.querySelector('tr[data-id="'+id+'"]');
- function close(){
+ async function close(){
    if(busy)return;
-   if(dirty.size&&!confirm('Há nomes não salvos. Deseja sair?'))return;
+   if(dirty.size&&!await uiAsk('Há nomes não salvos. Deseja sair?',{ok:'SAIR SEM SALVAR',danger:true}))return;
    dialog.close();dialog.remove();
  }
  dialog.querySelector('[data-close]').onclick=close;

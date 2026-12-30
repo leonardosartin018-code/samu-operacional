@@ -928,3 +928,373 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .km-form .km-go{margin-top:20px}
 @media(max-width:700px){.km-form .km-go{margin-top:0}}
 #kmcalc .km-section{overflow:visible}
+
+/* ==================== v66 (30/12/2026) ==================== */
+.sr-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* Alerta que pisca: uma única animação para tudo que falta escalar ou responder. */
+@keyframes needsBlink{50%{opacity:.35}}
+@keyframes needsGlow{50%{box-shadow:0 0 0 3px #dc262655}}
+
+/* 7. Janelas do sistema */
+.ui-dialog{width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:14px;background:#fff;color:#0f172a;box-shadow:0 24px 60px #0f172a66;overflow:auto;overscroll-behavior:contain}
+.ui-dialog::backdrop{background:#0f172a99}
+.ui-dialog-head{display:flex;align-items:center;gap:12px;padding:16px 20px;border-bottom:4px solid var(--dlg);background:var(--dlg-bg)}
+.ui-dialog-head h2{margin:0;font-size:20px;line-height:1.2;font-weight:900;color:var(--dlg);text-wrap:balance}
+.ui-dialog-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--dlg);color:#fff;font-size:20px;font-weight:900;line-height:1}
+.ui-dialog.is-info,.ui-dialog.is-confirm{--dlg:#0b3d6e;--dlg-bg:#eaf2fb}
+.ui-dialog.is-warn{--dlg:#92400e;--dlg-bg:#fef3c7}
+.ui-dialog.is-error,.ui-dialog.is-danger{--dlg:#b91c1c;--dlg-bg:#fee2e2}
+.ui-dialog-body{padding:18px 20px;font-size:17px;line-height:1.45}
+.ui-dialog-body p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.ui-dialog-input{width:100%;margin-top:14px;min-height:48px;padding:0 12px;border:2px solid #94a3b8;border-radius:8px;font-size:18px}
+.ui-dialog-list{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.ui-dialog-list li{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:8px;background:#f1f5f9}
+.ui-dialog-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding:0 20px 20px}
+.ui-dialog-btn{flex:1 1 130px;min-height:50px;padding:8px 14px;border-radius:9px;border:2px solid #64748b;background:#fff;color:#1e293b;font-size:16px;font-weight:800;cursor:pointer;touch-action:manipulation}
+.ui-dialog-btn:hover{background:#f1f5f9}
+.ui-dialog-btn.primary{background:#0b3d6e;border-color:#0b3d6e;color:#fff}.ui-dialog-btn.primary:hover{background:#082c50}
+.ui-dialog-btn.danger{background:#b91c1c;border-color:#b91c1c;color:#fff}.ui-dialog-btn.danger:hover{background:#991b1b}
+.ui-dialog-btn.danger-outline{border-color:#b91c1c;color:#b91c1c}
+.ui-dialog-btn:focus-visible,.ui-dialog-input:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+
+/* Topo: atalho DESTINOS e pendência do serviço interno */
+.tab-shortcut{padding:12px 16px;border:0;border-radius:8px;background:#0f766e;color:#fff;font:inherit;font-weight:800;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+.tab-shortcut:hover{background:#115e59}
+.tab-shortcut span:not(:empty){margin-left:4px;padding:1px 8px;border-radius:99px;background:#fff;color:#115e59;font-variant-numeric:tabular-nums}
+.scale-scope-btn.needs-crew{border-color:#dc2626!important}
+.scope-alert{display:inline-block;margin-left:8px;padding:2px 9px;border-radius:99px;background:#dc2626;color:#fff;font-size:13px;font-weight:900;animation:needsBlink 1.2s ease-in-out infinite}
+
+/* 1. Títulos da escala */
+#team .express-quick-title,#team .express-vehicle-section-head h3,#team .regional-quick-head h2{margin:0 0 12px;font-size:24px!important;line-height:1.2;font-weight:900;letter-spacing:0;color:#0b2f57!important;text-transform:uppercase}
+#team .express-vehicle-section-head h3,#team .regional-quick-head h2{margin-bottom:0}
+#team .express-quick-title{padding-left:12px;border-left:6px solid #0b5fa5}
+#team .nursing-card-head h3{font-size:19px!important;font-weight:900;color:#0b2f57}
+
+/* 3. Escolha FIXO / REVEZAMENTO e listas de nomes */
+.express-picker-opt,.express-picker-opt.is-kbd{min-height:56px;margin:6px 0;padding:12px 16px;border:2px solid #cbd5e1!important;border-radius:10px;background:#fff!important;color:#0f172a!important;font-size:18px!important;font-weight:800;text-align:left}
+.express-picker-opt:hover,.express-picker-opt.is-kbd{border-color:#0b5fa5!important;background:#e0effc!important;box-shadow:inset 6px 0 0 #0b5fa5;color:#0b2f57!important}
+.express-picker-opt *{color:inherit!important}
+.autocomplete-results button.is-kbd{background:#e0effc!important;box-shadow:inset 5px 0 0 #0b5fa5;color:#0b2f57!important}
+
+/* 4, 5, 9. Card do condutor na escala */
+#team .express-driver-card.kind-usa{background:#EBECF0!important}
+.exp-more-menu .exp-permuta,.express-driver-card .exp-permuta{background:#e6fffb!important;border:2px solid #0f766e!important;color:#115e59!important;font-weight:900}
+.crew-exit-badge{display:inline-block;margin-top:4px;padding:3px 9px;border-radius:6px;background:#fef3c7!important;border:1px solid #b45309!important;color:#78350f!important;font-size:13px!important;font-weight:900}
+.crew-exit-badge.soon{background:#b45309!important;color:#fff!important}
+.crew-exit-badge.due{background:#b91c1c!important;border-color:#b91c1c!important;color:#fff!important}
+
+/* 8. Saída antecipada */
+.early-exit-form #earlyExitTime{width:100%;min-height:64px;margin-top:6px;padding:0 16px;border:2px solid #0b5fa5;border-radius:10px;font-size:32px;font-weight:900;font-variant-numeric:tabular-nums}
+.early-exit-form{display:grid!important;grid-template-columns:1fr!important;gap:14px}
+.early-exit-hours{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}
+.early-exit-hours button{min-height:46px;border:2px solid #cbd5e1;border-radius:8px;background:#fff;color:#0b2f57;font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;cursor:pointer}
+.early-exit-hours button:hover{border-color:#0b5fa5;background:#e0effc}
+#earlyExitModal.fixed-exit .early-exit-goal{display:none}
+#earlyExitSaveBtn:disabled{opacity:.45;cursor:not-allowed}
+
+/* 25. Painel por situação */
+#vehicles{display:grid;gap:14px}
+#vehicles .vehicle-operational-group{margin:0;padding:12px;border:1px solid #cbd5e1;border-top:5px solid var(--lane,#0b5fa5);border-radius:10px;background:#f8fafc}
+#vehicles .lane-moto{--lane:#7c3aed}#vehicles .lane-occurrence{--lane:#dc2626}#vehicles .lane-returning{--lane:#d97706}#vehicles .lane-base{--lane:#15803d}#vehicles .lane-out{--lane:#64748b}
+#vehicles .vehicle-group-head{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin:0 0 10px;padding:0;border:0;background:none}
+#vehicles .vehicle-group-head b{font-size:18px;font-weight:900;color:#0f172a}
+#vehicles .vehicle-group-head em{min-width:28px;padding:2px 9px;border-radius:99px;background:var(--lane,#0b5fa5);color:#fff;font-style:normal;font-weight:900;text-align:center}
+#vehicles .lane-row{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr))!important;gap:12px;align-items:start}
+
+/* 12, 26, 27. Card da viatura */
+.vehicle-card .vehicle-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vehicle-card .status-badge{white-space:normal;text-align:right}
+.vehicle-card .status-badge.is-missing{background:#fee2e2!important;border:1px solid #dc2626!important;color:#991b1b!important}
+.vehicle-card.status-noDriver .status-badge{background:#fee2e2!important;border:1px solid #dc2626!important;color:#991b1b!important}
+.vehicle-card.status-noDriver{border-left-color:#dc2626!important}
+.crew-slot.is-missing{border:1px dashed #dc2626!important;background:#fff5f5!important}
+.crew-slot.is-missing .crew-name{color:#b91c1c!important;font-weight:900}
+.crew-slot.is-late{border:1px solid #f87171!important;background:#fff!important}
+.crew-slot.is-late .crew-name{color:#0f172a!important}
+.crew-late-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:5px}
+.crew-late-tag{display:inline-block;padding:3px 8px;border:1px solid #f87171;border-radius:5px;background:#fee2e2;color:#991b1b!important;font-size:12px;font-weight:900;white-space:nowrap}
+.crew-arrived-btn{min-height:32px;margin:0;padding:4px 12px;border:0;border-radius:6px;background:#15803d;color:#fff!important;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap}
+.crew-arrived-btn:hover{background:#166534}
+.no-driver-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0;padding:8px 10px;border:1px solid #d97706;border-radius:8px;background:#fffbeb;color:#78350f;font-size:13px}
+.no-driver-strip b{display:block}
+.card-primary{margin-top:10px}.card-primary button{width:100%}
+.activate-btn{min-height:46px;border:2px solid #b45309;border-radius:8px;background:#fff;color:#92400e;font-size:15px;font-weight:900;cursor:pointer}
+.activate-btn:hover{background:#fffbeb}
+.crew-permuta-badge.is-pending{display:inline-block;width:auto;min-height:0;margin-top:4px;padding:3px 8px;border:1px solid #b45309;border-radius:5px;background:#fef3c7;color:#78350f!important;font-size:12px;font-weight:900;line-height:1.3}
+.crew-shared-rotation em.is-missing{background:#fee2e2!important;border:1px solid #dc2626!important;color:#991b1b!important}
+.vehicle-card details.card-more{margin:8px 0 0!important;width:100%}
+.vehicle-card details.card-more>summary{display:flex;align-items:center;justify-content:center;width:100%;min-height:38px;box-sizing:border-box;padding:4px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#334155;font-size:14px;font-weight:800;list-style:none;cursor:pointer}
+.card-more-menu .undo-step{border:2px solid #b45309!important;background:#fffbeb!important;color:#78350f!important;font-weight:900}
+
+.vehicle-card.status-occurrence,.vehicle-card.status-returning{background:#fff!important;color:#0f172a!important}
+.occ-body{display:grid;gap:10px;margin-top:10px;color:#0f172a}
+.occ-body .occ-identity-line{display:flex;align-items:baseline;gap:8px;margin:0;padding:0;border:0;background:none}
+.occ-body .occ-number{flex:none;padding:3px 9px;border-radius:6px;background:#0b2f57;color:#fff!important;font-size:15px;font-weight:900}
+.occ-body .occ-nature{min-width:0;color:#0f172a!important;font-size:16px;font-weight:900;overflow-wrap:anywhere}
+.occ-body .occ-address{margin:0;padding:0;border:0;background:none;color:#334155!important;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.occ-steps{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #cbd5e1;border-radius:8px;overflow:hidden}
+.occ-step{padding:7px 8px;background:#f8fafc;text-align:center;color:#64748b}
+.occ-step+.occ-step{border-left:1px solid #cbd5e1}
+.occ-step span{display:block;font-size:11px;font-weight:900}
+.occ-step b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.occ-step small{display:block;font-size:12px;font-weight:800}
+.occ-step.done{background:#ecfdf5;color:#14532d}
+.occ-body .victim-destination-card{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;padding:10px 12px;border:1px solid #93c5fd!important;border-left:5px solid #0b5fa5!important;border-radius:8px;background:#eff6ff!important}
+.occ-body .victim-destination-card.recorded{border-color:#86efac!important;border-left-color:#15803d!important;background:#f0fdf4!important}
+.occ-body .victim-destination-result span{display:block;color:#475569!important;font-size:11px;font-weight:900}
+.occ-body .victim-destination-result strong{color:#0f172a!important;font-size:16px}
+.occ-body .victim-destination-btn{flex:none;width:auto;min-height:40px;margin:0;padding:6px 12px;border:2px solid #0b5fa5;border-radius:7px;background:#fff;color:#0b3d6e;font-size:13px;font-weight:900;cursor:pointer}
+.occ-main-btn{width:100%;min-height:50px;margin:0!important;border:0;border-radius:9px;color:#fff!important;font-size:17px;font-weight:900;cursor:pointer}
+.occ-main-btn.qth-btn{background:#0b3d6e!important}.occ-main-btn.return-btn{background:#b45309!important}.occ-main-btn.arrive-btn{background:#15803d!important}
+
+/* 24. Ciência */
+.occ-aware{display:grid;gap:1px;border:1px solid #cbd5e1;border-radius:8px;background:#cbd5e1;overflow:hidden;color:#0f172a;font-size:14px}
+.aware-head,.aware-row{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#fff}
+.aware-head b{font-size:11px;font-weight:900;color:#475569;margin-right:auto}
+.aware-row{flex-wrap:wrap}
+.aware-row b{margin-right:auto;font-weight:900}
+.aware-row span{font-size:13px;font-weight:900}
+.aware-row.ok{background:#f0fdf4}.aware-row.ok span{color:#15803d}
+.aware-row.wait{background:#fffbeb}.aware-row.wait span{color:#92400e;animation:needsBlink 1.2s ease-in-out infinite}
+.aware-row.wait.late{background:#fee2e2}.aware-row.wait.late span{color:#b91c1c}
+.aware-row.radio{background:#f1f5f9}.aware-row.radio span{color:#475569}
+.occ-aware.quiet .aware-row span{animation:none}
+.aware-mark{min-height:30px;padding:3px 9px;border:1px solid #64748b;border-radius:6px;background:#fff;color:#1e293b;font-size:12px;font-weight:900;cursor:pointer}
+.aware-mark:hover{background:#dcfce7;border-color:#15803d}
+.occ-aware.all-ok{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;border-color:#86efac;background:#f0fdf4}
+.occ-aware.all-ok b{color:#15803d;font-weight:900}.occ-aware.all-ok span{color:#334155;font-size:13px;font-weight:700}
+
+/* 28. Desfazer */
+.undo-bar{position:fixed;z-index:900;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:16px;width:max-content;max-width:calc(100vw - 24px);padding:10px 10px 10px 18px;border-radius:12px;background:#0f172a;color:#fff;box-shadow:0 12px 32px #0f172a80;font-size:16px}
+.undo-bar button{flex:none;min-height:46px;padding:6px 16px;border:0;border-radius:8px;background:#fbbf24;color:#422006;font-size:16px;font-weight:900;cursor:pointer}
+.undo-bar em{display:inline-block;min-width:22px;font-style:normal;font-variant-numeric:tabular-nums}
+
+/* 11. Revezamento */
+.cockpit-rotation .criterion-row{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc}
+.cockpit-rotation .criterion-row label{flex:1 1 170px;margin:0;font-size:13px;font-weight:800;color:#334155}
+.cockpit-rotation .criterion-row select{width:100%;min-height:42px;margin-top:4px;font-size:15px}
+.pool-switch-box{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pool-switch{display:inline-flex;align-items:center;gap:9px;min-height:42px;padding:4px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#1e293b;font-size:13px;font-weight:900;cursor:pointer}
+.pool-switch i{position:relative;width:38px;height:22px;border-radius:99px;background:#94a3b8}
+.pool-switch i:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff}
+.pool-switch.on{border-color:#b45309;background:#fffbeb;color:#78350f}.pool-switch.on i{background:#b45309}.pool-switch.on i:after{left:19px}
+.pool-count{padding:4px 9px;border-radius:6px;background:#ecfdf5;color:#14532d;font-size:13px;font-weight:900}
+.pool-count.low{background:#b91c1c;color:#fff}
+.exit-strip{display:grid;gap:1px;margin:0 0 12px;border:1px solid #d97706;border-radius:9px;background:#fcd34d;overflow:hidden}
+.exit-strip-title{padding:6px 12px;background:#fef3c7;color:#78350f;font-size:12px;font-weight:900}
+.exit-strip-row{display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;background:#fff;color:#1e293b;font-size:14px;font-weight:700}
+.exit-strip-row>b{font-size:17px;font-variant-numeric:tabular-nums}
+.exit-strip-row>span{flex:1;min-width:0}
+.exit-strip-row.soon>b{color:#b45309}.exit-strip-row.due{background:#fee2e2}.exit-strip-row.due>b{color:#b91c1c}
+.exit-strip-row button{min-height:34px;padding:3px 10px;border:1px solid #94a3b8;border-radius:6px;background:#fff;color:#1e293b;font-size:12px;font-weight:900;cursor:pointer}
+.rotation-panel-heading.rotation-panel-toggle{display:flex!important;flex-wrap:nowrap;align-items:center;gap:10px;min-height:46px;padding:6px 12px!important}
+.rotation-panel-heading .rotation-mode-tag{flex:1;margin:0;font-size:14px;font-weight:900;text-align:left}
+.rotation-fixed-tags{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.rotation-fixed-tag{padding:4px 9px;border-radius:6px;background:#e2e8f0;color:#1e293b;font-size:13px;font-weight:900}
+.rotation-people-card .rotation-role-band{display:flex!important;align-items:center;gap:8px;padding:7px 10px}
+.rotation-people-card .rotation-role-band span{font-size:15px;font-weight:900}
+.rotation-people-card .rotation-role-band em{margin-left:auto;font-style:normal;font-size:13px;font-weight:800}
+.rotation-people-card .rotation-role-band .manual-order-btn{width:auto;min-height:32px;margin:0;padding:3px 9px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#1e293b;font-size:12px;font-weight:900}
+.rotation-none-free{margin:8px;padding:12px;border:2px solid #dc2626;border-radius:8px;background:#fee2e2;color:#991b1b;font-size:17px;font-weight:900;text-align:center}
+.rotation-person-row.is-busy{opacity:.75}.rotation-person-row.is-busy em{font-style:normal;font-size:12px;font-weight:900;color:#475569}
+.rotation-person-row.is-late{background:#fff5f5}
+
+/* 14. Bases no painel */
+#regionalGrid .vehicle-card{cursor:pointer}
+#regionalGrid .vehicle-card:hover{outline:2px solid #0b5fa5;outline-offset:1px}
+#regionalGrid .vehicle-card:has(button:hover){outline:none}
+
+/* 16, 17, 18. Escala das bases */
+#regionalQuickScale .regional-quick-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
+.regional-quick-count{padding:4px 12px;border-radius:99px;font-size:14px;font-weight:900}
+.regional-quick-count.is-alert{background:#dc2626;color:#fff;animation:needsBlink 1.2s ease-in-out infinite}
+.regional-quick-count.is-ok{background:#dcfce7;color:#14532d}
+#regionalQuickScaleGrid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px}
+.rs-city{grid-column:1/-1;display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;padding:12px;border:1px solid #cbd5e1;border-left:7px solid #0b5fa5;border-radius:10px;background:#f1f5f9}
+.rs-city.is-single{grid-column:span 1;grid-template-columns:150px minmax(0,1fr)}
+.rs-city.is-ok{border-left-color:#15803d}.rs-city.needs-crew{border-left-color:#dc2626}
+.rs-city-head h3{margin:0 0 6px;font-size:20px;line-height:1.15;font-weight:900;color:#0b2f57;text-transform:uppercase;overflow-wrap:anywhere}
+.rs-city-head span{display:inline-block;padding:3px 9px;border-radius:6px;background:#dcfce7;color:#14532d;font-size:12px;font-weight:900}
+.rs-city.needs-crew .rs-city-head span{background:#fee2e2;color:#991b1b}
+.rs-city-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rs-city.is-single .rs-city-cards{grid-template-columns:1fr}
+.rs-card{display:flex;flex-direction:column;min-width:0;border:1px solid #cbd5e1;border-top:6px solid #64748b;border-radius:9px;background:#fff;color:#0f172a;cursor:pointer}
+.rs-card.kind-usa{background:#EBECF0}
+.rs-card.is-complete{border-top-color:#15803d}.rs-card.is-partial{border-top-color:#d97706}
+.rs-card:hover{border-color:#0b5fa5}
+.rs-card.needs-crew{animation:needsGlow 1.6s ease-in-out infinite}
+.rs-card header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:9px 12px 4px}
+.rs-card header strong{font-size:17px;font-weight:900;color:#0b2f57}
+.rs-tag{padding:3px 9px;border-radius:6px;background:#dcfce7;color:#14532d;font-size:12px;font-weight:900;white-space:nowrap}
+.rs-card.is-empty .rs-tag{background:#dc2626;color:#fff}.rs-card.is-partial .rs-tag{background:#b45309;color:#fff}
+.rs-card.needs-crew .rs-tag{animation:needsBlink 1.2s ease-in-out infinite}
+.rs-card .rs-tag.is-other{background:#475569;color:#fff;animation:none}
+.rs-slots{display:grid;gap:6px;padding:6px 12px}
+.rs-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;padding:6px 6px 6px 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}
+.rs-slot small{grid-column:1;font-size:11px;font-weight:800;color:#475569}
+.rs-slot b{grid-column:1;min-width:0;font-size:15px;font-weight:900;overflow-wrap:anywhere}
+.rs-slot .rs-remove{grid-column:2;grid-row:1/3}
+.rs-slot.is-vacant{border-style:dashed;background:transparent}.rs-slot.is-vacant b{color:#b91c1c}
+.rs-slot.is-late{border-color:#f87171}.rs-slot.is-late .crew-late-tag{grid-column:1;justify-self:start;margin-top:3px}.rs-slot.is-late .crew-arrived-btn{grid-column:2;grid-row:1/4}
+.rs-remove{width:36px;height:36px;border:0;border-radius:6px;background:none;color:#b91c1c;font-size:17px;font-weight:900;cursor:pointer}
+.rs-remove:hover{background:#fee2e2}
+.rs-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:auto;padding:6px 12px 12px}
+.rs-actions button{min-height:44px;padding:4px 8px;border-radius:8px;font-size:13px;font-weight:900;cursor:pointer}
+.rs-edit{border:2px solid #0b5fa5;background:#0b5fa5;color:#fff}.rs-edit:hover{background:#0b3d6e}
+.rs-paste{border:2px solid #94a3b8;background:#fff;color:#1e293b}.rs-paste:hover{background:#f1f5f9}
+
+/* 15. Serviço interno */
+#team .internal-slot.needs-crew{animation:needsGlow 1.6s ease-in-out infinite;border-color:#dc2626!important}
+.internal-section-count.is-alert{background:#dc2626!important;border-color:#dc2626!important;color:#fff!important}
+
+/* 22. Acionamento */
+#occModal .dispatch-dialog{width:min(940px,calc(100vw - 16px))}
+#occModal .dispatch-sections{display:grid!important;grid-template-columns:1fr!important;gap:12px}
+#occModal .dispatch-section{order:0!important;grid-column:auto!important;margin:0;padding:12px 14px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}
+#occModal .dispatch-section-heading{display:flex;align-items:center;justify-content:flex-start;gap:12px;margin:0 0 8px;padding:0;border:0;background:none;color:#0b2f57}
+#occModal .dispatch-section-heading :is(b,label){display:flex;align-items:center;gap:8px;margin:0;font-size:16px;font-weight:900;color:#0b2f57}
+#occModal .dispatch-section-heading i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#0b5fa5;color:#fff;font-style:normal;font-size:14px}
+#occImportStatus{font-size:14px;font-weight:900}#occImportStatus.ok{color:#15803d}#occImportStatus.warn{color:#b91c1c}
+.dispatch-clear{margin-left:auto;min-height:34px;padding:3px 12px;border:1px solid #94a3b8;border-radius:7px;background:#fff;color:#1e293b;font-size:13px;font-weight:800;cursor:pointer}
+#occModal .dispatch-import{border-color:#0b5fa5;background:#f0f7ff}
+#occModal .dispatch-import textarea{width:100%;min-height:58px;margin:0;resize:vertical}
+#occModal.has-import .dispatch-import textarea{display:none}
+#occModal.has-import .dispatch-import{border-color:#15803d;background:#f0fdf4}
+#occModal.has-import .dispatch-import .dispatch-section-heading{margin:0}
+.dispatch-import-warnings{margin:8px 0 0;color:#92400e;font-size:14px;font-weight:700}.dispatch-import-warnings:empty{display:none}
+#occModal:not(.has-import) .import-only{display:none!important}
+.dispatch-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px}
+.dispatch-grid>*{min-width:0;margin:0}
+.dispatch-grid label{font-size:13px;font-weight:800;color:#334155}
+.dispatch-grid :is(input:not([type=checkbox]),select,textarea){width:100%;min-height:44px;margin-top:4px;padding:8px 10px;font-size:16px;box-sizing:border-box}
+.dispatch-grid .w3{grid-column:span 3}.dispatch-grid .w6{grid-column:span 6}.dispatch-grid .w9{grid-column:span 9}.dispatch-grid .w12{grid-column:1/-1}
+#occModal:not(.has-import) .grow{grid-column:1/-1}
+#occModal.dispatch-fixed-vehicle :is(.dispatch-vehicle-field,.dispatch-start-field){display:none!important}
+.duplicate-address-scope:empty{display:none}
+.dispatch-more>summary{width:max-content;padding:6px 0;color:#0b5fa5;font-size:14px;font-weight:800;cursor:pointer}
+#occModal .dispatch-crew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
+#occModal .dispatch-crew-field{padding:10px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc}
+#occModal .dispatch-crew-field.is-missing{border:2px solid #dc2626;background:#fff5f5}
+#occModal .dispatch-crew-label{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px;margin:0 0 6px}
+#occModal .dispatch-crew-label label{margin:0;font-size:14px;font-weight:900;color:#0f172a}
+#occModal .dispatch-crew-choice-label{margin:0;padding:3px 8px;border-radius:5px;background:#e2e8f0!important;color:#1e293b!important;font-size:12px;font-weight:900;white-space:nowrap}
+#occModal .dispatch-crew-choice-label:empty{display:none}
+#occModal .dispatch-crew-choice-label.is-fixed{background:#dcfce7!important;color:#14532d!important}
+#occModal .dispatch-crew-choice-label.is-rotation{background:#6d28d9!important;color:#fff!important}
+#occModal .dispatch-crew-choice-label.is-swap{background:#b45309!important;color:#fff!important}
+#occModal .dispatch-crew-field select{width:100%;min-height:46px;font-size:16px;font-weight:700}
+.dispatch-fixed-note{margin:0 0 6px;color:#92400e;font-size:13px;font-weight:800}
+.dispatch-nobody{margin:0 0 6px;color:#991b1b;font-size:14px}.dispatch-nobody b{display:block;font-size:16px}.dispatch-nobody span{font-weight:700}
+
+/* 23. Natureza */
+.nature-confirm-card{width:min(720px,calc(100vw - 20px))}
+.nature-group{margin:0 0 14px}
+.nature-group h4{margin:0 0 8px;font-size:14px;font-weight:900;color:#0b2f57}
+.nature-group .nature-confirm-quick{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0}
+.nature-group .nature-confirm-quick button{min-height:50px;padding:6px 8px;border:2px solid #cbd5e1;border-radius:9px;background:#fff;color:#0f172a;font-size:15px;font-weight:800}
+.nature-group .nature-confirm-quick button:hover{border-color:#0b5fa5;background:#e0effc}
+.nature-group .nature-confirm-quick button.active{border-color:#0b5fa5;background:#0b5fa5;color:#fff}
+.nature-confirm-ok:disabled{opacity:.45;cursor:not-allowed}
+
+/* 29. Destinos */
+.destinations-panel>summary{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 16px;cursor:pointer;scroll-margin-top:12px}
+.destinations-panel{scroll-margin-top:12px}
+.destinations-panel>summary h2{margin:0;font-size:22px;font-weight:900;color:#0b2f57}
+.dest-summary{padding:4px 12px;border-radius:99px;background:#e2e8f0;color:#1e293b;font-size:14px;font-weight:800}
+.destinations-body{padding:0 16px 16px}
+.dest-group h3{margin:12px 0 8px;font-size:16px;font-weight:900;color:#334155}
+.dest-group h3 small{margin-left:4px;padding:1px 9px;border-radius:99px;background:#0b2f57;color:#fff}
+.dest-group>div{display:grid;gap:8px}
+.dest-row{display:grid;grid-template-columns:130px minmax(150px,1fr) minmax(200px,2fr) 110px 130px auto;align-items:center;gap:12px;padding:10px 12px;border:1px solid #cbd5e1;border-left:6px solid #15803d;border-radius:9px;background:#fff;color:#0f172a;font-size:14px}
+.dest-row.is-live{border-left-color:#dc2626}
+.dest-row>*{min-width:0}
+.dest-id b{display:block;font-size:17px;font-weight:900;color:#0b2f57}
+.dest-where small{display:block;font-size:11px;font-weight:900;color:#475569}.dest-where b{font-size:16px;font-weight:900}
+.dest-where.is-missing b{color:#b91c1c}
+.dest-what b,.dest-what span,.dest-when span{display:block;overflow-wrap:anywhere}.dest-what span,.dest-when span{color:#475569;font-size:13px}
+.dest-status{padding:4px 8px;border-radius:6px;background:#dcfce7;color:#14532d;font-size:12px;font-weight:900;text-align:center}
+.dest-status.live{background:#fee2e2;color:#991b1b}.dest-status.qta{background:#e2e8f0;color:#334155}
+.dest-actions{display:flex;gap:6px}
+.dest-actions button{min-height:38px;padding:4px 10px;border:1px solid #94a3b8;border-radius:7px;background:#fff;color:#1e293b;font-size:12px;font-weight:900;cursor:pointer}
+.dest-actions .delete{border-color:#fca5a5;color:#b91c1c}
+
+@media(max-width:1100px){.dest-row{grid-template-columns:120px 1fr 1fr}.dest-what{grid-column:1/-1;grid-row:2}}
+@media(max-width:900px){
+  #regionalQuickScaleGrid{grid-template-columns:1fr!important}
+  .rs-city,.rs-city.is-single{grid-column:auto;grid-template-columns:1fr}
+}
+@media(max-width:620px){
+  .rs-city-cards{grid-template-columns:1fr}
+  .dispatch-grid .w3{grid-column:span 6}.dispatch-grid :is(.w6,.w9){grid-column:1/-1}
+  .dest-row{grid-template-columns:1fr 1fr}.dest-where{text-align:right}.dest-what,.dest-actions{grid-column:1/-1}
+  .occ-body .victim-destination-card{align-items:stretch;flex-direction:column}
+  .undo-bar{width:calc(100vw - 24px);justify-content:space-between}
+}
+@media(prefers-reduced-motion:reduce){.scope-alert,.regional-quick-count,.rs-card,.rs-tag,.aware-row span,.internal-slot{animation:none!important}}
+@media print{.undo-bar{display:none!important}}
+
+/* v66b: ajustes finais — vencem as regras antigas do card */
+.tabs{grid-template-columns:repeat(7,minmax(0,1fr))!important}
+.tabs .tab-shortcut{min-width:0;min-height:44px;padding:8px 6px;font-size:.86rem;line-height:1.3;white-space:normal}
+@media(max-width:900px){.tabs{grid-template-columns:repeat(2,minmax(0,1fr))!important}.tabs .tab[data-page="base"]{grid-column:auto}.tabs [data-page="kmcalc"]{grid-column:1/-1}}
+
+#vehicles .vehicle-operational-group.vehicle-operational-group{border:1px solid #cbd5e1!important;border-top:6px solid var(--lane,#0b5fa5)!important;background:#f8fafc!important}
+#vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head{margin:0 0 10px!important;padding:0!important;border:0!important;background:none!important;box-shadow:none!important}
+#vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head b{font-size:18px!important;letter-spacing:0;color:#0f172a!important}
+
+/* Em ocorrência / retornando: cor só na faixa do topo e na borda */
+:is(#vehicles,#regionalGrid) .vehicle-card.status-occurrence,:is(#vehicles,#regionalGrid) .vehicle-card.status-returning{--state-bg:#fff!important;padding:0 12px 12px!important;background:#fff!important;border:2px solid var(--occ)!important;overflow:hidden;box-shadow:none}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-occurrence{--occ:#b91c1c}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-returning{--occ:#b45309}
+:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top{margin:0 -12px 8px!important;padding:8px 12px!important;background:var(--occ)}
+:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top :is(.vehicle-name,.vehicle-name-edit){color:#fff!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-top .status-badge{background:#fff!important;color:var(--occ)!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-giroflex{margin:0 -12px!important;border-radius:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .crew-slot{background:#f8fafc!important;border:1px solid #cbd5e1!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-identity-line{padding:0!important;margin:0!important;border:0!important;background:none!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-identity-line .occ-number{color:#fff!important;font-size:16px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-address{color:#334155!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .victim-destination-card{padding:10px 12px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .victim-destination-btn{min-height:40px!important;margin:0!important;padding:6px 12px!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-main-btn{min-height:48px!important}
+
+/* Nome e etiqueta nunca se cobrem */
+:is(#vehicles,#regionalGrid) .vehicle-card .vehicle-top{padding-right:0!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .vehicle-top>div:first-child{flex:1 1 auto!important;max-width:100%}
+:is(#vehicles,#regionalGrid) .vehicle-card .vehicle-name{white-space:normal!important;flex-wrap:wrap;overflow-wrap:anywhere}
+:is(#vehicles,#regionalGrid) .vehicle-card .status-badge{position:static!important;max-width:100%!important;flex:0 1 auto}
+
+/* Falta profissional: sempre vermelho */
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-base .status-badge.is-missing,:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card .status-badge.is-missing{background:#fee2e2!important;border:1px solid #dc2626!important;color:#991b1b!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.vehicle-card .crew-slot.is-missing{border:1px dashed #dc2626!important;background:#fff5f5!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.vehicle-card .crew-slot.is-missing .crew-name{color:#b91c1c!important;font-weight:900!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.status-noDriver{--state:#dc2626!important;border-color:#dc2626!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.vehicle-card .crew-slot :is(.crew-late-tag){color:#991b1b!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.vehicle-card .crew-slot .crew-arrived-btn{color:#fff!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.vehicle-card .crew-slot .crew-exit-badge{color:#78350f!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card.vehicle-card .crew-slot .crew-exit-badge:is(.soon,.due){color:#fff!important}
+
+/* Revezamento sem vãos */
+#priority .rotation-panel-group.rotation-panel-group{margin-top:10px;padding:10px}
+#priority .rotation-panel-heading .rotation-mode-tag.rotation-mode-tag{padding:0!important;border:0!important;background:none!important;color:#0f172a!important;font-size:14px!important}
+#priority .rotation-people-card.rotation-people-card{margin-top:8px;padding-bottom:6px}
+#priority .rotation-role-band.rotation-role-band{margin-bottom:6px}
+#priority .rotation-person-next.rotation-person-next{margin:0 10px 6px;padding:8px 10px}
+#priority .rotation-person-next>.rotation-next-tag{font-size:13px!important;font-weight:900}
+#priority .rotation-person-next>strong{margin:2px 0!important;font-size:19px!important;line-height:1.2}
+#priority .rotation-person-row.rotation-person-row{padding:7px 2px}
+#priority .rotation-person-row .rotation-wait-person>b{font-size:15px!important}
+#priority .rotation-default-order{display:none!important}
+
+.internal-hint{display:none!important}
+#team .internal-section-count.is-alert{padding:4px 10px;border-radius:99px}
+:is(#vehicles,#regionalGrid) .vehicle-card:is(.status-occurrence,.status-returning) .vehicle-giroflex{width:auto!important;max-width:none!important;position:static!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-identity-line{justify-content:flex-start!important}
+:is(#vehicles,#regionalGrid) .vehicle-card .occ-body .occ-nature{flex:1 1 auto;text-align:left!important}
+.express-late-box.is-only-btn{padding:0!important;border:0!important;background:none!important}.express-late-box.is-only-btn .crew-arrived-btn{width:100%;min-height:44px;font-size:15px}
+@media(max-width:620px){
+  .occ-body .victim-destination-card>*{flex:0 0 auto!important}
+  #team .express-vehicle-section-head{flex-wrap:wrap;gap:8px}
+  #team .express-vehicle-section-head>div:first-child{flex:1 1 100%}
+}

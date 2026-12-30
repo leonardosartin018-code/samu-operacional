@@ -13,11 +13,12 @@ import { canManageVictimDestination } from './victim-destination-rules.js?v=2026
 import { createSamuPdfArchive, downloadSamuFile } from './samu-report-download.js?v=20261115-90-pdf-equipes-relatorio';
 import { buildSamuCompleteReport } from './samu-report-structure.js?v=20261217-enxuto';
 import { classifyOccurrence, summarizeAgravos } from './agravos-classifier.js?v=20261217-agravos2';
-import { NATUREZAS_RAPIDAS, searchNaturezas, VIOLENCIA_DOMESTICA_TAG } from './naturezas-samu.js?v=20261217-nat';
+import { searchNaturezas, VIOLENCIA_DOMESTICA_TAG } from './naturezas-samu.js?v=20261217-nat';
 import { occurrenceEffortWeight, effortRestMinutes, weightedCompletedScore, restTimeRemaining, lastCompletedOccurrence, effortAdjustmentNote } from './rotation-weight-rules.js?v=20261115-91-peso-descanso';
 import { createOfflineClient } from './offline-client.js';
 import { prepareOfflineShell } from './offline-shell.js';
 import { renderOfflineStatus } from './offline-ui.js';
+import { uiAlert, uiAsk, uiPrompt, uiDialog, uiDialogOpen } from './ui-dialog.js';
 import { classifyDriverRow, pendingTitulars, permutaObservationLines } from './driver-permuta.js';
 
 const remoteSupabase = window.supabase.createClient(
@@ -38,7 +39,7 @@ const offline = createOfflineClient(remoteSupabase, {
     if (session && !anyDraftModalOpen() && !offline.status().busy) scheduleReload();
   },
   onRollback: async (message,{alreadyNotified,changed}={}) => {
-    if(!alreadyNotified)window.alert(message);
+    if(!alreadyNotified)uiAlert(message);
     if(!changed)return;
     professionals=[];
     if (session) {
@@ -57,10 +58,11 @@ const supabase = new Proxy(remoteSupabase, {
 });
 const alert = message => {
   if (offline.status().busy) offline.fail(message,true);
-  window.alert(message);
+  uiAlert(message);
 };
-const confirm = message => {
-  const approved = window.confirm(message);
+// Dentro de uma gravação: recusar cancela a gravação inteira. Fora dela, usar uiAsk.
+const uiConfirm = async (message,options) => {
+  const approved = await uiAsk(message,options);
   if (!approved) offline.cancel();
   return approved;
 };
@@ -253,6 +255,7 @@ function markOperationalDirty(){
   renderScaleConfirmationStates();
   clearTimeout(scaleAutosaveTimer);
   scaleAutosaveTimer=setTimeout(()=>{
+    if(uiDialogOpen()||offline.status().busy)return markOperationalDirty();
     // Enfermagem ainda na prévia (escolhendo viatura) espera a troca de aba.
     if(!preparedExpressSelections().length)autoSaveScales();
   },2500);
@@ -280,6 +283,7 @@ function markInternalDirty(root){
   renderScaleConfirmationStates();
   clearTimeout(internalAutosaveTimer);
   internalAutosaveTimer=setTimeout(()=>{
+    if(uiDialogOpen()||offline.status().busy)return markInternalDirty();
     if(!currentPlantao||!canEditQuiet()||scaleAutosaveRunning)return;
     Promise.resolve(confirmInternalTeam(internalAutosaveRoot,{auto:true})).then(()=>scheduleBaseScaleAuto()).catch(()=>{});
   },1000);
@@ -304,10 +308,33 @@ function unsavedRiskMessage({includeOperational=false,includeInternal=false,incl
   if(!items.length)return '';
   return 'ATENÇÃO — HÁ DADOS PENDENTES\n\n'+items.join('\n')+'\n\nSe você '+action+', poderá perder alterações ou deixar a escala sem confirmação.\n\nDeseja continuar mesmo assim?';
 }
-function confirmUnsavedRisk(options){
+async function confirmUnsavedRisk(options){
+  // v66: nomes escolhidos e ainda não gravados → SALVAR E SAIR / SAIR SEM SALVAR / CONTINUAR EDITANDO.
+  const pend=[];
+  if(options?.includeOperational){
+    if(expressTechSelected.size)pend.push(['Técnicos',expressTechSelected.size+(expressTechSelected.size===1?' nome':' nomes'),'tech']);
+    if(expressNurseSelected.size)pend.push(['Enfermeiros',expressNurseSelected.size+(expressNurseSelected.size===1?' nome':' nomes'),'nurse']);
+  }
+  if(options?.includeBook&&unsavedBook)pend.push(['Livro','alterações','book']);
+  if(pend.length){
+    const answer=await uiDialog({kind:'warn',title:pend.every(x=>x[2]==='book')?'LIVRO NÃO SALVO':'ESCALA NÃO SALVA',cancelValue:'stay',
+      bodyHtml:'<ul class="ui-dialog-list">'+pend.map(([name,what])=>'<li><b>'+esc(name)+'</b><span>'+esc(what)+'</span></li>').join('')+'</ul>',
+      buttons:[{label:'CONTINUAR EDITANDO',value:'stay'},{label:'SAIR SEM SALVAR',value:'drop',style:'danger-outline'},{label:'SALVAR E SAIR',value:'save',style:'primary',main:true}]});
+    if(answer==='stay')return false;
+    if(answer==='save'){
+      for(const [,,key] of pend){
+        if(key==='book'){await saveBook();if(unsavedBook)return false;continue;}
+        await saveTeamSection(key);
+        if(sectionPendingCount(key))return false; // erro ou falta escolher a viatura: continua na tela
+      }
+    }else{
+      if(pend.some(x=>x[2]!=='book')){expressTechSelected.clear();expressNurseSelected.clear();renderExpressSelected();renderSectionSaveButtons();}
+      if(pend.some(x=>x[2]==='book')){unsavedBook=false;if($('#bookObs'))$('#bookObs').value=bookMeta?.observacoes||'';}
+    }
+  }
   if(options?.includeOperational||options?.includeInternal)autoSaveScales();
   const msg=unsavedRiskMessage(options);
-  return !msg || confirm(msg);
+  return !msg || await uiAsk(msg,{ok:'CONTINUAR'});
 }
 function activeTeamScope(){
   return $('#teamInternalPanel')?.classList.contains('hidden')?'operational':'internal';
@@ -448,8 +475,94 @@ function statusInfo(v){
   if(s.includes('PANE') || s.includes('MECAN')) return {key:'mechanical',cls:'status-mechanical',label:'PANE / BAIXADA'};
   if(s.includes('EQUIPE')) return {key:'noCrew',cls:'status-noCrew',label:'FALTA DE EQUIPE'};
   if(s.includes('MACA')) return {key:'noStretcher',cls:'status-noStretcher',label:'SEM MACA'};
+  // v66: condutor FIXO ainda não chegou → viatura baixada até ele chegar ou o rádio ativar com ressalva.
+  if(missingFixedDriver(v)&&!activatedWithoutDriver(v))return {key:'noDriver',cls:'status-noDriver',label:'BAIXADA • CONDUTOR NÃO CHEGOU'};
   return {key:'base',cls:'status-base',label:'QRV / BASE'};
 }
+/* v66: regra do condutor que não chegou (só USA/USB de Anápolis, só condutor FIXO).
+   Baixada automática; ATIVAR MESMO ASSIM marca o plantão ([ATIVA-SEM-COND:viatura]) e põe os
+   condutores fixos daquela categoria no revezamento ([ANTES-REV:viatura] [SEM-COND] na observação).
+   Quando ele chega, a marca sai e cada um volta para a sua viatura. */
+const SEM_COND_OPEN=/\[ANTES-REV:([0-9a-f-]{36})\] \[SEM-COND\]/i;
+function missingFixedDriver(v){
+  if(!v?.id||!isAnapolisVehicle(v)||vehicleType(v).includes('MOTO')||!isOpenShift(currentPlantao))return null;
+  const late=team.find(m=>norm(m.status)==='PREVISTO'&&m.viatura_id===v.id&&teamRoleKey(m)==='driver');
+  if(!late||hasFixedDriver(v))return null;
+  return late;
+}
+function hasFixedDriver(v){return activeTeamRows().some(m=>m.viatura_id===v.id&&!isRotationMember(m)&&teamRoleKey(m)==='driver');}
+function semCondTags(){return [...String(currentPlantao?.obs_revezamento||'').matchAll(/\[ATIVA-SEM-COND:([0-9a-f-]{36})\]/gi)].map(m=>m[1]);}
+function activatedWithoutDriver(v){return !!v?.id&&semCondTags().includes(v.id);}
+function semCondOpenRows(){return activeTeamRows().filter(m=>isRotationMember(m)&&teamRoleKey(m)==='driver'&&SEM_COND_OPEN.test(String(m.observacao||'')));}
+async function activateWithoutDriver(vId){
+  const v=vehicleById(vId),late=missingFixedDriver(v);
+  if(!v||!late||!canEditOpenShift())return;
+  const type=vehicleType(v).includes('USA')?'USA':'USB',key=type+'_CONDUTOR';
+  const rows=groupFixedRows(key),busy=busyVehicleByPerson();
+  const others=rows.map(m=>'• '+priorityPersonName(m)+' ('+(vehicleById(m.viatura_id)?.nome||'')+')'+(busy.has(m.profissional_id)?' — em ocorrência, entra ao voltar':'')).join('\n');
+  if(!await uiAsk('ATIVAR SEM O CONDUTOR FIXO?\n\n'+(v.nome||v.codigo)+' • '+priorityPersonName(late)+' ainda não chegou.\n\n'+
+    (others?'Condutores das '+type+' entram em revezamento até ele chegar:\n'+others:'O condutor sai do revezamento das '+type+'.'),{ok:'ATIVAR'}))return;
+  if(rows.length){
+    const moved=await offline.userAction('Ativar viatura sem o condutor fixo',async()=>{
+      for(const m of rows){
+        const own=vehicleById(m.viatura_id);
+        const patch={tipo_escala:'REVEZAMENTO',viatura_id:null,viatura_snapshot:null,grupo_revezamento:key,revezamento_tipo_viatura:type,
+          ordem_inicial:m.ordem_inicial??(Number.isFinite(Number(own?.ordem_exibicao))?Number(own.ordem_exibicao):null),
+          observacao:(m.observacao?m.observacao+'\n':'')+rotationStamp()+' '+(v.nome||v.codigo)+' ativada sem o condutor fixo: '+(own?.nome||'viatura')+' → revezamento '+type+' [ANTES-REV:'+(own?.id||'')+'] [SEM-COND]'};
+        const {data,error}=await supabase.from('equipe_plantao').update(patch).eq('id',m.id).eq('status','ATIVO').select('id').maybeSingle();
+        if(error||!data)throw error||new Error('A escala de '+priorityPersonName(m)+' foi alterada. Atualize e tente de novo.');
+      }
+      return true;
+    });
+    if(actionFailed(moved)){await loadAll(selectedDate());return;}
+  }
+  const {error}=await writeObsRevezamento(obs=>obs.split('[ATIVA-SEM-COND:'+v.id+']').join('')+' [ATIVA-SEM-COND:'+v.id+']');
+  if(error)alert('Não foi possível ativar a viatura: '+error.message);
+  await afterDriverRuleChange();
+}
+async function afterDriverRuleChange(){
+  markOperationalDirty();
+  await loadAll(selectedDate());
+  await loadExpressScale().catch(()=>{});
+  await refreshBookProjection().catch(()=>{});
+}
+// Condutor chegou (ou saiu a marca): devolve cada um à sua viatura. Em ocorrência: fica para a volta à base.
+async function settleNoDriver(deactivateId=null){
+  if(!currentPlantao||!isOperator()||!isOpenShift(currentPlantao))return;
+  const tags=semCondTags();
+  if(!tags.length&&!semCondOpenRows().length)return;
+  const done=tags.filter(id=>id===deactivateId||!vehicleById(id)||hasFixedDriver(vehicleById(id)));
+  if(done.length){
+    const {error}=await writeObsRevezamento(obs=>done.reduce((o,id)=>o.split('[ATIVA-SEM-COND:'+id+']').join(''),obs));
+    if(error)return alert('Não foi possível atualizar o revezamento: '+error.message);
+  }
+  const typeOf=id=>{const v=vehicleById(id);return v?(vehicleType(v).includes('USA')?'USA':'USB'):'';};
+  const still=new Set(semCondTags().map(typeOf)),taken=new Set(),plan=[];
+  for(const m of semCondOpenRows()){
+    const v=vehicleById(SEM_COND_OPEN.exec(String(m.observacao||''))?.[1]);
+    if(!v||still.has(typeOf(v.id))||memberIsBusy(m)||hasFixedDriver(v)||taken.has(v.id))continue;
+    taken.add(v.id);plan.push({m,v});
+  }
+  if(plan.length)await offline.userAction('Condutores de volta às viaturas',async()=>{
+    for(const {m,v} of plan){
+      const obs=String(m.observacao||'').replace(/\[ANTES-REV:/gi,'[REV-FEITO:')+'\n'+rotationStamp()+' Voltou do revezamento para '+(v.nome||v.codigo)+'.';
+      const {data,error}=await supabase.from('equipe_plantao').update({tipo_escala:'FIXO EM VIATURA',viatura_id:v.id,viatura_snapshot:v.nome,grupo_revezamento:null,revezamento_tipo_viatura:null,observacao:obs})
+        .eq('id',m.id).eq('status','ATIVO').select('id').maybeSingle();
+      if(error||!data)throw error||new Error('A escala de '+priorityPersonName(m)+' foi alterada. Atualize e confira.');
+    }
+    return true;
+  });
+  if(done.length||plan.length){
+    await afterDriverRuleChange();
+    if(plan.length)setSync('De volta à viatura: '+plan.map(({m,v})=>priorityPersonName(m)+' → '+(v.nome||v.codigo)).join(', '),'warn');
+  }
+}
+document.addEventListener('click',e=>{
+  const on=e.target.closest?.('[data-activate-no-driver]'),off=e.target.closest?.('[data-deactivate-no-driver]');
+  if(!on&&!off)return;
+  e.preventDefault();e.stopPropagation();
+  (on?activateWithoutDriver(on.dataset.activateNoDriver):settleNoDriver(off.dataset.deactivateNoDriver)).catch(err=>alert(err.message||err));
+},true);
 function statusDbValue(key){
   return {base:'BASE',occurrence:'OCORRENCIA',returning:'RETORNANDO',asepsis:'ASSEPSIA',mechanical:'PANE',noCrew:'SEM EQUIPE',noStretcher:'SEM MACA'}[key] || key;
 }
@@ -656,7 +769,7 @@ async function applyManualScaleReference(){
   setSync('Referência manual ativa: '+manualScaleReference.ala+' • '+manualScaleReference.turno+' | Plantão operacional permanece '+shiftTitle(currentScaleContext()),'warn');
 }
 async function restoreAutomaticScaleReference(){
-  if(manualScaleReference&&!confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'voltar à escala automática'})){
+  if(manualScaleReference&&!await confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'voltar à escala automática'})){
     updateScaleReferenceUI();
     return false;
   }
@@ -737,7 +850,7 @@ function startOperationalShiftMonitor(){
   },30000);
 }
 
-function openPage(id, options={}){
+async function openPage(id, options={}){
   const teamView=id==='team'&&options.teamView==='roster'?'roster':'edit';
   const current=document.querySelector('.page.active')?.id||'';
   if(current && current!==id){
@@ -745,20 +858,20 @@ function openPage(id, options={}){
       // Só cobra a confirmação da seção aberta. Alterações pendentes
       // de qualquer seção continuam protegidas contra perda.
       const scope=activeTeamScope();
-      if(!confirmUnsavedRisk({
+      if(!await confirmUnsavedRisk({
         includeOperational:scope==='operational'||unsavedOperationalScale,
         includeInternal:scope==='internal'||unsavedInternalScale,
         action:'sair desta página'
       }))return false;
     }
     if(current==='book'){
-      if(!confirmUnsavedRisk({includeInternal:true,includeBook:true,action:'sair do LIVRO'}))return false;
+      if(!await confirmUnsavedRisk({includeInternal:true,includeBook:true,action:'sair do LIVRO'}))return false;
     }
   }
   // Equipe do Dia mostra a relação já escalada, sem apagar rascunhos
   // nem recarregar a escala quando a navegação continua na mesma página.
   if(id==='team'&&teamView==='roster'&&activeTeamScope()==='internal'){
-    if(showTeamScope('operational')===false)return false;
+    if(await showTeamScope('operational')===false)return false;
   }
   [...document.querySelectorAll('.page')].forEach(x=>x.classList.remove('active'));
   [...document.querySelectorAll('.tab')].forEach(x=>x.classList.remove('active'));
@@ -809,7 +922,7 @@ function closeModal(id){
   $('#'+id)?.classList.remove('show');
   modalDraftSnapshots.delete(id);
 }
-function requestCloseModal(id){
+async function requestCloseModal(id){
   if(id==='scaleReferenceModal'){
     pendingScaleReference=null;
     closeModal(id);
@@ -817,7 +930,13 @@ function requestCloseModal(id){
     return true;
   }
   if(modalHasUnsavedDraft(id)){
-    if(!confirm('ATENÇÃO\n\nHá informações preenchidas que ainda não foram salvas.\nSe fechar agora, esses dados serão perdidos.\n\nDeseja fechar mesmo assim?'))return false;
+    // v66: janela de escala oferece SALVAR; nas outras, só continuar ou fechar.
+    const saveBtn={teamModal:'#saveTeam',expressPermutaModal:'#saveExpressPermutaBtn',earlyExitModal:'#earlyExitSaveBtn'}[id];
+    const canSave=!!saveBtn&&!$(saveBtn)?.disabled;
+    const answer=await uiDialog({kind:'warn',title:'ALTERAÇÃO NÃO SALVA',text:$('#'+id)?.querySelector('h2')?.textContent||'',cancelValue:'stay',
+      buttons:[{label:'CONTINUAR EDITANDO',value:'stay',main:!canSave},{label:'SAIR SEM SALVAR',value:'drop',style:'danger-outline'},...(canSave?[{label:'SALVAR',value:'save',style:'primary',main:true}]:[])]});
+    if(answer==='save'){$(saveBtn).click();return false;}
+    if(answer!=='drop')return false;
   }
   closeModal(id);
   return true;
@@ -1143,7 +1262,7 @@ async function avisoCiente(id){
 }
 async function avisoResolver(id){
   const a=avisos.find(x=>x.id===id);if(!a)return;
-  const como=prompt('Resolvido: '+(a.viatura_snapshot?a.viatura_snapshot+' — ':'')+a.texto+'\n\nO que foi feito? (pode deixar em branco)','');
+  const como=await uiPrompt('RESOLVIDO\n\n'+(a.viatura_snapshot?a.viatura_snapshot+' — ':'')+a.texto,{placeholder:'O que foi feito? (opcional)',ok:'RESOLVIDO'});
   if(como===null)return;
   const {error}=await remoteSupabase.from('avisos_servico').update({
     resolvido_em:new Date().toISOString(),resolvido_por:avisoQuem(),resolvido_plantao_id:currentPlantao.id,resolucao:como.trim().toLocaleUpperCase('pt-BR')||null
@@ -1171,6 +1290,7 @@ function renderAll(){
   renderTeamPreview();
   renderRegionalQuickScale();
   renderScaleConfirmationStates();
+  renderInternalPendingAlert();
   if(!$('#teamInternalPanel')?.classList.contains('hidden')) renderInternalEditors();
   if($('#book')?.classList.contains('active')) renderBook();
   document.querySelectorAll('details[data-fold-key]').forEach(el=>el.open=expanded.has(el.dataset.foldKey));
@@ -1244,7 +1364,7 @@ async function saveVehicleName(){
     if(result?.error)throw new Error(result.error.message);
     closeModal('vehicleSubstitutionModal');editingVehicleName=null;
     await loadAll(selectedDate(),currentPlantao?.turno,true);
-  }catch(error){window.alert('Não foi possível salvar a substituta: '+(error.message||error));}
+  }catch(error){uiAlert('Não foi possível salvar a substituta: '+(error.message||error));}
   finally{button.disabled=false;}
 }
 document.addEventListener('click',event=>{
@@ -1280,8 +1400,8 @@ function exitBadgeHtml(m){
   const ms=new Date(m.saida_prevista_em).getTime();
   if(!Number.isFinite(ms))return '';
   const left=Math.ceil((ms-Date.now())/60000);
-  const cls=left<=0?'due':left<=EARLY_EXIT_CUTOFF_MINUTES?'soon':'';
-  const txt=left<=0?'SAÍDA '+earlyExitTimeLabel(m)+' • HORÁRIO ATINGIDO':'⏱ SAI ÀS '+earlyExitTimeLabel(m)+(left<=EARLY_EXIT_CUTOFF_MINUTES?' • falta '+left+' min':'');
+  const cls=left<=0?'due':left<=30?'soon':'';
+  const txt=left<=0?'⏱ SAÍDA '+earlyExitTimeLabel(m)+' ATINGIDA':'⏱ SAI '+earlyExitTimeLabel(m)+(left<=30?' • '+left+' min':'');
   return '<small class="crew-exit-badge '+cls+'" title="Saída programada">'+esc(txt)+'</small>';
 }
 function memberSlotHtml(m){
@@ -1291,9 +1411,18 @@ function memberSlotHtml(m){
 function namedMemberSlotHtml(m,label){
   return '<div class="crew-slot '+(m?'has-professional':'is-vacant')+'"><div class="crew-role">'+esc(label)+'</div><div class="crew-name '+(m?'has-person':'is-empty')+'">'+esc(m?(displayName(m.profissionais)||m.nome_snapshot||'—'):'—')+'</div>'+exitBadgeHtml(m)+'</div>';
 }
+const ROLE_SHORT={driver:'CONDUTOR',tech:'TÉCNICO',nurse:'ENFERMEIRO',doctor:'MÉDICO',moto:'MOTOLÂNCIA'};
+// Função obrigatória sem ninguém: nem fixo, nem livre no revezamento.
+function missingDispatchRoles(v){
+  const crew=automaticDispatchCrew(v);
+  return requiredDispatchRoles(v).filter(role=>!crewHasRole(crew,role));
+}
+function missingSlotHtml(role,label=roleLabel(role)){
+  return '<div class="crew-slot is-missing"><div class="crew-role">'+esc(label)+'</div><div class="crew-name">SEM '+esc(ROLE_SHORT[role]||label)+'</div></div>';
+}
 function rotationPreviewSlotHtml(m,role){
   if(!m)return memberSlotHtml(null);
-  return '<div class="crew-slot rotation-preview has-professional"><div class="crew-role">'+esc(roleLabel(role))+' • da fila</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-preview-note">PRÉVIA COMPARTILHADA • NÃO É FIXO</small>'+exitBadgeHtml(m)+'</div>';
+  return '<div class="crew-slot rotation-preview has-professional"><div class="crew-role">'+esc(roleLabel(role))+' • DA FILA</div><div class="crew-name has-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div>'+exitBadgeHtml(m)+'</div>';
 }
 function crewRowsForCard(v){
   const o=activeOccurrence(v);
@@ -1325,17 +1454,22 @@ function sharedRotationCrewHtml(v,mem,o){
     return false;
   }));
   if(!hasRotation)return null;
-  const comp=crewCompleteness(v,mem);
+  const comp=crewCompleteness(v,mem),missing=missingDispatchRoles(v);
   const roles=type==='USA'?'CONDUTOR + ENFERMEIRO':'CONDUTOR + TÉCNICO / ENFERMEIRO';
   const doctors=mem.filter(m=>teamRoleKey(m)==='doctor');
   return '<div class="crew-shared-rotation '+comp.state+'">'+
-    '<div><strong>EQUIPE EM REVEZAMENTO</strong><span>'+roles+' • definidos no acionamento</span></div>'+
-    '<em>'+esc(comp.label)+'</em></div>'+
+    '<div><strong>EQUIPE EM REVEZAMENTO</strong><span>'+roles+'</span></div>'+
+    (missing.length?'<em class="is-missing">SEM '+missing.map(r=>ROLE_SHORT[r]).join(' E ')+' LIVRE</em>':'')+'</div>'+
     (doctors.length?'<div class="crew-shared-doctor">MÉDICO FIXO: '+
       doctors.map(m=>esc(displayName(m.profissionais)||m.nome_snapshot||'—')).join(' • ')+
       '</div>':'');
 }
-function crewGridHtml(v,options={}){
+function motoPanelSlotHtml(v,n,m){
+  if(m)return namedMemberSlotHtml(m,'MOTOLÂNCIA '+n);
+  const late=motoSlotRow(v,n,'PREVISTO');
+  return late?previstoSlotHtml(late,'moto','MOTOLÂNCIA '+n):missingSlotHtml('moto','MOTOLÂNCIA '+n);
+}
+function crewGridHtml(v){
   const o=activeOccurrence(v);
   const mem=crewRowsForCard(v);
   const summary=sharedRotationCrewHtml(v,mem,o);
@@ -1348,8 +1482,8 @@ function crewGridHtml(v,options={}){
     const m1=mem.find(m=>norm(m.funcao)==='MOTOLANCIA 1')||null;
     const m2=mem.find(m=>norm(m.funcao)==='MOTOLANCIA 2')||null;
     slots=[
-      namedMemberSlotHtml(m1,'MOTOLÂNCIA 1'),
-      namedMemberSlotHtml(m2,'MOTOLÂNCIA 2')
+      motoPanelSlotHtml(v,1,m1),
+      motoPanelSlotHtml(v,2,m2)
     ];
   }else if(exp.length){
     slots=exp.map(role=>{
@@ -1361,11 +1495,13 @@ function crewGridHtml(v,options={}){
       // Na base de Anápolis, quando não existe fixo nessa função,
       // já mostramos quem seria puxado automaticamente do revezamento.
       const expected=previstoFor(v,role);
-      if(expected)return previstoSlotHtml(expected,role);
+      // Ativada sem o condutor fixo: mostra quem vai da fila; o que não chegou fica na faixa do card.
+      if(expected&&!(role==='driver'&&activatedWithoutDriver(v)))return previstoSlotHtml(expected,role);
       if(!o&&statusInfo(v).key==='base'&&isAnapolisVehicle(v)&&!vehicleType(v).includes('MOTO')&&['driver','tech','nurse','doctor'].includes(role)){
         const next=dispatchCandidateForVehicleRole(v,role,used);
         if(next){used.add(next.profissional_id);return rotationPreviewSlotHtml(next,role)}
       }
+      if(!o&&isAnapolisVehicle(v)&&requiredDispatchRoles(v).includes(role))return missingSlotHtml(role);
       return namedMemberSlotHtml(null,roleLabel(role));
     });
     slots=slots.filter(Boolean);
@@ -1375,10 +1511,9 @@ function crewGridHtml(v,options={}){
   if(!slots.length) slots=[memberSlotHtml(null)];
   const cls=slots.length===1?'one':slots.length===2?'two':'';
   const comp=crewCompleteness(v,mem);
-  const label=o?'EQUIPE DA OCORRÊNCIA':comp.label;
-  const state=o?'complete':comp.state;
+  // Em Anápolis a situação já está na etiqueta do topo do card.
   return '<div class="crew-grid '+cls+'">'+slots.join('')+'</div>'+
-    (o||options.hideReadiness?'':'<div class="crew-setup '+state+'"><b>'+label+'</b></div>');
+    (o||isAnapolisVehicle(v)?'':'<div class="crew-setup '+comp.state+'"><b>'+comp.label+'</b></div>');
 }
 /* Desfecho da ocorrência reutiliza o destino persistido no banco. */
 const VICTIM_DESTINATION_OPTIONS=['UPA','UPA PED','HOSPITAL MUNICIPAL','SANTA CASA','ALFREDO ABRAAO','HEANA','HEG','TRANSPORTADO POR TERCEIROS','RECUSA','NÃO ENCONTRADO','QTA'];
@@ -1397,9 +1532,9 @@ function victimDestinationControlsHtml(o,v){
   }))return '';
   const recorded=!!String(o.destino||'').trim();
   return '<div class="victim-destination-card '+(recorded?'recorded':'pending')+'">'+
-    '<div class="victim-destination-result"><span>DESTINO DA VÍTIMA</span><strong>'+esc(victimDestinationDisplay(o.destino))+'</strong></div>'+
+    '<div class="victim-destination-result"><span>DESTINO</span><strong>'+esc(victimDestinationDisplay(o.destino))+'</strong></div>'+
     (isOperator()?'<button type="button" class="victim-destination-btn" data-act="victim-destination" data-o="'+esc(o.id)+'">'+
-      (recorded?'✎ EDITAR DESTINO':'✎ INFORMAR DESTINO')+'</button>':'')+
+      (recorded?'✎ EDITAR':'INFORMAR DESTINO')+'</button>':'')+
   '</div>';
 }
 // Destino em botões (06/12): um clique já grava; OUTROS abre o campo para digitar.
@@ -1447,7 +1582,9 @@ function openVictimDestination(occId){
   openModal('victimDestinationModal');
 }
 async function saveVictimDestination(...args){
-  return offline.userAction('Registrar destino da vítima',()=>saveVictimDestinationLocal(...args));
+  const result=await withUndo('destination',selectedVictimOccurrenceId,()=>offline.userAction('Registrar destino da vítima',()=>saveVictimDestinationLocal(...args)));
+  await settleNoDriver().catch(error=>alert(error.message||error)); // destino QTA também libera a equipe
+  return result;
 }
 async function saveVictimDestinationLocal(){
   if(!isOperator()||!selectedVictimOccurrenceId)return;
@@ -1506,32 +1643,58 @@ async function loadOccurrenceConfirmations(ids){
   try{
     const r=await remoteSupabase.from('confirmacoes')
       .select('id,ocorrencia_id,profissional_id,nome_snapshot,status,enviado_em,confirmado_em,teste')
-      .in('ocorrencia_id',ids).eq('canal','telegram');
+      .in('ocorrencia_id',ids).in('canal',['telegram','radio']);
     if(!r.error)occurrenceConfirmations=r.data||[];
   }catch(e){console.warn('confirmações do Telegram',e)}
 }
 const telegramSending=new Set();
 function telegramConfirmationsHtml(o){
+  // v66: uma linha por profissional. Só pisca enquanto a equipe está a caminho.
+  if(norm(o.status)!=='EM OCORRENCIA')return '';
   const rows=occurrenceConfirmations.filter(c=>c.ocorrencia_id===o.id&&norm(c.status)!=='RETIRADO');
-  // v59: sem registro de envio, o card avisa e oferece enviar de novo.
-  if(!rows.length){
-    if(norm(o.status)!=='EM OCORRENCIA')return '';
-    if(telegramSending.has(o.id))return '<div class="occ-telegram"><span class="tg-label">📱 CIENTE</span><span class="tg-chip wait">enviando aos celulares…</span></div>';
-    return '<div class="occ-telegram"><span class="tg-label">📱 CIENTE</span><span class="tg-chip fail">acionamento não enviado</span>'+
-      (isOperator()?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'">ENVIAR AGORA</button>':'')+'</div>';
-  }
-  const late=c=>!c.confirmado_em&&Date.now()-Date.parse(c.enviado_em||0)>120000;
-  const mins=c=>Math.max(0,Math.floor((Date.now()-Date.parse(c.enviado_em||0))/60000));
-  const chip=c=>{
-    const st=norm(c.status);
-    const icon=c.confirmado_em?'✅ '+fmtTime(c.confirmado_em):st==='SEM TELEGRAM'?'⚠️ sem Telegram':st==='ERRO'?'⚠️ não recebeu':st==='SEM ADMIN'?'falta o administrador':late(c)?'⏳ '+mins(c)+' min':'⏳';
-    const cls=c.confirmado_em?'ok':(st==='ENVIADO'||st==='ENVIANDO')?(late(c)?'late':'wait'):'fail';
-    return '<span class="tg-chip '+cls+'" title="'+esc(c.status||'')+'">'+esc(c.nome_snapshot||'—')+' '+icon+'</span>';
-  };
+  const crew=occurrenceMembers(o.id);
+  if(!crew.length)return '';
+  const op=isOperator(),sending=telegramSending.has(o.id),quiet=!!o.chegada_qth_em;
+  const people=crew.map(m=>{
+    const c=rows.find(x=>x.profissional_id===m.profissional_id),st=norm(c?.status||'');
+    const name=displayName(m.profissionais)||m.nome_snapshot||c?.nome_snapshot||'—';
+    const state=c?.confirmado_em?'ok':['ENVIADO','ENVIANDO'].includes(st)?'wait':sending?'sending':'radio';
+    return {m,c,st,name,state};
+  });
   const test=rows.some(c=>c.teste)?'<span class="tg-test">TESTE</span>':'';
-  const resend=isOperator()&&norm(o.status)==='EM OCORRENCIA'&&rows.some(c=>!c.confirmado_em&&(norm(c.status)==='ERRO'||late(c)))
-    ?(telegramSending.has(o.id)?'<span class="tg-chip wait">reenviando…</span>':'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'" data-tg-reenviar="1">REENVIAR</button>'):'';
-  return '<div class="occ-telegram" aria-label="Confirmação pelo Telegram"><span class="tg-label">📱 CIENTE</span>'+test+rows.map(chip).join('')+resend+'</div>';
+  if(people.every(x=>x.state==='ok'))
+    return '<div class="occ-aware all-ok" aria-label="Ciência da equipe"><b>EQUIPE CIENTE ✓</b>'+test+'<span>'+people.map(x=>esc(x.name)+' '+fmtTime(x.c.confirmado_em)).join(' • ')+'</span></div>';
+  const line=x=>{
+    if(x.state==='ok')return '<div class="aware-row ok"><b>'+esc(x.name)+'</b><span>✓ CIENTE '+fmtTime(x.c.confirmado_em)+'</span></div>';
+    if(x.state==='sending')return '<div class="aware-row wait"><b>'+esc(x.name)+'</b><span>ENVIANDO…</span></div>';
+    const since=x.state==='wait'?Date.parse(x.c.enviado_em||'')||Date.now():0;
+    const text=x.state==='wait'?'<span data-aware-since="'+since+'">'+awareWaitText(since)+'</span>'
+      :'<span>'+(x.st==='ERRO'?'NÃO RECEBEU':x.st==='SEM TELEGRAM'||x.st==='SEM ADMIN'?'SEM TELEGRAM':'NÃO ENVIADO')+' • AVISAR POR RÁDIO</span>';
+    return '<div class="aware-row '+x.state+(x.state==='wait'&&Date.now()-since>180000?' late':'')+'"><b>'+esc(x.name)+'</b>'+text+
+      (op&&x.m.profissional_id?'<button type="button" class="aware-mark" data-aware-mark="'+esc(x.m.profissional_id)+'" data-o="'+esc(o.id)+'" aria-label="Marcar '+esc(x.name)+' como ciente">MARCAR CIENTE</button>':'')+'</div>';
+  };
+  const retry=people.some(x=>x.st==='ERRO'||(x.state==='wait'&&Date.now()-Date.parse(x.c.enviado_em||0)>120000));
+  const resend=op&&!sending?(!rows.length?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'">ENVIAR AGORA</button>'
+    :retry?'<button type="button" class="tg-resend-btn" data-tg-send="'+esc(o.id)+'" data-tg-reenviar="1">REENVIAR</button>':''):'';
+  return '<div class="occ-aware'+(quiet?' quiet':'')+'" aria-label="Ciência da equipe"><div class="aware-head"><b>CIÊNCIA DA EQUIPE</b>'+test+resend+'</div>'+people.map(line).join('')+'</div>';
+}
+function awareWaitText(since){
+  const min=Math.max(0,Math.floor((Date.now()-since)/60000));
+  return '⏳ AGUARDANDO'+(min?' há '+min+' min':'');
+}
+// Ciência dada pelo rádio: fica registrada na mesma tabela, com canal "radio".
+async function markAwareByRadio(occurrenceId,proId){
+  if(!isOperator())return;
+  const m=occurrenceMembers(occurrenceId).find(x=>x.profissional_id===proId),now=new Date().toISOString();
+  if(!m)return;
+  const c=occurrenceConfirmations.find(x=>x.ocorrencia_id===occurrenceId&&x.profissional_id===proId);
+  const patch={status:'CIENTE',confirmado_em:now,observacao:'Ciência dada pelo rádio'};
+  const r=c?await remoteSupabase.from('confirmacoes').update(patch).eq('id',c.id)
+    :await remoteSupabase.from('confirmacoes').insert({...patch,ocorrencia_id:occurrenceId,profissional_id:proId,funcao:m.funcao,canal:'radio',enviado_em:now,
+      nome_snapshot:displayName(m.profissionais)||m.nome_snapshot,viatura_snapshot:m.viatura_snapshot||null});
+  if(r.error)return alert('Não foi possível marcar ciente: '+r.error.message);
+  await loadOccurrenceConfirmations([...new Set([...occurrences,...externalActiveOccurrences].map(o=>o.id))]);
+  renderAll();announceChange();
 }
 async function notifyCrewTelegram(occurrenceId,extra={}){
   // v59: a ocorrência pode ainda estar sendo gravada quando o envio começa
@@ -1569,6 +1732,12 @@ async function notifyQtaTelegram(occurrenceId){
   }catch(e){console.warn('Aviso de QTA pelo Telegram',e);}
 }
 document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-aware-mark]');
+  if(!b||b.disabled)return;
+  e.preventDefault();e.stopPropagation();b.disabled=true;
+  markAwareByRadio(b.dataset.o,b.dataset.awareMark).catch(error=>alert(error.message||error)).finally(()=>{b.disabled=false;});
+},true);
+document.addEventListener('click',e=>{
   const b=e.target.closest('[data-tg-send]');
   if(!b)return;
   e.preventDefault();e.stopPropagation();
@@ -1578,6 +1747,10 @@ document.addEventListener('click',e=>{
 // Enquanto alguém não deu CIENTE, confere a cada 15 s (consulta leve).
 setInterval(async()=>{
   if(!session||document.visibilityState!=='visible')return;
+  document.querySelectorAll('[data-aware-since]').forEach(el=>{
+    const since=Number(el.dataset.awareSince);el.textContent=awareWaitText(since);
+    el.closest('.aware-row')?.classList.toggle('late',Date.now()-since>180000);
+  });
   const pending=occurrenceConfirmations.some(c=>!c.confirmado_em&&['ENVIADO','ENVIANDO'].includes(norm(c.status))&&Date.now()-Date.parse(c.enviado_em||0)<3600000);
   if(!pending)return;
   const before=JSON.stringify(occurrenceConfirmations.map(c=>[c.id,c.confirmado_em,c.status]));
@@ -1588,19 +1761,22 @@ setInterval(async()=>{
 function occurrenceInfoHtml(v,o){
  if(!o)return '';
  const st=statusInfo(v).key,qth=!!o.chegada_qth_em,missing=o.qth_nao_informado===true;
- // Card menor (06/12): só os horários que já existem, numa linha, sem a data.
- const time=(label,value)=>value?'<div class="occ-time-chip"><span>'+label+'</span><b>'+fmtTime(value)+'</b></div>':'';
- return '<div class="occ-identity-line"><span class="occ-number">Nº '+esc(o.numero||'—')+'</span><strong class="occ-nature">'+esc(o.natureza||'Natureza não informada')+'</strong></div>'+
-  '<div class="card-occurrence-body">'+
-  '<div class="occ-timeline compact">'+time('Saída',o.saida_em||o.acionada_em)+time('No QTH',o.chegada_qth_em)+(qth?'<div class="occ-time-chip"><span>Até QTH</span><b>'+fmtMinutes(qthElapsedMinutes(o))+'</b></div>':'')+time('Retorno',o.inicio_retorno_em)+'</div>'+
-  '<div class="occ-address">'+esc([o.bairro,o.endereco].filter(Boolean).join(' · '))+'</div>'+
+ const step=(label,value,note='')=>'<div class="occ-step'+(value?' done':'')+'"><span>'+label+'</span><b>'+(value||'—')+'</b>'+(note?'<small>'+note+'</small>':'')+'</div>';
+ const elapsed=qth?qthElapsedMinutes(o):null;
+ const address=[o.bairro,o.endereco].filter(Boolean).join(' · ');
+ return '<div class="occ-body">'+
+  '<div class="occ-identity-line"><span class="occ-number">Nº '+esc(o.numero||'—')+'</span><strong class="occ-nature">'+esc(o.natureza||'Natureza não informada')+'</strong></div>'+
+  (address?'<div class="occ-address">'+esc(address)+'</div>':'')+
+  '<div class="occ-steps">'+step('SAÍDA',fmtTime(o.saida_em||o.acionada_em))+
+    step('NO QTH',qth?fmtTime(o.chegada_qth_em):missing?'NÃO INF.':'',elapsed===null?'':fmtMinutes(elapsed))+
+    step('RETORNO',o.inicio_retorno_em?fmtTime(o.inicio_retorno_em):'')+'</div>'+
   telegramConfirmationsHtml(o)+
-  '<div class="card-care-actions">'+
-  // O horário da chegada já aparece no quadro "Chegada QTH" (pedido do Leonardo, 05/12).
-  (st==='occurrence'&&!qth?'<button type="button" class="qth-btn" data-act="qth" data-o="'+esc(o.id)+'">CHEGADA AO QTH</button>':'')+
-  victimDestinationControlsHtml(o,v)+'</div>'+
-  // v63: antes do QTH o principal é CHEGADA AO QTH; depois (ou QTH não informado) é RETORNAR.
-  (st==='occurrence'&&(qth||missing)?'<button type="button" class="return-btn card-return-action" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">RETORNAR À BASE</button>':'')+'</div>';
+  victimDestinationControlsHtml(o,v)+
+  // Antes do QTH o principal é CHEGADA AO QTH; depois (ou QTH não informado) é RETORNAR.
+  (st==='occurrence'&&!qth&&!missing?'<button type="button" class="qth-btn occ-main-btn" data-act="qth" data-o="'+esc(o.id)+'">CHEGADA AO QTH</button>':'')+
+  (st==='occurrence'&&(qth||missing)?'<button type="button" class="return-btn occ-main-btn" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">RETORNAR À BASE</button>':'')+
+  (st==='returning'?'<button type="button" class="arrive-btn occ-main-btn" data-act="arrive" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">CHEGADA À BASE</button>':'')+
+ '</div>';
 }
 // v63: ações raras do cartão da viatura num só lugar (⋯ Mais).
 function cardMoreMenuHtml(v,o){
@@ -1614,13 +1790,16 @@ function cardMoreMenuHtml(v,o){
       items.push('<button type="button" class="qta-btn" data-act="qta" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">QTA / cancelar</button>');
       items.push('<button type="button" data-act="return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Retornar à base</button>');
     }
-    if(st==='returning')items.push('<button type="button" data-act="undo-return" data-o="'+esc(o.id)+'" data-v="'+esc(v.id)+'">Corrigir retorno</button>');
+    if(missing&&st==='occurrence')items.push('<button type="button" data-act="qth" data-o="'+esc(o.id)+'">Registrar chegada ao QTH</button>');
+    const last=lastOccurrenceStep(o);
+    if(last)items.unshift('<button type="button" class="undo-step" data-undo-step="'+last+'" data-o="'+esc(o.id)+'">↶ DESFAZER: '+esc(OCC_STEP_LABEL[last])+'</button>');
     items.push('<button type="button" data-summary-occ-edit="'+esc(o.id)+'">Editar ocorrência</button>');
   }
   if(ownShift)items.push('<button type="button" data-summary-team-edit="'+esc(v.id)+'">Equipe</button>');
+  if(!o&&st==='base'&&activatedWithoutDriver(v)&&missingFixedDriver(v))items.push('<button type="button" data-deactivate-no-driver="'+esc(v.id)+'">Voltar para baixada</button>');
   const strip=!o?statusStripHtml(v):'';
   if(!items.length&&!strip)return '';
-  return '<details class="card-more" data-fold-key="more-'+esc(v.id)+'"><summary>⋯ Mais</summary><div class="card-more-menu">'+items.join('')+
+  return '<details class="card-more" data-fold-key="more-'+esc(v.id)+'"><summary>··· Mais</summary><div class="card-more-menu">'+items.join('')+
     (strip?'<div class="card-more-label">Situação</div>'+strip:'')+'</div></details>';
 }
 
@@ -1638,67 +1817,54 @@ function statusStripHtml(v){
     btn('noStretcher','S/MACA')+
   '</div>';
 }
-function vehicleCardHtml(v,options={}){
-  const rosterOnly=options.rosterOnly===true;
-  const st=statusInfo(v),o=activeOccurrence(v);
-  const readiness=crewCompleteness(v);const badgeLabel=st.key==='base'?(readiness.state==='complete'?'QRV · APTA':readiness.state==='empty'?'NA BASE · SEM EQUIPE':'NA BASE · PARCIAL'):st.label;
-  let primary='';
-  if(st.key==='base'&&isOpenShift(currentPlantao)) primary='<button class="dispatch-btn" data-act="dispatch" data-v="'+v.id+'">ACIONAR VIATURA</button>';
-  if(st.key==='returning'){
-    primary='<div class="occurrence-main-actions">'+
-      '<button class="arrive-btn" data-act="arrive" data-o="'+(o?.id||'')+'" data-v="'+v.id+'">CHEGADA À BASE</button>'+
-
-      '</div>';
+function vehicleCardHtml(v){
+  const st=statusInfo(v),o=activeOccurrence(v),an=isAnapolisVehicle(v),moto=vehicleType(v).includes('MOTO');
+  const readiness=crewCompleteness(v),open=isOpenShift(currentPlantao);
+  let badgeLabel=st.label,badgeCls='';
+  if(st.key==='base'){
+    const missing=an&&!moto?missingDispatchRoles(v):[];
+    if(readiness.state==='complete')badgeLabel='QRV · APTA';
+    else{
+      badgeCls=' is-missing';
+      badgeLabel=moto?'SEM MOTOLÂNCIA':missing.length&&missing.length<requiredDispatchRoles(v).length?'NA BASE · SEM '+missing.map(r=>ROLE_SHORT[r]).join(' E '):
+        readiness.state==='empty'||missing.length?'NA BASE · SEM EQUIPE':'NA BASE · PARCIAL';
+    }
   }
+  const late=missingFixedDriver(v);
+  let primary='';
+  if(st.key==='base'&&open)primary='<button class="dispatch-btn" data-act="dispatch" data-v="'+v.id+'">ACIONAR VIATURA</button>';
+  if(st.key==='noDriver'&&open&&isOperator())primary='<button type="button" class="activate-btn" data-activate-no-driver="'+esc(v.id)+'">ATIVAR MESMO ASSIM</button>';
   // USA com cor própria para não confundir com USB (06/12).
   const kind=vehicleType(v).includes('USA')?' kind-usa':'';
-  return '<article class="vehicle-card '+st.cls+' readiness-'+readiness.state+kind+(rosterOnly?' roster-only-card':'')+'" data-team-card data-v="'+v.id+'">'+
+  return '<article class="vehicle-card '+st.cls+' readiness-'+readiness.state+kind+(an?'':' is-regional')+'" data-team-card data-v="'+v.id+'">'+
     (st.key==='occurrence'
-      ? '<div class="vehicle-giroflex" aria-hidden="true"><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span><span class="giroflex-led red"></span></div>'
+      ? '<div class="vehicle-giroflex" aria-hidden="true">'+'<span class="giroflex-led red"></span>'.repeat(6)+'</div>'
       : '')+
-    '<div class="vehicle-top"><div><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&isOpenShift(currentPlantao)?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><div class="vehicle-subhint">'+(rosterOnly?'':st.key==='occurrence'?'EQUIPE EMPENHADA • CLIQUE PARA EDITAR':'CLIQUE PARA EMPENHAR / EDITAR EQUIPE')+'</div></div><span class="status-badge">'+badgeLabel+'</span></div>'+
+    '<div class="vehicle-top"><div class="vehicle-name">'+esc(v.nome||v.codigo)+(isOperator()&&open?' <button type="button" class="vehicle-name-edit" data-edit-vehicle-name="'+esc(v.id)+'" aria-label="Editar viatura substituta de '+esc(v.nome_original||v.nome||v.codigo)+'" title="Informar viatura substituta">✎</button>':'')+'</div><span class="status-badge'+badgeCls+'">'+esc(badgeLabel)+'</span></div>'+
     (isDaVezVehicle(v)?'<div class="da-vez-badge">★ DA VEZ — TRANSFERÊNCIA</div>':'')+
-
-
-    crewGridHtml(v,{hideReadiness:rosterOnly})+
-    (rosterOnly?vehicleUnassignHtml(v):'')+
-    (rosterOnly
-      ?(isOperator()?'<div class="regional-card-btns"><button type="button" class="regional-roster-edit" data-regional-team="'+esc(v.id)+'">'+(crewRowsForCard(v).length?'EDITAR EQUIPE':'ESCALAR')+'</button>'+
-          '<button type="button" class="regional-wa-open" data-regional-import="'+esc(v.id)+'">COLAR DO WHATSAPP</button></div>':'')
-      :occurrenceInfoHtml(v,o)+(primary?'<div style="margin-top:6px">'+primary+'</div>':'')+cardMoreMenuHtml(v,o))+
+    (late&&activatedWithoutDriver(v)?'<div class="no-driver-strip"><span><b>SEM CONDUTOR FIXO • REVEZAMENTO</b>'+esc(priorityPersonName(late))+' não chegou</span>'+
+      (isOperator()&&open?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(late.id)+'">✓ CHEGOU</button>':'')+'</div>':'')+
+    crewGridHtml(v)+
+    occurrenceInfoHtml(v,o)+(primary?'<div class="card-primary">'+primary+'</div>':'')+cardMoreMenuHtml(v,o)+
   '</article>';
 }
-function operationalGroup(title,subtitle,cls,list,extra=''){
-  const body=list.length?list.map(vehicleCardHtml).join(''):'<div class="vehicle-group-empty">Nenhuma viatura nesta linha.</div>';
-  return '<div class="vehicle-operational-group '+cls+' '+extra+'">'+
-    '<div class="vehicle-group-head"><div><b>'+esc(title)+'</b><span>'+esc(subtitle)+'</span></div><em>'+list.length+' viatura'+(list.length===1?'':'s')+'</em></div>'+
-    '<div class="vehicle-row '+cls+'-row">'+body+'</div></div>';
+function operationalGroup(title,cls,list){
+  return '<div class="vehicle-operational-group lane-'+cls+'">'+
+    '<div class="vehicle-group-head"><b>'+esc(title)+'</b><em>'+list.length+'</em></div>'+
+    '<div class="vehicle-row lane-row">'+list.map(v=>vehicleCardHtml(v)).join('')+'</div></div>';
 }
 function renderFleet(){
-  const all=vehicles.filter(isAnapolisVehicle);
-  const detached=['asepsis','mechanical','noCrew','noStretcher'];
-  const priority={occurrence:0,returning:1,base:2};
-  const byStatus=list=>list.sort((a,b)=>(priority[statusInfo(a).key]??3)-(priority[statusInfo(b).key]??3));
-  const stays=v=>vehicleType(v).includes('MOTO') || !detached.includes(statusInfo(v).key);
-  const moto=byStatus(all.filter(v=>vehicleType(v).includes('MOTO')));
-  const usa=byStatus(all.filter(v=>vehicleType(v).includes('USA')&&!vehicleType(v).includes('USB')&&stays(v)));
-  const usb=byStatus(all.filter(v=>vehicleType(v).includes('USB')&&stays(v)));
-  const lane=(key,title,subtitle,cls,predicate=null)=>{
-    const list=all.filter(v=>!vehicleType(v).includes('MOTO')&&statusInfo(v).key===key&&(!predicate||predicate(v)))
-      .sort((a,b)=>(vehicleType(a).includes('USA')?1:2)-(vehicleType(b).includes('USA')?1:2)||String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}));
-    return list.length?operationalGroup(title,subtitle,cls,list,'dynamic-status-lane'):'';
-  };
-  const isUSA=v=>vehicleType(v).includes('USA')&&!vehicleType(v).includes('USB');
-  const isUSB=v=>vehicleType(v).includes('USB');
-  $('#vehicles').innerHTML=
-    operationalGroup('MOTOLÂNCIA','Resposta rápida • Anápolis','moto',moto)+
-    operationalGroup('USA','Unidades de Suporte Avançado • Ocorrência, retorno e QRV','usa',usa)+
-    operationalGroup('USB','Unidades de Suporte Básico • Ocorrência, retorno e QRV','usb',usb)+
-    lane('occurrence','OUTRAS VIATURAS EM OCORRÊNCIA','Outras unidades empenhadas','occurrence occurrence-other',v=>!isUSA(v)&&!isUSB(v))+
-    lane('asepsis','ASSEPSIA','Viaturas temporariamente retiradas da linha','asepsis')+
-    lane('mechanical','BAIXADAS — PANE','Viaturas indisponíveis por pane / manutenção','mechanical')+
-    lane('noCrew','BAIXADAS — FALTA DE EQUIPE','Viaturas indisponíveis por recurso humano','noCrew')+
-    lane('noStretcher','SEM MACA','Viaturas temporariamente indisponíveis por falta de maca','noStretcher');
+  const all=vehicles.filter(isAnapolisVehicle),isMoto=v=>vehicleType(v).includes('MOTO');
+  const rank=v=>vehicleType(v).includes('USA')?1:vehicleType(v).includes('USB')?2:3;
+  const lanes={occurrence:[],returning:[],base:[],out:[]};
+  all.filter(v=>!isMoto(v)).sort((a,b)=>rank(a)-rank(b)||String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}))
+    .forEach(v=>{const key=statusInfo(v).key;(lanes[key]||lanes.out).push(v);});
+  const lane=(title,cls,list)=>list.length?operationalGroup(title,cls,list):'';
+  $('#vehicles').innerHTML=lane('MOTOLÂNCIA','moto',all.filter(isMoto))+
+    lane('EM OCORRÊNCIA','occurrence',lanes.occurrence)+
+    lane('RETORNANDO À BASE','returning',lanes.returning)+
+    lane('NA BASE / QRV','base',lanes.base)+
+    lane('INDISPONÍVEL','out',lanes.out);
   bindVehicleActions($('#vehicles'));
 }
 
@@ -1717,19 +1883,13 @@ function syncRotationCriterionFromPlantao(){
   );
   const value=saved.includes('OCOR')?'occurrences':'baseTime';
   $('#rotationCriterion').value=value;
-  renderRotationRuleHelp();
-}
-function renderRotationRuleHelp(){
-  const crit=currentRotationCriterion();
-  $('#rotationRuleHelp').textContent=crit==='occurrences'
-    ? 'Critério ativo: menor pontuação ponderada de ocorrências. Em empate, passa na frente quem está há mais tempo na base.'
-    : 'Critério padrão: mais tempo disponível na base. Se houver empate, passa na frente quem tem menos ocorrências.';
+  
 }
 async function persistRotationCriterion(...args){
   return offline.userAction('Alterar critério do revezamento',()=>persistRotationCriterionLocal(...args));
 }
 async function persistRotationCriterionLocal(value){
-  renderRotationRuleHelp();
+  
   renderRotation();
   if(!currentPlantao||!isOperator())return;
   const db=rotationCriterionDbValue(value);
@@ -1824,7 +1984,7 @@ async function setDriversPooled(on){
   const text=on
     ?'LIGAR MODO EXTRAORDINÁRIO?\n\nCondutores de USA e USB passam a concorrer em TODAS as viaturas.\n\n'+(plan.length?'Saem do FIXO e vão para o revezamento:\n'+list+'\n\n':'')+'Ao desligar, cada um volta para a sua viatura.\nAlerta se ficarem menos de '+DRIVERS_POOL_MIN+' condutores livres na base.'
     :'DESLIGAR MODO EXTRAORDINÁRIO?\n\n'+(plan.length?'Voltam para a viatura:\n'+list+'\n\n':'')+(held.length?'Em ocorrência (ficam no revezamento por enquanto): '+held.join(', ')+'\n\n':'')+(blocked.length?'Não voltam agora: '+blocked.join(', ')+'\n\n':'')+'Quem já era do revezamento continua no revezamento.';
-  if(!confirm(text))return;
+  if(!await uiAsk(text))return;
   try{
     if(plan.length){const moved=await offline.userAction(on?'Modo extraordinário: condutores no revezamento':'Modo extraordinário: condutores voltam',async()=>{
       for(const {m,v,key} of plan){
@@ -1864,13 +2024,11 @@ function freeDriversAtBase(excludeIds=[]){
 }
 function driversPoolBoxHtml(){
   if(!isOpenShift(currentPlantao))return '';
-  const on=driversPooled();
-  if(!on)return isOperator()?'<div class="drivers-pool-box off"><div><b>CONDUTORES USA + USB JUNTOS</b><small>Modo extraordinário para quando faltar condutor de USB.</small></div><button type="button" data-drivers-pool="1">LIGAR</button></div>':'';
-  const free=freeDriversAtBase().length,low=free<=DRIVERS_POOL_MIN;
-  return '<div class="drivers-pool-box on'+(low?' low':'')+'"><div><b>⚠ MODO EXTRAORDINÁRIO • CONDUTORES USA + USB JUNTOS</b>'+
-    '<small>Todos os condutores em revezamento concorrem em todas as viaturas. Mínimo de '+DRIVERS_POOL_MIN+' livres na base para duas USA em QRV.</small>'+
-    '<strong class="drivers-pool-count">Condutores livres na base: '+free+(low?' — NO LIMITE':'')+'</strong></div>'+
-    (isOperator()?'<button type="button" data-drivers-pool="0">DESLIGAR</button>':'')+'</div>';
+  const on=driversPooled(),free=on?freeDriversAtBase().length:0,low=on&&free<=DRIVERS_POOL_MIN;
+  if(!on&&!isOperator())return '';
+  return (on?'<span class="pool-count'+(low?' low':'')+'">LIVRES NA BASE: '+free+(low?' • LIMITE':'')+'</span>':'')+
+    '<button type="button" class="pool-switch'+(on?' on':'')+'" role="switch" aria-checked="'+on+'" data-drivers-pool="'+(on?0:1)+'"'+(isOperator()?'':' disabled')+
+    ' title="Modo extraordinário: condutores de USA e USB no mesmo revezamento">USA + USB JUNTOS<i aria-hidden="true"></i></button>';
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest?.('[data-drivers-pool]');
@@ -1942,35 +2100,14 @@ function anyExitLabel(m){
   return 'SAÍDA '+earlyExitTimeLabel(m)+' • '+(p.due?'HORÁRIO ATINGIDO':p.cutoff?'MENOS DE 1H':'ALERTA');
 }
 function earlyExitSummaryHtml(){
-  const fixedRows=activeTeamRows().filter(m=>fixedExitInfo(m));
-  const fixedHtml=fixedRows.map(m=>{
-    const st=fixedExitInfo(m),v=vehicleById(m.viatura_id);
-    const note=st.due?'HORÁRIO DE SAÍDA ATINGIDO • providenciar substituto ou desescalar.':
-      st.cutoff?'MENOS DE 1 HORA para sair • atenção ao empenhar '+(v?.nome||'a viatura')+'.':
-      'FIXO • alerta de saída antecipada.';
-    return '<div class="early-exit-summary-line '+(st.cutoff?'warning':'')+'">'+
-      '<div><b>'+esc(priorityPersonName(m))+'</b><small>'+esc(earlyExitTimeLabel(m))+' • '+esc(roleLabel(teamRoleKey(m)))+(v?' • '+esc(v.nome||''):'')+
-      '</small><span>'+esc(note)+'</span></div>'+
-      (isOperator()?'<button type="button" data-schedule-exit="'+esc(m.id)+'">✎ EDITAR</button>':'')+
-    '</div>';
-  }).join('');
-  const scheduled=activeTeamRows().filter(m=>isRotationMember(m)&&earlyExitStatus(m));
-  if(!scheduled.length&&fixedRows.length)return '<section class="early-exit-summary"><div class="early-exit-summary-head">SAÍDAS ANTECIPADAS PROGRAMADAS</div>'+fixedHtml+'</section>';
-  if(!scheduled.length)return '';
-  return '<section class="early-exit-summary"><div class="early-exit-summary-head">SAÍDAS ANTECIPADAS PROGRAMADAS</div>'+
-    scheduled.map(m=>{
-      const st=earlyExitStatus(m);
-      const urgent=st.cutoff;
-      const note=st.due?'HORÁRIO DE SAÍDA ATINGIDO • conferir retorno e retirar da escala.':
-        st.cutoff?'ÚLTIMA HORA • fora de novas sugestões de revezamento.':
-        'Prioridade moderada • '+st.completed+' de '+st.goal+' atendimentos da meta.';
-      return '<div class="early-exit-summary-line '+(urgent?'warning':'')+'">'+
-        '<div><b>'+esc(priorityPersonName(m))+'</b><small>'+esc(earlyExitTimeLabel(m))+' • '+esc(roleLabel(teamRoleKey(m)))+
-        '</small><span>'+esc(note)+'</span></div>'+
-        (isOperator()?'<button type="button" data-schedule-exit="'+esc(m.id)+'">✎ EDITAR</button>':'')+
-      '</div>';
-    }).join('')+fixedHtml+
-    '<p class="early-exit-summary-note">A saída é programada, não automática. Se houver ocorrência em andamento, o operador deve acompanhar e decidir o encerramento com segurança.</p></section>';
+  const rows=activeTeamRows().filter(m=>earlyExitStatus(m)||fixedExitInfo(m))
+    .sort((a,b)=>Date.parse(a.saida_prevista_em)-Date.parse(b.saida_prevista_em));
+  if(!rows.length)return '';
+  return '<section class="exit-strip" aria-label="Saídas programadas"><b class="exit-strip-title">⏱ SAÍDAS</b>'+rows.map(m=>{
+    const st=earlyExitStatus(m)||fixedExitInfo(m),v=isRotationMember(m)?null:vehicleById(m.viatura_id);
+    return '<div class="exit-strip-row'+(st.due?' due':st.cutoff?' soon':'')+'"><b>'+esc(earlyExitTimeLabel(m))+'</b><span>'+esc(priorityPersonName(m))+' • '+esc(v?.nome||'REVEZAMENTO')+(st.due?' • ATINGIDO':'')+'</span>'+
+      (isOperator()?'<button type="button" data-schedule-exit="'+esc(m.id)+'">EDITAR</button>':'')+'</div>';
+  }).join('')+'</section>';
 }
 function earlyExitIsoForShift(time){
   if(!currentPlantao||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new Error('Informe um horário válido.');
@@ -1989,51 +2126,48 @@ function earlyExitIsoForShift(time){
 function openEarlyExitModal(teamId){
   if(!isOperator())return;
   const m=activeTeamRows().find(row=>row.id===teamId);
-  if(!m||!['driver','tech','nurse'].includes(teamRoleKey(m))){
+  if(!m||!['driver','tech','nurse','moto'].includes(teamRoleKey(m))){
     return alert('A saída antecipada pode ser programada para condutores, técnicos e enfermeiros.');
   }
   const fixed=!isRotationMember(m);
   selectedEarlyExitMemberId=m.id;
+  $('#earlyExitTitle').textContent='SAÍDA ANTECIPADA • '+priorityPersonName(m)+' • '+(fixed?(vehicleById(m.viatura_id)?.nome||m.viatura_snapshot||'FIXO'):'REVEZAMENTO');
   $('#earlyExitModal')?.classList.toggle('fixed-exit',fixed);
-  const kicker=$('#earlyExitModal .dialog-kicker');
-  if(kicker)kicker.textContent=fixed?'FIXO • ALERTA DE SAÍDA ANTECIPADA':'REVEZAMENTO • SAÍDA ANTECIPADA';
-  const expl=$('#earlyExitModal .early-exit-explainer');
-  if(expl)expl.textContent=fixed?'Profissional FIXO na viatura: serve só como alerta. Não muda fila nem prioridade. Uma hora antes, o sistema avisa ao empenhar a viatura; no horário, aparece HORÁRIO ATINGIDO.':
-    'Prioridade leve e temporária, sem colocar o profissional sempre em primeiro. A quantidade de ocorrências é uma meta, não uma garantia. Uma hora antes da saída, ele deixa de ser sugerido para novos acionamentos.';
-  $('#earlyExitProfessional').textContent=priorityPersonName(m)+' • '+roleLabel(teamRoleKey(m))+
-    ' • '+(fixed?'FIXO '+(vehicleById(m.viatura_id)?.nome||''):(m.grupo_revezamento||'REVEZAMENTO'));
   const existing=earlyExitStatus(m)||fixedExitInfo(m);
   $('#earlyExitTime').value=existing?earlyExitTimeLabel(m):'';
   $('#earlyExitExtra').value=existing&&existing.goal>0?String(existing.goal):'2';
   $('#earlyExitRemoveBtn').classList.toggle('hidden',!existing);
+  renderEarlyExitHours();
   updateEarlyExitPreview();
   openModal('earlyExitModal');
+  setTimeout(()=>$('#earlyExitTime').focus(),40);
+}
+// v66: horas cheias que ainda faltam neste plantão, num toque.
+function renderEarlyExitHours(){
+  const box=$('#earlyExitHours');if(!box||!currentPlantao)return;
+  const ctx={date:currentPlantao.data_plantao,turno:currentPlantao.turno};
+  const end=shiftExpectedEnd(ctx).getTime(),start=Math.max(Date.now(),shiftExpectedStart(ctx).getTime());
+  const hours=[];
+  for(let t=Math.floor(start/3600000)*3600000+3600000;t<end&&hours.length<12;t+=3600000)
+    hours.push(new Date(t).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}));
+  box.innerHTML=hours.map(h=>'<button type="button" data-exit-hour="'+h+'">'+h+'</button>').join('');
+  box.querySelectorAll('[data-exit-hour]').forEach(b=>b.onclick=()=>{$('#earlyExitTime').value=b.dataset.exitHour;updateEarlyExitPreview();$('#earlyExitSaveBtn').focus();});
 }
 function updateEarlyExitPreview(){
   const m=activeTeamRows().find(x=>x.id===selectedEarlyExitMemberId);
   if(!m)return;
   const time=$('#earlyExitTime').value;
-  const target=Number($('#earlyExitExtra').value||2);
-  let note='Escolha um horário para calcular a última hora de revezamento.';
-  if(!isRotationMember(m)){
-    note='Escolha o horário em que ele precisa sair.';
-    if(time){try{const iso=earlyExitIsoForShift(time);const c=new Date(new Date(iso).getTime()-EARLY_EXIT_CUTOFF_MINUTES*60000);
-      note='Alerta ao empenhar a viatura a partir de '+c.toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'})+'. Não muda fila nem prioridade.';}catch(e){note=e.message||String(e)}}
-    $('#earlyExitPreview').textContent=note;return;
-  }
-  if(time){
-    try{
-      const iso=earlyExitIsoForShift(time);
-      const cutoff=new Date(new Date(iso).getTime()-EARLY_EXIT_CUTOFF_MINUTES*60000);
-      note='Último horário de indicação: '+cutoff.toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'})+
-        '. Meta de até '+target+' ocorrência(s) adicionais após o registro, sem garantia de cumprimento.';
-      if(cutoff.getTime()<=Date.now())note+=' A última hora já começou: nenhuma prioridade extra será aplicada.';
-    }catch(e){note=e.message||String(e)}
-  }
-  $('#earlyExitPreview').textContent=note;
+  let problem='';
+  if(time){try{earlyExitIsoForShift(time);}catch(e){problem=e.message||String(e);}}
+  $('#earlyExitPreview').textContent=problem;
+  $('#earlyExitPreview').classList.toggle('hidden',!problem);
+  $('#earlyExitSaveBtn').disabled=!time||!!problem;
+  $$('#earlyExitHours [data-exit-hour]').forEach(b=>b.classList.toggle('active',b.dataset.exitHour===time));
 }
 async function saveEarlyExit(...args){
-  return offline.userAction('Programar saída antecipada',()=>saveEarlyExitLocal(...args));
+  const r=await offline.userAction('Programar saída antecipada',()=>saveEarlyExitLocal(...args));
+  if($('#team')?.classList.contains('active')&&scaleRows.length)renderExpressDrivers();
+  return r;
 }
 async function saveEarlyExitLocal(){
   if(!canEditOpenShift()||!currentPlantao||!selectedEarlyExitMemberId)return;
@@ -2054,7 +2188,7 @@ async function saveEarlyExitLocal(){
   const target=Number($('#earlyExitExtra').value);
   if(![1,2].includes(target))return alert('Escolha uma meta de 1 ou 2 atendimentos.');
   const nowCutoff=new Date(iso).getTime()-EARLY_EXIT_CUTOFF_MINUTES*60000<=Date.now();
-  if(nowCutoff&&!confirm('Este profissional já está na última hora antes da saída. Ele não receberá prioridade extra nem será sugerido para novos acionamentos. Deseja registrar mesmo assim?'))return;
+  if(nowCutoff&&!await uiConfirm('Este profissional já está na última hora antes da saída. Ele não receberá prioridade extra nem será sugerido para novos acionamentos. Deseja registrar mesmo assim?'))return;
   const button=$('#earlyExitSaveBtn');button.disabled=true;
   try{
     const {data,error}=await supabase.from('equipe_plantao').update({
@@ -2071,12 +2205,14 @@ async function saveEarlyExitLocal(){
   finally{button.disabled=false}
 }
 async function removeEarlyExit(...args){
-  return offline.userAction('Cancelar saída antecipada',()=>removeEarlyExitLocal(...args));
+  const r=await offline.userAction('Cancelar saída antecipada',()=>removeEarlyExitLocal(...args));
+  if($('#team')?.classList.contains('active')&&scaleRows.length)renderExpressDrivers();
+  return r;
 }
 async function removeEarlyExitLocal(){
   if(!canEditOpenShift()||!currentPlantao||!selectedEarlyExitMemberId)return;
   const m=activeTeamRows().find(x=>x.id===selectedEarlyExitMemberId);
-  if(!m||!confirm('Cancelar a saída antecipada de '+priorityPersonName(m)+'? Ele voltará à prioridade normal do revezamento.'))return;
+  if(!m||!await uiConfirm('Cancelar a saída antecipada de '+priorityPersonName(m)+'? Ele voltará à prioridade normal do revezamento.'))return;
   const button=$('#earlyExitRemoveBtn');button.disabled=true;
   try{
     const {data,error}=await supabase.from('equipe_plantao').update({
@@ -2567,8 +2703,8 @@ function availableUsbTeams(){
     return String(a.v.nome||a.v.codigo).localeCompare(String(b.v.nome||b.v.codigo),'pt-BR',{numeric:true});
   });
 }
-function rotationMembersForDisplay(role,type){
-  return activeTeamRows().filter(m=>
+function rotationMembersForDisplay(role,type,rows=activeTeamRows()){
+  return rows.filter(m=>
     isRotationMember(m)&&
     (teamRoleKey(m)===role||(role==='tech'&&type==='USB'&&teamRoleKey(m)==='nurse'&&
       norm(m.grupo_revezamento).includes('USB_TECNICO')))&&
@@ -2586,43 +2722,30 @@ function rotationWaitMetrics(base,count,score=count,rest=0){
     (rest>0?' · DESCANSO '+rest+' min':'')+'</small>';
 }
 function compactRotationQueue(role,type,label){
-  const members=rotationMembersForDisplay(role,type);
-  if(!members.length)return '';
+  const members=rotationMembersForDisplay(role,type),late=rotationMembersForDisplay(role,type,previstoRows());
+  if(!members.length&&!late.length)return '';
   // A ordenação permanece a mesma usada para escolher profissionais no despacho.
   const available=priorityPeopleForRole(role,type,{rotationOnly:true})
     .filter(m=>isRotationMember(m));
+  const busy=members.filter(m=>!available.includes(m));
   const group=type+'_'+(role==='driver'?'DRIVER':role==='tech'?'TECH':'NURSE');
   const hasManual=available.some(m=>manualRankMember(m,role,type)!==null);
-  const initial=available.length>0&&available.every(m=>
-    personOccurrenceCount(m)===0&&!m.ultimo_retorno_em);
   const roleClass=role==='driver'?'role-driver':role==='nurse'?'role-nurse':'role-tech';
-  const roleTag=role==='driver'?'CONDUTORES':role==='nurse'?'ENFERMEIROS':'TÉCNICOS / ENFERMEIROS';
-  let html='<div class="rotation-people-card '+roleClass+'">'+
-    '<div class="rotation-role-band"><span>'+roleTag+'</span><em>'+type+'</em></div>'+
-    '<div class="rotation-people-head"><b>'+esc(label)+' EM REVEZAMENTO</b>'+
-    '<small>'+available.length+' disponível(is)'+(hasManual?' • ORDEM MANUAL':initial?' • ORDEM DE ESCALA':'')+'</small>'+
-    (isOperator()&&available.length>1?'<button type="button" class="manual-order-btn" data-manual-order="'+group+'">↕ PERSONALIZAR FILA</button>':'')+
-    '</div>';
-  if(available.length){
-    html+='<div class="rotation-person-next">'+
-      '<span class="rotation-next-tag">PRÓXIMO DA VEZ</span>'+
-      '<strong>'+esc(priorityPersonName(available[0]))+'</strong>'+
-      rotationWaitMetrics(personBaseMinutes(available[0],type),personOccurrenceCount(available[0]),personWeightedCount(available[0]),personEffortRestMinutes(available[0]))+
-      (isLateJoiner(available[0])?'<small class="late-joiner-note">entrou no meio do plantão — vai primeiro</small>':'')+
-      (earlyExitStatus(available[0])?'<small class="early-exit-queue-note">'+esc(earlyExitStatusLabel(available[0]))+'</small>':'')+
-      (isOperator()?'<button type="button" class="early-exit-mini" data-schedule-exit="'+esc(available[0].id)+'">SAÍDA</button>':'')+'</div>';
-    if(available.length>1){
-      html+='<div class="rotation-person-order">'+available.slice(1).map((m,i)=>
-        '<div class="rotation-person-row"><span>'+(i+2)+'.</span><div class="rotation-wait-person"><b>'+
-        esc(priorityPersonName(m))+'</b>'+rotationWaitMetrics(personBaseMinutes(m,type),personOccurrenceCount(m),personWeightedCount(m),personEffortRestMinutes(m))+(isLateJoiner(m)?'<small class="late-joiner-note">entrou no meio do plantão</small>':'')+'</div>'+
-        (earlyExitStatus(m)?'<small class="early-exit-queue-note">'+esc(earlyExitStatusLabel(m))+'</small>':'')+
-        (isOperator()?'<button type="button" class="early-exit-mini" data-schedule-exit="'+esc(m.id)+'">SAÍDA</button>':'')+
-        '</div>').join('')+'</div>';
-    }
-  }else{
-    html+='<p class="rotation-person-unavailable">Profissionais em revezamento, mas nenhum disponível na base agora.</p>';
-  }
-  return html+'</div>';
+  const metrics=m=>rotationWaitMetrics(personBaseMinutes(m,type),personOccurrenceCount(m),personWeightedCount(m),personEffortRestMinutes(m))+
+    (isLateJoiner(m)?'<small class="late-joiner-note">ENTROU AGORA</small>':'')+
+    (earlyExitStatus(m)?'<small class="early-exit-queue-note">'+esc(earlyExitStatusLabel(m))+'</small>':'');
+  const exit=m=>isOperator()?'<button type="button" class="early-exit-mini" data-schedule-exit="'+esc(m.id)+'">'+(earlyExitStatus(m)?'SAÍDA '+esc(earlyExitTimeLabel(m)):'SAÍDA')+'</button>':'';
+  return '<div class="rotation-people-card '+roleClass+'">'+
+    '<div class="rotation-role-band"><span>'+esc(label.toUpperCase())+'</span><em>'+available.length+(available.length===1?' livre':' livres')+(hasManual?' • ordem manual':'')+'</em>'+
+    (isOperator()&&available.length>1?'<button type="button" class="manual-order-btn" data-manual-order="'+group+'" aria-label="Personalizar a fila de '+esc(label)+'">↕ ORDEM</button>':'')+'</div>'+
+    (available.length?'<div class="rotation-person-next"><span class="rotation-next-tag">DA VEZ</span><strong>'+esc(priorityPersonName(available[0]))+'</strong>'+metrics(available[0])+exit(available[0])+'</div>'
+      :'<p class="rotation-none-free">SEM '+(ROLE_SHORT[role]||'PROFISSIONAL')+' LIVRE</p>')+
+    '<div class="rotation-person-order">'+
+      available.slice(1).map((m,i)=>'<div class="rotation-person-row"><span>'+(i+2)+'.</span><div class="rotation-wait-person"><b>'+esc(priorityPersonName(m))+'</b>'+metrics(m)+'</div>'+exit(m)+'</div>').join('')+
+      busy.map(m=>'<div class="rotation-person-row is-busy"><span>–</span><div class="rotation-wait-person"><b>'+esc(priorityPersonName(m))+'</b></div><em>'+(memberIsBusy(m)?'EM OCORRÊNCIA':earlyExitStatus(m)?'SAÍDA '+esc(earlyExitTimeLabel(m)):'INDISPONÍVEL')+'</em></div>').join('')+
+      late.map(m=>'<div class="rotation-person-row is-late"><span>–</span><div class="rotation-wait-person"><b>'+esc(priorityPersonName(m))+'</b><small class="crew-late-tag">AINDA NÃO CHEGOU</small></div>'+
+        (isOperator()?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">✓ CHEGOU</button>':'')+'</div>').join('')+
+    '</div></div>';
 }
 function nextVehicleRotationCard(type,hasRotation){
   const list=type==='USA'?availableUsaTeams():availableUsbTeams();
@@ -2632,7 +2755,7 @@ function nextVehicleRotationCard(type,hasRotation){
   let html='<div class="rotation-next-vehicle'+(type==='USB'&&first?' rotation-usb-next-active':'')+'">';
   if(!first){
     return html+'<span class="rotation-vehicle-label">PRÓXIMA '+type+'</span>'+
-      '<p class="rotation-vehicle-empty">Nenhuma '+type+' apta para empenho na base neste momento.</p></div>';
+      '<p class="rotation-vehicle-empty">NENHUMA '+type+' APTA NA BASE</p></div>';
   }
 
   const prefix=first.v.nome||first.v.codigo;
@@ -2689,7 +2812,6 @@ function usbPairedRotationPanel(pairs){
   const ordered=[...available,...pairs.filter(pair=>!available.includes(pair))];
   return '<section class="rotation-panel-group rotation-panel-usb">'+
     '<div class="rotation-panel-heading"><b>USB</b><span>DUPLAS FIXAS</span></div>'+
-    '<p class="rotation-person-only-note">Escolha uma USB em QRV no pátio ao acionar a dupla.</p>'+
     '<div class="rotation-people-card">'+ordered.map((pair,index)=>
       '<div class="rotation-person-row"><div class="rotation-wait-person"><b>'+
       esc(priorityPersonName(pair.driver))+' / '+esc(priorityPersonName(pair.tech))+'</b>'+
@@ -2734,19 +2856,11 @@ function bindRotationPanelToggles(root){
 }
 function rotationPanelWrap(type,hasRotation,content){
   const open=rotationPanelOpen(type,hasRotation);
-  const sub=type==='USA'?'Condutores e enfermeiros':'Condutores e técnicos / enfermeiros';
   return '<details id="'+type.toLowerCase()+'RotationDetails" data-rotation-panel="'+type+'" data-has-rotation="'+(hasRotation?'1':'0')+'" class="rotation-panel-group rotation-panel-'+type.toLowerCase()+' rotation-panel-collapsible'+(hasRotation?' has-rotation':' no-rotation')+'"'+(open?' open':'')+'>'+
-    '<summary class="rotation-panel-heading rotation-panel-toggle">'+
-      '<div class="rotation-panel-toggle-label"><b class="rotation-type-chip">'+type+'</b><small>'+sub+'</small></div>'+
-      '<div class="rotation-panel-toggle-actions">'+
-        '<span>'+(hasRotation?'ESCALA COM REVEZAMENTO':'EQUIPE FIXA — SEM REVEZAMENTO')+'</span>'+
-        '<strong class="rotation-toggle-verb rotation-toggle-show">ABRIR</strong>'+
-        '<strong class="rotation-toggle-verb rotation-toggle-hide">RECOLHER</strong>'+
-        '<i class="rotation-toggle-chevron" aria-hidden="true"></i>'+
-      '</div>'+
-    '</summary>'+
-    '<div class="rotation-panel-content">'+content+'</div>'+
-  '</details>';
+    '<summary class="rotation-panel-heading rotation-panel-toggle"><b class="rotation-type-chip">'+type+'</b>'+
+      '<span class="rotation-mode-tag">'+(hasRotation?'EM REVEZAMENTO':'EQUIPE FIXA')+'</span>'+
+      '<strong class="rotation-toggle-verb rotation-toggle-show">ABRIR</strong><strong class="rotation-toggle-verb rotation-toggle-hide">RECOLHER</strong>'+
+    '</summary><div class="rotation-panel-content">'+content+'</div></details>';
 }
 function bindUsaRotationToggle(root){
   const details=root.querySelector('#usaRotationDetails:not([data-rotation-panel])');
@@ -2769,7 +2883,7 @@ function rotationPanelGroup(type){
     ? [['driver','Condutores'],['nurse','Enfermeiros']]
     : [['driver','Condutores'],['tech','Técnicos / Enfermeiros']];
   const queues=roles.map(([role,title])=>compactRotationQueue(role,type,title));
-  const hasRotation=roles.some(([role])=>rotationMembersForDisplay(role,type).length>0);
+  const hasRotation=roles.some(([role])=>rotationMembersForDisplay(role,type).length+rotationMembersForDisplay(role,type,previstoRows()).length>0);
   // Somente em equipes mistas, esclarece quais funções foram salvas como
   // fixas e por isso não devem aparecer na fila compartilhada.
   const fixedRoleNotes=hasRotation?roles.filter(([role])=>rotationMembersForDisplay(role,type).length===0)
@@ -2778,18 +2892,14 @@ function rotationPanelGroup(type){
         const v=vehicleById(m.viatura_id);
         return !isRotationMember(m)&&teamRoleKey(m)===role&&v&&isAnapolisVehicle(v)&&vehicleType(v).includes(type);
       });
-      return fixed.length?esc(title)+': '+fixed.length+' fixo(s) — não entram no revezamento':'';
+      return fixed.length?'<span class="rotation-fixed-tag">'+esc(title.toUpperCase())+' • '+fixed.length+(fixed.length===1?' FIXO':' FIXOS')+'</span>':'';
     }).filter(Boolean):[];
   const fixedTeams=type==='USA'?availableUsaTeams():availableUsbTeams();
-  const hasPeopleQueues=queues.some(Boolean);
   // USA só aparece com guarnição fixa completa. USB aparece com pelo
   // menos um técnico/enfermeiro ou condutor fixo, seguido das filas individuais.
   const content=
-    (fixedRoleNotes.length?'<p class="rotation-mode-clarity">'+fixedRoleNotes.join(' • ')+'</p>':'')+
+    (fixedRoleNotes.length?'<div class="rotation-fixed-tags">'+fixedRoleNotes.join('')+'</div>':'')+
     (fixedTeams.length?nextVehicleRotationCard(type,hasRotation):'')+
-    (hasPeopleQueues&&!fixedTeams.length?
-      '<p class="rotation-person-only-note">FILA POR PROFISSIONAL • Sem viatura fixa da vez. '+
-      'Selecione a viatura disponível no acionamento e confira os nomes sugeridos abaixo.</p>':'')+
     queues.join('');
   return rotationPanelWrap(type,hasRotation,content);
 }
@@ -2802,7 +2912,6 @@ function renderRotation(){
   // Renderiza USA e USB independentemente: um erro numa das filas jamais
   // deve apagar a outra, nem deixar o quadro operacional inteiro vazio.
   try{
-    renderRotationRuleHelp();
     const sections=['USA','USB'].map(type=>{
       try{return rotationPanelGroup(type)}
       catch(e){
@@ -2819,8 +2928,9 @@ function renderRotation(){
     let exitSummary='';
     try{exitSummary=earlyExitSummaryHtml()}
     catch(e){console.error('Falha no resumo de saída antecipada',e)}
-    root.innerHTML=driversPoolBoxHtml()+exitSummary+
-      (!hasAnyRotation?'<p class="rotation-no-revezamento">Sem revezamento de profissionais neste plantão. Viaturas só aparecem na fila quando têm equipe fixa completa.</p>':'')+
+    const pool=$('#poolSwitchBox');if(pool)pool.innerHTML=driversPoolBoxHtml();
+    root.innerHTML=exitSummary+
+      (!hasAnyRotation?'<p class="rotation-no-revezamento">SEM REVEZAMENTO NESTE PLANTÃO</p>':'')+
       sections.join('');
     bindEarlyExitButtons(root);
     bindManualQueueButtons(root);
@@ -3320,7 +3430,7 @@ $('#baseDaySendScale')?.addEventListener('click',async e=>{
   const btn=e.currentTarget;
   const medicos=$('#baseDayDoctors').value.replace(/\s+/g,' ').trim();
   if(!medicos)return alert('Informe o(s) médico(s) regulador(es).');
-  if(!confirm('Enviar a escala da Central para os grupos das bases?'))return;
+  if(!await uiAsk('Enviar a escala da Central para os grupos das bases?'))return;
   const reenvio=!!currentPlantao.escala_bases_enviada_em;
   const r=await callBasesEquipe({acao:'enviar_escala',plantao_id:currentPlantao.id,medicos,atualizada:reenvio},btn,'Escala enviada às bases');
   if(r&&currentPlantao){
@@ -3331,28 +3441,19 @@ $('#baseDaySendScale')?.addEventListener('click',async e=>{
 });
 
 function destinationCard(o){
-  const v=vehicleById(o.viatura_id);
-  const qth=qthElapsedMinutes(o);
-  const finalized=norm(o.status)==='FINALIZADA';
-  return '<article class="destination-card destination-record">'+
-    '<div class="destination-record-top"><div><strong>OC. '+esc(o.numero||'—')+'</strong>'+
-      '<span>'+esc(v?.nome||o.viatura_snapshot||'Sem viatura')+'</span></div>'+
-      '<span class="destination-record-status '+(finalized?'complete':'pending')+'">'+esc(o.status||'—')+'</span></div>'+
-    '<div class="destination-record-body">'+
-      '<div><small>DESTINO / RESULTADO DA VÍTIMA</small><strong>'+esc(victimDestinationDisplay(o.destino))+'</strong></div>'+
-      '<div><small>NATUREZA / BAIRRO</small><span>'+esc([o.natureza,o.bairro].filter(Boolean).join(' • ')||'Não informado')+'</span></div>'+
-      '<div><small>EQUIPE QUE ATENDEU</small><span>'+esc(occurrenceCrewText(o)||'Não registrada')+'</span></div>'+
-    '</div>'+
-    '<div class="destination-record-bottom"><span>Saída: <b>'+fmtTime(o.saida_em||o.acionada_em)+
-      '</b></span><span>Até QTH: <b>'+esc(o.qth_nao_informado?'Não informado':fmtMinutes(qth))+'</b></span></div>'+
-    (isOperator()?'<div class="destination-actions"><button class="edit" data-edit-occ="'+o.id+'">EDITAR</button>'+
-      '<button class="delete" data-delete-occ="'+o.id+'">EXCLUIR</button></div>':'')+
+  const v=vehicleById(o.viatura_id),dest=String(o.destino||'').trim(),qth=qthElapsedMinutes(o);
+  const st=norm(o.status),live=['EM OCORRENCIA','RETORNANDO'].includes(st);
+  return '<article class="dest-row'+(live?' is-live':'')+'">'+
+    '<div class="dest-id"><b>'+esc(v?.nome||o.viatura_snapshot||'SEM VIATURA')+'</b><span>Nº '+esc(o.numero||'—')+'</span></div>'+
+    '<div class="dest-where'+(dest?'':' is-missing')+'"><small>DESTINO</small><b>'+esc(dest?victimDestinationDisplay(dest):'SEM DESTINO')+'</b></div>'+
+    '<div class="dest-what"><b>'+esc(o.natureza||'Natureza não informada')+'</b><span>'+esc([o.bairro,occurrenceCrewText(o)].filter(x=>x&&x!=='—').join(' • '))+'</span></div>'+
+    '<div class="dest-when"><span>SAÍDA <b>'+fmtTime(o.saida_em||o.acionada_em)+'</b></span><span>QTH <b>'+esc(o.qth_nao_informado?'NÃO INF.':fmtMinutes(qth))+'</b></span></div>'+
+    '<span class="dest-status '+(live?'live':st==='QTA'?'qta':'done')+'">'+esc(live&&st!=='RETORNANDO'?'EM OCORRÊNCIA':o.status||'—')+'</span>'+
+    (isOperator()?'<div class="dest-actions"><button type="button" data-edit-occ="'+esc(o.id)+'">EDITAR</button>'+
+      '<button type="button" class="delete" data-delete-occ="'+esc(o.id)+'">EXCLUIR</button></div>':'')+
   '</article>';
 }
 function renderDestinations(){
-  // v64c: quadro escondido pela interface atual — não montar a cada recarga.
-  const grid=document.querySelector('.ops-information-grid');
-  if(grid&&getComputedStyle(grid).display==='none')return;
   const active=occurrences.filter(o=>norm(o.status)!=='CANCELADA');
   const anIds=new Set(vehicles.filter(isAnapolisVehicle).map(v=>v.id));
   const isAnOccurrence=o=>o.viatura_id&&(anIds.has(o.viatura_id)||
@@ -3362,13 +3463,17 @@ function renderDestinations(){
   const un=active.filter(o=>!o.viatura_id);
   const make=list=>list.length?[...list].sort((a,b)=>
     String(b.acionada_em||b.criado_em||'').localeCompare(String(a.acionada_em||a.criado_em||'')))
-    .map(destinationCard).join(''):'<div class="priority-empty">Nenhum registro neste grupo.</div>';
+    .map(destinationCard).join(''):'<div class="priority-empty">Nenhuma ocorrência.</div>';
+  const open=active.filter(o=>!String(o.destino||'').trim()).length;
+  const total=active.length+(active.length===1?' ocorrência':' ocorrências')+(open?' • '+open+' sem destino':'');
+  $('#destSummary').textContent=total;
+  $('#destShortcutCount').textContent=active.length||'';
   $('#destAnapolis').innerHTML=make(an);
   $('#destRegional').innerHTML=make(rg);
   $('#destUnassigned').innerHTML=make(un);
-  $('#destAnapolisCount').textContent=an.length+' registro(s)';
-  $('#destRegionalCount').textContent=rg.length+' registro(s)';
-  $('#destUnassignedCount').textContent=un.length+' registro(s)';
+  $('#destAnapolisCount').textContent=an.length;
+  $('#destRegionalCount').textContent=rg.length;
+  $('#destUnassignedCount').textContent=un.length;
   $('#destUnassignedWrap').classList.toggle('hidden',!un.length);
   bindOccurrenceActions($('#base'));
 }
@@ -3386,7 +3491,60 @@ function searchMatches(p,q){
   const text=teamSearchText(p);
   if(text.includes(query))return true;
   const words=text.split(/\s+/).filter(Boolean);
-  return query.split(/\s+/).filter(Boolean).every(t=>words.some(w=>w.startsWith(t)||(t.length>=4&&w.includes(t))));
+  if(query.split(/\s+/).filter(Boolean).every(t=>words.some(w=>w.startsWith(t)||(t.length>=4&&w.includes(t)))))return true;
+  return personScore(p,query)>0;
+}
+/* v66: busca de pessoas tolerante a erro de digitação, com as melhores sugestões primeiro.
+   Nota por palavra: igual 100, começo 80, dentro 55, parecida 45/35. Todas as palavras precisam bater. */
+function personScore(p,q){
+  const words=t=>norm(t).replace(/[^A-Z0-9 ]+/g,' ').split(/\s+/).filter(Boolean);
+  const qs=words(q).filter(w=>!['DE','DA','DO','DOS','DAS','E'].includes(w));
+  if(!qs.length)return 0;
+  const shown=words(p.nome_exibicao||p.nome_de_guerra||firstTwoNames(p.nome_completo)),
+    all=[...new Set([...shown,...words(p.nome_completo),...words(p.nome_de_guerra),...(p.nomes_anteriores||[]).flatMap(words)])];
+  let total=0;
+  for(const w of qs){
+    let best=0;
+    for(const n of all){
+      let s=0;
+      if(n===w)s=100;
+      else if(n.startsWith(w))s=80;
+      else if(w.length>=3&&n.includes(w))s=55;
+      else if(w.length>=4&&n.length>=3){
+        const max=w.length>=7?2:1;
+        const d=Math.min(kmEdit(w,n,max),n.length>w.length?kmEdit(w,n.slice(0,w.length),max):99);
+        if(d<=max)s=55-d*10;
+      }
+      if(s&&shown.includes(n))s+=6;
+      if(s&&(n===shown[0]||n===all[shown.length]))s+=8;
+      best=Math.max(best,s);
+    }
+    if(!best)return 0;
+    total+=best;
+  }
+  const phrase=words(q).join(' ');
+  return total/qs.length+(shown.join(' ').startsWith(phrase)?15:words(p.nome_completo).join(' ').startsWith(phrase)?12:0);
+}
+function rankPeople(list,q,bonus=()=>0){
+  return list.map(p=>[p,(personScore(p,q)||1)+bonus(p)])
+    .sort((a,b)=>b[1]-a[1]||displayName(a[0]).localeCompare(displayName(b[0]),'pt-BR')).map(x=>x[0]);
+}
+// Primeira sugestão já marcada: Enter escolhe, ↑↓ mudam.
+function markFirstSuggestion(box){box.querySelectorAll('button').forEach(b=>b.classList.remove('is-kbd'));box.querySelector('.autocomplete-result')?.classList.add('is-kbd');}
+// Campo vazio não abre painel de nomes.
+function hideSuggestions(box){if(!box)return;box.classList.remove('show');box.innerHTML='';}
+// Se nada foi achado, recarrega o cadastro uma vez (lista local vazia/incompleta) e refaz a busca.
+const emptySearchRetry={busy:false,at:0};
+function retryEmptySearch(box,rerun){
+  if(emptySearchRetry.busy||Date.now()-emptySearchRetry.at<5000)return false;
+  emptySearchRetry.busy=true;emptySearchRetry.at=Date.now();
+  box.innerHTML='<div class="autocomplete-empty">Buscando no cadastro…</div>';box.classList.add('show');
+  const old=professionals;professionals=[];
+  ensureProfessionals().catch(e=>console.warn('Falha ao recarregar profissionais',e)).finally(()=>{
+    if(!professionals.length)professionals=old;
+    emptySearchRetry.busy=false;rerun();
+  });
+  return true;
 }
 function renderTeamSearch(q){
   const box=$('#teamSearchResults');
@@ -3632,9 +3790,16 @@ function renderRegionalQuickScale(){
     if(!groups.has(base))groups.set(base,[]);
     groups.get(base).push(v);
   });
-  root.innerHTML=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],'pt-BR')).flatMap(([base,list])=>list.map(v=>
-    '<div class="regional-quick-base"><h3>'+esc(base)+'</h3><div class="regional-quick-unit">'+vehicleCardHtml(v,{rosterOnly:true})+'</div></div>'
-  )).join('')||'<div class="priority-empty">Nenhuma viatura de base descentralizada cadastrada.</div>';
+  const open=isOpenShift(currentPlantao)&&teamLoaded;
+  root.innerHTML=regionalNearestNeighborOrder([...groups.entries()]).map(({baseName,list})=>{
+    list.sort((a,b)=>(vehicleType(a).includes('USA')?1:2)-(vehicleType(b).includes('USA')?1:2)||String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}));
+    const ready=list.filter(v=>regionalScaleState(v)==='complete').length,ok=ready===list.length;
+    return '<section class="rs-city'+(list.length===1?' is-single':'')+(ok?' is-ok':open?' needs-crew':'')+'"><div class="rs-city-head"><h3>'+esc(baseName)+'</h3>'+
+      '<span>'+ready+'/'+list.length+(ok?(list.length===1?' COMPLETA':' COMPLETAS'):' ESCALADA'+(list.length===1?'':'S'))+'</span></div>'+
+      '<div class="rs-city-cards">'+list.map(regionalScaleCardHtml).join('')+'</div></section>';
+  }).join('')||'<div class="priority-empty">Nenhuma viatura de base descentralizada cadastrada.</div>';
+  const count=$('#regionalQuickCount'),done=reg.filter(v=>regionalScaleState(v)==='complete').length;
+  if(count){count.textContent=done===reg.length?reg.length+' COMPLETAS ✓':(reg.length-done)+' SEM EQUIPE COMPLETA';count.classList.toggle('is-alert',open&&done<reg.length);count.classList.toggle('is-ok',done===reg.length);}
   bindUnassignButtons(root);
   root.querySelectorAll('[data-regional-team]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.regionalTeam));
   root.querySelectorAll('[data-regional-import]').forEach(b=>b.onclick=async()=>{
@@ -3744,6 +3909,8 @@ function bindVehicleActions(root){
       if(o&&o.plantao_id!==currentPlantao?.id)return;
       if(o&&['EM OCORRENCIA','RETORNANDO'].includes(norm(o.status))){
         openOccurrenceCrewCorrection(o.id);
+      }else if(isOperator()&&v&&!isAnapolisVehicle(v)){
+        openTeamModal(v.id);
       }else if(isOperator()){
         // v59: a equipe é montada só na aba MONTAR OU ALTERAR EQUIPE DO DIA.
         // Sem equipe/parcial: vai direto. Completa: mostra só "Alterar equipe".
@@ -3759,7 +3926,7 @@ function bindVehicleActions(root){
   root.querySelectorAll('[data-act="victim-destination"]').forEach(b=>b.onclick=()=>openVictimDestination(b.dataset.o));
   root.querySelectorAll('[data-act="qta"]').forEach(b=>b.onclick=async()=>actionFailed(await setOccurrenceQta(b.dataset.o,b.dataset.v)));
   root.querySelectorAll('[data-act="return"]').forEach(b=>b.onclick=async()=>actionFailed(await setReturning(b.dataset.o,b.dataset.v)));
-  root.querySelectorAll('[data-act="undo-return"]').forEach(b=>b.onclick=()=>undoReturning(b));
+  root.querySelectorAll('[data-undo-step]').forEach(b=>b.onclick=()=>undoStepFromMenu(b.dataset.undoStep,b.dataset.o));
   root.querySelectorAll('[data-act="arrive"]').forEach(b=>b.onclick=()=>openEffortArrivalModal(b.dataset.o,b.dataset.v));
   root.querySelectorAll('[data-act="edit-team"]').forEach(b=>b.onclick=()=>openOccurrenceCrewCorrection(b.dataset.o||activeOccurrence(vehicleById(b.dataset.v))?.id));
   root.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>setVehicleStatus(b.dataset.v,b.dataset.status));
@@ -4038,9 +4205,9 @@ function canTakeField(p,key){return ['driver','moto'].includes(key)||allowedForF
 function techInNurseSlot(p,key){
   return key==='nurse'&&!!p&&!allowedForField(p,'nurse')&&hasProfessionalFunction(p,'Técnico de Enfermagem');
 }
-function confirmTechInNurseSlot(p,key){
+async function confirmTechInNurseSlot(p,key){
   if(!techInNurseSlot(p,key))return true;
-  return confirm(displayName(p)+' é TÉCNICA(O) DE ENFERMAGEM, não enfermeira(o).\n\nContinuar mesmo assim e escalar na vaga de ENFERMEIRO?');
+  return uiAsk(displayName(p)+' é TÉCNICA(O) DE ENFERMAGEM, não enfermeira(o).\n\nContinuar mesmo assim e escalar na vaga de ENFERMEIRO?');
 }
 // Pessoal de base descentralizada (06/12): etiqueta na lista e ordem pela base
 // que está sendo escalada (descentralizada = eles primeiro; Anápolis = depois).
@@ -4064,13 +4231,13 @@ function sortByEscalationBase(list){
   };
   return list.map((p,i)=>[p,i]).sort((a,b)=>rank(a[0])-rank(b[0])||a[1]-b[1]).map(x=>x[0]);
 }
-function searchForField(key,match,limit=15){
-  const found=sortByEscalationBase(professionals.filter(match));
-  if(!['driver','moto','nurse'].includes(key))return found.filter(p=>allowedForField(p,key)).slice(0,limit);
-  const first=found.filter(p=>allowedForField(p,key));
-  const all=[...first,...found.filter(p=>!first.includes(p)&&canTakeField(p,key))];
-  // Na vaga de enfermeiro as enfermeiras vêm sempre antes das técnicas.
-  return (key==='nurse'?all:sortByEscalationBase(all)).slice(0,limit);
+function searchForField(key,match,limit=15,q=''){
+  const found=sortByEscalationBase(professionals.filter(p=>match(p)&&canTakeField(p,key)));
+  const order=new Map(found.map((p,i)=>[p.id,i]));
+  // Nome digitado manda; função do cadastro e base desempatam. Na vaga de
+  // enfermeiro as enfermeiras vêm sempre antes das técnicas.
+  return rankPeople(found,q,p=>(allowedForField(p,key)?(key==='nurse'?1000:30):0)+
+    (key==='moto'&&hasProfessionalFunction(p,'Motolância')?20:0)-order.get(p.id)/1000).slice(0,limit);
 }
 function currentByRole(vId,key){
   return activeTeamRows().find(m=>m.viatura_id===vId && (teamRoleKey(m)===key || (key==='tech'&&teamRoleKey(m)==='nurse'))) || null;
@@ -4200,9 +4367,10 @@ function showAutocomplete(box,list,key,input,hidden){
     ? list.map(p=>'<button type="button" class="autocomplete-result" data-prof="'+p.id+'"><b>'+esc(professionalLabel(p,key))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.funcao_sistema||'')+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional encontrado. Use o botão CADASTRAR acima para incluir este nome.</div>';
   box.classList.add('show');
-  box.querySelectorAll('[data-prof]').forEach(b=>b.onclick=()=>{
+  if(list.length)markFirstSuggestion(box);
+  box.querySelectorAll('[data-prof]').forEach(b=>b.onclick=async()=>{
     const p=professionals.find(x=>x.id===b.dataset.prof);
-    if(!confirmTechInNurseSlot(p,key))return;
+    if(!await confirmTechInNurseSlot(p,key))return;
     input.value=professionalLabel(p,key);
     hidden.value=p.id;
     hidden.dispatchEvent(new Event('change',{bubbles:true}));
@@ -4213,7 +4381,9 @@ function quickAutocomplete(key,preserveSelection=false){
   const cfg=quickCfg()[key],input=$(cfg.input),hidden=$(cfg.hidden),box=$(cfg.results),q=norm(input.value);
   const role=effectiveQuickRole(key);
   if(!preserveSelection){hidden.value='';updateQuickSelectionState(key);}
-  const list=searchForField(role,p=>searchMatches(p,q));
+  if(!q)return hideSuggestions(box);
+  const list=searchForField(role,p=>searchMatches(p,q),15,q);
+  if(!list.length&&retryEmptySearch(box,()=>{if(document.activeElement===input)quickAutocomplete(key,preserveSelection);}))return;
   showAutocomplete(box,list,role,input,hidden);
 }
 function bindQuickInputs(){
@@ -4229,8 +4399,6 @@ function bindQuickInputs(){
     if(!input.dataset.bound){
       input.dataset.bound='1';
       input.addEventListener('input',()=>quickAutocomplete(key));
-      input.addEventListener('pointerdown',()=>{if(!$(cfg.hidden).value)quickAutocomplete(key,true);});
-      if(['tech','nurse','doctor'].includes(key))input.addEventListener('focus',()=>{if(!$(cfg.hidden).value)quickAutocomplete(key,true);});
       $(cfg.hidden).addEventListener('change',()=>updateQuickSelectionState(key));
       input.addEventListener('keydown',e=>{if(e.key==='Escape')$(cfg.results).classList.remove('show')});
     }
@@ -4333,7 +4501,7 @@ function permutaBadgeHtml(m){
   const c=classifyDriverRow(m,scale);
   if(c.state==='permuta')return '<small class="crew-permuta-badge">⇄ permuta de '+esc(professionalNameById(c.scaleRow.profissional_id)||c.scaleRow.nome_referencia||'')+'</small>';
   if(c.state==='extra')return '<small class="crew-permuta-badge is-extra">extra / reforço</small>';
-  if(c.state==='decide'&&canEditQuiet())return '<button type="button" class="crew-permuta-badge is-pending" data-permuta-review="1">⚠ permuta ou extra? resolver na escala</button>';
+  if(c.state==='decide'&&canEditQuiet())return '<button type="button" class="crew-permuta-badge is-pending" data-permuta-review="1">PERMUTA OU EXTRA?</button>';
   return '';
 }
 // Condutores de Anápolis fora da escala de hoje que ainda pedem decisão (v59).
@@ -4372,7 +4540,7 @@ function teamTargetForVehicle(v){
   if(!v)return $('#expressDriverGrid');
   if(!isAnapolisVehicle(v)){
     const card=document.querySelector('#regionalQuickScaleGrid [data-v="'+v.id+'"]');
-    return card?.closest('.regional-quick-base')||card||null;
+    return card||null;
   }
   return document.querySelector('#expressDriverGrid [data-exp-vehicle="'+v.id+'"]')||
     document.querySelector('#expressPendingDrivers [data-exp-pending-vehicle="'+v.id+'"]')||
@@ -4381,8 +4549,8 @@ function teamTargetForVehicle(v){
 async function goToTeamForVehicle(vId,{review=false}={}){
   closeCardTeamMenu();
   if(!isOperator())return;
-  if(openPage('team',{teamView:'edit'})===false)return;
-  if(activeTeamScope()!=='operational'&&showTeamScope('operational')===false)return;
+  if(await openPage('team',{teamView:'edit'})===false)return;
+  if(activeTeamScope()!=='operational'&&await showTeamScope('operational')===false)return;
   const v=vehicleById(vId);
   let target=null;
   for(let i=0;i<50&&!target;i++){
@@ -4505,10 +4673,10 @@ function previstoRows(){
 function previstoFor(v,role){
   return previstoRows().find(m=>m.viatura_id===v.id&&(teamRoleKey(m)===role||(role==='tech'&&teamRoleKey(m)==='nurse')))||null;
 }
-function previstoSlotHtml(m,role){
-  return '<div class="crew-slot has-professional is-previsto"><div class="crew-role">'+esc(roleLabel(role))+'</div><div class="crew-name has-person">'+
-    esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><small class="crew-previsto-note">⏳ ainda não chegou</small>'+
-    (isOperator()&&isOpenShift(currentPlantao)?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">CHEGOU</button>':'')+'</div>';
+function previstoSlotHtml(m,role,label=roleLabel(role)){
+  return '<div class="crew-slot is-late"><div class="crew-role">'+esc(label)+'</div><div class="crew-name">'+
+    esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</div><div class="crew-late-row"><span class="crew-late-tag">NÃO CHEGOU</span>'+
+    (isOperator()&&isOpenShift(currentPlantao)?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">✓ CHEGOU</button>':'')+'</div></div>';
 }
 function renderNotArrivedBar(){
   const anchor=$('#vehicles');
@@ -4517,10 +4685,10 @@ function renderNotArrivedBar(){
   if(!bar){bar=document.createElement('div');bar.id='notArrivedBar';bar.className='not-arrived-bar';anchor.parentNode.insertBefore(bar,anchor);}
   const rows=isOpenShift(currentPlantao)?previstoRows():[];
   bar.hidden=!rows.length;
-  bar.innerHTML=rows.length?'<b>Ainda não chegaram:</b> '+rows.map(m=>
+  bar.innerHTML=rows.length?'<b>NÃO CHEGARAM</b> '+rows.map(m=>
     '<span class="not-arrived-person">'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+' <small>'+esc(roleLabel(teamRoleKey(m)))+' · '+
     esc(m.viatura_id?(vehicleById(m.viatura_id)?.nome||m.viatura_snapshot||''):'revezamento')+'</small>'+
-    (isOperator()?' <button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">CHEGOU</button>':'')+'</span>').join(''):'';
+    (isOperator()?' <button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">✓ CHEGOU</button>':'')+'</span>').join(''):'';
 }
 async function markNotArrived(ids){
   if(!ids.length||!currentPlantao)return;
@@ -4540,7 +4708,7 @@ async function markArrived(rowId){
   if(!row||norm(row.status)!=='PREVISTO'||!canEditOpenShift())return;
   const name=displayName(row.profissionais)||row.nome_snapshot||'O profissional';
   let entrou=new Date().toISOString();
-  if(isRotationMember(row)&&confirm(name+' chegou.\n\nColocar como PRIMEIRO(A) DA FILA do revezamento?\n\nOK = primeiro da fila • Cancelar = entra no fim da fila')){
+  if(isRotationMember(row)&&await uiAsk(name+' chegou.\n\nQual posição na fila do revezamento?',{ok:'PRIMEIRO DA FILA',cancel:'FIM DA FILA'})){
     entrou=currentPlantao?.iniciado_em||entrou;
   }
   await offline.userAction('Registrar chegada de '+name,async()=>{
@@ -4551,6 +4719,7 @@ async function markArrived(rowId){
   markOperationalDirty();
   await loadAll(selectedDate());
   if($('#expressDriverGrid'))await loadExpressScale().catch(()=>{});
+  await settleNoDriver();
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-arrived]');
@@ -4560,7 +4729,7 @@ document.addEventListener('click',e=>{
 },true);
 
 /* v60g: condutor escalado nas USA/USB de Anápolis — "ainda não chegou" e "programar saída" direto no card. */
-document.addEventListener('click',e=>{
+document.addEventListener('click',async e=>{
   const late=e.target.closest('[data-exp-late]'),exit=e.target.closest('[data-exp-exit]');
   if(!late&&!exit)return;
   e.preventDefault();e.stopPropagation();
@@ -4569,7 +4738,7 @@ document.addEventListener('click',e=>{
   if(!row||!canEditOpenShift())return;
   if(memberIsBusy(row))return alert('O condutor está em atendimento. Aguarde o retorno.');
   const name=displayName(row.profissionais)||row.nome_snapshot||'O condutor';
-  if(!confirm(name+' ainda não chegou?\n\nEle sai do revezamento e do empenho até você clicar em CHEGOU.'))return;
+  if(!await uiAsk(name+' ainda não chegou?\n\nEle sai do revezamento e do empenho até você clicar em CHEGOU.'))return;
   markNotArrived([row.profissional_id]).then(()=>{markOperationalDirty();return loadExpressScale?.()}).catch(error=>alert(error.message||error));
 },true);
 // Escala médica do plantão: médicos não ficam fixos em viatura.
@@ -4593,13 +4762,14 @@ function renderDoctorScale(){
 function doctorScaleAutocomplete(){
   const input=$('#doctorScaleSearch'),box=$('#doctorScaleResults');
   const q=norm(input.value);
-  // v60j: igual técnicos/enfermeiros — clicou no campo, a lista já aparece; digitando, filtra.
+  if(!q)return hideSuggestions(box);
   const inScale=new Set(doctorScaleRows().map(m=>m.profissional_id));
-  const list=professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&(!q||searchMatches(p,q)))
-    .sort((a,b)=>displayName(a).localeCompare(displayName(b),'pt-BR')).slice(0,q?12:60);
+  const list=rankPeople(professionals.filter(p=>allowedForField(p,'doctor')&&!inScale.has(p.id)&&searchMatches(p,q)),q).slice(0,12);
+  if(!list.length&&retryEmptySearch(box,doctorScaleAutocomplete))return;
   box.innerHTML=(list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-doctor-add="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+'</small></button>').join(''):
     '<div class="autocomplete-empty">Nenhum médico encontrado.</div>')+'<button type="button" class="autocomplete-result" data-doctor-register="1"><b>+ CADASTRAR MÉDICO</b></button>';
   box.classList.add('show');
+  if(list.length)markFirstSuggestion(box);
 }
 async function addDoctorToScale(proId){
   const p=professionals.find(x=>x.id===proId);
@@ -4622,7 +4792,7 @@ async function addDoctorToScale(proId){
   // O cursor volta para a busca para escalar o próximo médico.
   const again=$('#doctorScaleSearch');
   if(again&&!document.querySelector('.modal.show,dialog[open]')&&(document.activeElement===document.body||document.activeElement===again||!document.activeElement)){
-    again.focus();doctorScaleAutocomplete();
+    again.focus();
   }
 }
 async function updateDoctorRow(rowId,patch,label){
@@ -4638,7 +4808,6 @@ async function updateDoctorRow(rowId,patch,label){
   await loadAll(selectedDate());
 }
 document.addEventListener('input',e=>{if(e.target?.id==='doctorScaleSearch')doctorScaleAutocomplete();});
-document.addEventListener('focusin',e=>{if(e.target?.id==='doctorScaleSearch')doctorScaleAutocomplete();});
 document.addEventListener('click',e=>{
   if(e.target.closest('#doctorScaleSearch,#doctorScaleResults'))return;
   $('#doctorScaleResults')?.classList.remove('show');
@@ -4648,7 +4817,7 @@ document.addEventListener('click',e=>{
   if(!add&&!rm&&!late&&!reg)return;
   e.preventDefault();
   const run=add?addDoctorToScale(add.dataset.doctorAdd)
-    :rm?(confirm('Tirar este médico do plantão?')?updateDoctorRow(rm.dataset.doctorRemove,{status:'INATIVO',saiu_em:new Date().toISOString()},'Tirar médico do plantão'):Promise.resolve())
+    :rm?uiAsk('Tirar este médico do plantão?').then(yes=>yes?updateDoctorRow(rm.dataset.doctorRemove,{status:'INATIVO',saiu_em:new Date().toISOString()},'Tirar médico do plantão'):null)
     :late?updateDoctorRow(late.dataset.doctorLate,{status:'PREVISTO'},'Médico ainda não chegou')
     :Promise.resolve(openQuickRegistration($('#doctorScaleSearch').value,'doctor',null,null));
   run.catch(error=>alert(error.message||error));
@@ -4794,7 +4963,11 @@ async function openTeamModal(vId,opts={}){
     updateQuickSelectionState('driver');
   };
   openModal('teamModal');
-  if(!driverInput.readOnly)setTimeout(()=>driverInput.focus(),30);
+  // Cursor na primeira vaga ainda vazia.
+  setTimeout(()=>{
+    const fields=Object.values(quickCfg()).map(cfg=>$(cfg.input)).filter(i=>i&&!i.readOnly&&i.offsetParent);
+    (fields.find(i=>!i.value)||fields[0])?.focus();
+  },30);
 }
 // v64c: quem está "ainda não chegou" (PREVISTO) num lugar não pode ficar também ATIVO em outro.
 function previstoRowOf(proId){return team.find(m=>norm(m.status)==='PREVISTO'&&m.profissional_id===proId)||null;}
@@ -4848,10 +5021,10 @@ async function assignProfessionalToVehicle(proId,vId,funcao,source='EDICAO_RAPID
   if(elsewhere){
     if(memberIsBusy(elsewhere))throw new Error('Este profissional está em atendimento. Aguarde o retorno para transferir.');
     const oldV=vehicleById(elsewhere.viatura_id);
-    if(!transferApproved&&!confirm(pro.nome_completo+' já está em '+(oldV?.nome||elsewhere.viatura_snapshot||'outra escala')+'.\n\nDeseja transferir para '+v.nome+'?'))return false;
+    if(!transferApproved&&!await uiConfirm(pro.nome_completo+' já está em '+(oldV?.nome||elsewhere.viatura_snapshot||'outra escala')+'.\n\nDeseja transferir para '+v.nome+'?'))return false;
   }
   const prevRow=previstoRowOf(proId);
-  if(prevRow&&!elsewhere&&!transferApproved&&!confirm(pro.nome_completo+' está marcado como "não chegou" na '+
+  if(prevRow&&!elsewhere&&!transferApproved&&!await uiConfirm(pro.nome_completo+' está marcado como "não chegou" na '+
     (vehicleById(prevRow.viatura_id)?.nome||prevRow.viatura_snapshot||'outra posição')+'.\n\nEscalar na '+v.nome+' e tirar de lá?'))return false;
   if(currentSameRole)await deactivateTeamRow(currentSameRole,now);
   await closePrevistoRows(m=>m.profissional_id===proId,now);
@@ -4879,6 +5052,7 @@ async function saveQuickTeam(...args){
   await reviewDriverPermutas();
   // v64: só marca "não chegou" se a equipe foi mesmo gravada.
   if(result===true&&extras.notArrived.length)await markNotArrived(extras.notArrived);
+  await settleNoDriver().catch(error=>alert(error.message||error));
   return result;
 }
 async function saveQuickTeamLocal(){
@@ -4967,7 +5141,7 @@ async function saveQuickTeamLocal(){
         const earlier=activeTeamRows().find(m=>m.profissional_id===pro.id);
         if(earlier&&!isRotationMember(earlier)){
           const otherVehicle=vehicleById(earlier.viatura_id);
-          if(!confirm(displayName(pro)+' está FIXO em '+(otherVehicle?.nome||earlier.viatura_snapshot||'outra viatura')+
+          if(!await uiConfirm(displayName(pro)+' está FIXO em '+(otherVehicle?.nome||earlier.viatura_snapshot||'outra viatura')+
             '.\n\nAo continuar, ele deixará a posição fixa e entrará na fila de revezamento '+type+
             '. Deseja confirmar esta mudança?'))return;
         }
@@ -5095,6 +5269,27 @@ function dispatchCrewOptions(v,role){
 function dispatchRoleName(role){
   return role==='tech'?'TÉCNICO / ENFERMEIRO':roleLabel(role);
 }
+// Por que o fixo desta função não está aqui.
+function dispatchFixedNotes(v,role){
+  const late=previstoFor(v,role);
+  if(late)return ['⌛ '+priorityPersonName(late)+' (fixo) ainda não chegou'];
+  const fixed=vehicleMembers(v).filter(m=>dispatchRoleMatch(m,role,v));
+  const busy=fixed.filter(memberIsBusy);
+  if(busy.length)return busy.map(m=>'🚑 '+priorityPersonName(m)+' (fixo) em ocorrência');
+  if(fixed.length)return [];
+  const here=new Set(activeTeamRows().map(m=>m.profissional_id));
+  const left=team.filter(m=>m.viatura_id===v.id&&m.saiu_em&&!['ATIVO','PREVISTO'].includes(norm(m.status))&&!here.has(m.profissional_id)&&teamRoleKey(m)===role)
+    .sort((a,b)=>Date.parse(b.saiu_em)-Date.parse(a.saiu_em))[0];
+  return left?['⏱ '+priorityPersonName(left)+' (fixo) saiu às '+fmtTime(left.saiu_em)]:[];
+}
+// Ninguém fixo nem livre na fila: diz quem está ocupado.
+function dispatchNobodyReason(v,role){
+  const type=vehicleType(v).includes('USA')?'USA':'USB';
+  if(!isAnapolisVehicle(v))return '';
+  const rows=rotationMembersForDisplay(role,type),busy=rows.filter(memberIsBusy),leaving=rows.filter(m=>!memberIsBusy(m)&&earlyExitStatus(m)?.cutoff);
+  return [...busy.map(m=>priorityPersonName(m)+' em ocorrência'),...leaving.map(m=>priorityPersonName(m)+' sai às '+earlyExitTimeLabel(m)),
+    ...rotationMembersForDisplay(role,type,previstoRows()).map(m=>priorityPersonName(m)+' ainda não chegou')].join(' • ');
+}
 function dispatchSuggestion(v,role,choices){
   const suggested=automaticDispatchCrew(v).find(m=>dispatchRoleMatch(m,role,v));
   return choices.find(m=>m.profissional_id===suggested?.profissional_id)||
@@ -5109,14 +5304,12 @@ function renderDispatchCrewPanel(){
   if(!choose){
     root.innerHTML='';
     $('#dispatchCrewWarning').classList.add('hidden');
-    $('#dispatchCrewHint').textContent='';
     updateDispatchCrewStatus();
     return;
   }
   const pairs=usbPairsForVehicle(v);
   if(pairs.length){
     const available=usbAvailablePairs(pairs);
-    $('#dispatchCrewHint').textContent='Escolha a dupla completa para esta USB.';
     root.innerHTML='<div class="dispatch-crew-field"><label for="dispatchUsbPair">Dupla USB</label>'+
       '<select id="dispatchUsbPair">'+
       (available.length?available.map(pair=>'<option value="'+esc(usbPairKey(pair))+'">'+
@@ -5125,9 +5318,6 @@ function renderDispatchCrewPanel(){
     updateDispatchCrewStatus();
     return;
   }
-  const type=vehicleType(v).includes('USA')?'USA':'USB';
-  $('#dispatchCrewHint').textContent='A sugestão respeita a fila '+type+
-    ' e os profissionais fixos desta viatura. Você pode trocar o nome antes de acionar, sem alterar a escala.';
   root.innerHTML=dispatchSlotRoles(v).map(role=>{
     const options=dispatchCrewOptions(v,role);
     const suggested=dispatchSuggestion(v,role,options);
@@ -5136,22 +5326,23 @@ function renderDispatchCrewPanel(){
       const fixed=!isRotationMember(m)&&m.viatura_id===v.id;
       const elsewhere=!isRotationMember(m)&&m.viatura_id&&m.viatura_id!==v.id;
       const origin=elsewhere?vehicleById(m.viatura_id):null;
-      const status=isDispatchAdhocDoctor(m)?' • CADASTRADO • AVULSO NESTA OCORRÊNCIA':
-        fixed?' • FIXO NESTA VIATURA':elsewhere
-        ?' • FIXO '+(origin?.nome||'EM OUTRA VIATURA')+' (TROCA PONTUAL)':' • REVEZAMENTO';
+      const status=isDispatchAdhocDoctor(m)?' • AVULSO':
+        fixed?' • FIXO':elsewhere
+        ?' • FIXO '+(origin?.nome||'OUTRA VIATURA')+' (TROCA PONTUAL)':' • REVEZAMENTO';
       return '<option value="'+esc(m.id)+'"'+(m.id===suggested?.id?' selected':'')+'>'+
         esc(displayName(m.profissionais))+status+'</option>';
     }).join('');
-    return '<div class="dispatch-crew-field" data-dispatch-slot="'+role+'">'+
-      '<div class="dispatch-crew-label"><b>'+esc(dispatchRoleName(role))+'</b>'+
-      '<span>'+(required?'OBRIGATÓRIO':'OPCIONAL')+'</span></div>'+
-      '<select id="dispatchCrew_'+role+'" data-dispatch-role="'+role+'" data-suggested-id="'+esc(suggested?.id||'')+'" aria-label="Selecionar '+esc(dispatchRoleName(role))+' para o acionamento">'+
-        '<option value="">'+(required?'SELECIONE UM PROFISSIONAL':'SEM MÉDICO')+'</option>'+
+    const nobody=required&&!suggested,short=ROLE_SHORT[role],reason=nobody?dispatchNobodyReason(v,role):'';
+    const notes=dispatchFixedNotes(v,role);
+    return '<div class="dispatch-crew-field'+(nobody?' is-missing':'')+'" data-dispatch-slot="'+role+'">'+
+      '<div class="dispatch-crew-label"><label for="dispatchCrew_'+role+'">'+esc(dispatchRoleName(role))+'</label>'+
+      '<span class="dispatch-crew-choice-label" data-dispatch-choice="'+role+'"></span></div>'+
+      notes.map(n=>'<p class="dispatch-fixed-note">'+esc(n)+'</p>').join('')+
+      (nobody?'<p class="dispatch-nobody"><b>SEM '+short+' DISPONÍVEL</b>'+(reason?'<span>'+esc(reason)+'</span>':'')+'</p>':'')+
+      '<select id="dispatchCrew_'+role+'" data-dispatch-role="'+role+'" data-suggested-id="'+esc(suggested?.id||'')+'">'+
+        '<option value="">'+(required?'Escolha o '+short.toLowerCase():'SEM MÉDICO')+'</option>'+
         display+'</select>'+
-      (role==='doctor'?
-        '<button type="button" class="dispatch-register-doctor" data-dispatch-register-doctor>+ CADASTRAR MÉDICO</button>'+
-        '<small class="dispatch-doctor-help">Médico opcional. Se não houver, mantenha SEM MÉDICO e acione normalmente.</small>':'')+
-      '<div class="dispatch-crew-choice-label" data-dispatch-choice="'+role+'"></div>'+
+      (role==='doctor'?'<button type="button" class="dispatch-register-doctor" data-dispatch-register-doctor>+ CADASTRAR MÉDICO</button>':'')+
     '</div>';
   }).join('');
   root.querySelectorAll('[data-dispatch-role]').forEach(el=>el.onchange=updateDispatchCrewStatus);
@@ -5223,20 +5414,15 @@ function updateDispatchCrewStatus(){
     const fixed=m&&!isRotationMember(m)&&m.viatura_id===v.id;
     if(note){
       const otherVehicle=m&&!isRotationMember(m)&&m.viatura_id!==v.id?vehicleById(m.viatura_id):null;
-      note.textContent=!chosen?(input.dataset.dispatchRole==='doctor'?'SEM MÉDICO • OPCIONAL':'NÃO SELECIONADO'):
-        isDispatchAdhocDoctor(m)?'MÉDICO AVULSO • SOMENTE NESTA OCORRÊNCIA':otherVehicle
-        ?'TROCA PONTUAL • FIXO '+(otherVehicle.nome||otherVehicle.codigo):different?'ESCOLHA MANUAL':
-        fixed?'FIXO NA VIATURA':'SUGESTÃO • PRÓXIMO DA VEZ';
-      note.classList.toggle('manual',different&&!!chosen);
-      note.classList.toggle('is-next',!different&&!!chosen&&!fixed&&!isDispatchAdhocDoctor(m));
+      note.textContent=!chosen?(input.dataset.dispatchRole==='doctor'?'OPCIONAL':''):
+        isDispatchAdhocDoctor(m)||!m?'AVULSO':otherVehicle?'TROCA PONTUAL':fixed?'FIXO':'REVEZAMENTO';
+      note.className='dispatch-crew-choice-label '+(!chosen?'':otherVehicle?'is-swap':fixed?'is-fixed':m&&!isDispatchAdhocDoctor(m)?'is-rotation':'');
     }
     if(different)changed++;
     input.classList.toggle('manual-choice',different&&!!chosen);
   });
-  status.textContent=changed?'Equipe alterada manualmente • revise antes de confirmar.':
-    'Guarnição sugerida pelo revezamento pronta para conferência.';
-  warning.classList.toggle('hidden',!changed);
-  if(changed)warning.textContent='A escolha manual vale somente para esta ocorrência. A escala e a sequência do revezamento não serão alteradas permanentemente.';
+  status.textContent=changed?'Equipe escolhida pelo rádio.':'Equipe sugerida.';
+  warning.classList.add('hidden');
 }
 /* ---------- Importação do texto copiado da central de regulação ---------- */
 const regulationImportFieldIds = {
@@ -5250,6 +5436,10 @@ let regulationImportLoaded = false;
 let regulationAutoAddress = '';
 let regulationAutoBairro = '';
 
+// Campos que só existem com o texto da regulação lido (paciente, médico, município…).
+function showImportedFields(on) {
+  $('#occModal').classList.toggle('has-import', on);
+}
 function resetRegulationImport() {
   if ($('#occEndereco').value && $('#occEndereco').value === regulationAutoAddress) $('#occEndereco').value = '';
   if ($('#occBairro').value && $('#occBairro').value === regulationAutoBairro) $('#occBairro').value = '';
@@ -5258,10 +5448,10 @@ function resetRegulationImport() {
   regulationImportLoaded = false;
   $('#occImportRaw').value = '';
   Object.values(regulationImportFieldIds).forEach(id => { $('#' + id).value = ''; });
-  $('#occImportReview').classList.add('hidden');
+  showImportedFields(false);
   $('#occImportWarnings').textContent = '';
   $('#occImportStatus').className = '';
-  $('#occImportStatus').textContent = 'Cole o texto para preencher automaticamente os dados.';
+  $('#occImportStatus').textContent = '';
   renderDuplicateAddressWarning();
 }
 function readRegulationImport() {
@@ -5300,7 +5490,7 @@ function importRegulationText() {
     regulationImportLoaded = false;
     regulationAutoAddress = '';
     regulationAutoBairro = '';
-    $('#occImportReview').classList.add('hidden');
+    showImportedFields(false);
     status.textContent = parsed.warnings[0] || 'Texto não reconhecido. Copie Avaliação Médica e Localização da Ocorrência.';
     return;
   }
@@ -5320,9 +5510,11 @@ function importRegulationText() {
   if (proposedAddress && $('#occEndereco').value !== proposedAddress) {
     parsed.warnings.push('Endereço já preenchido manualmente: confira se corresponde à regulação.');
   }
-  $('#occImportReview').classList.remove('hidden');
-  status.textContent = parsed.recognized + ' campos identificados. Confira os dados abaixo antes de acionar.';
-  $('#occImportWarnings').textContent = parsed.warnings.length ? 'CONFERIR: ' + parsed.warnings.join(' ') : 'Endereço e informações médicas prontos para conferência.';
+  showImportedFields(true);
+  status.textContent = '✓ ' + parsed.recognized + ' campos lidos';
+  $('#occImportWarnings').textContent = parsed.warnings.length ? 'CONFERIR: ' + parsed.warnings.join(' ') : '';
+  // A caixa do texto recolhe: o cursor vai para o próximo campo vazio.
+  [$('#occNumber'), $('#occNature')].find(i => !i.value.trim())?.focus();
 }
 let duplicateAddressRows=null,duplicateAddressSignature='',duplicateAddressApproval='';
 let duplicateAddressLive=false,duplicateAddressRequest=0;
@@ -5349,9 +5541,8 @@ function renderDuplicateAddressWarning(){
     ' · '+esc([o.endereco,o.bairro].filter(Boolean).join(' · '))+'</span>'+
     (o.addressMatch==='possible'?'<small>Número ausente ou endereço incompleto: confira se é o mesmo local.</small>':'')+'</div>'
   ).join('');
-  $('#duplicateAddressScope').textContent=!active||!target.endereco.trim()?'':duplicateAddressLive&&navigator.onLine&&offline.status().connected
-    ?'Endereços conferidos com os atendimentos ativos disponíveis. Confira também o município e o local.'
-    :'Conferência pelos dados deste computador. Sem conexão, acionamentos de outros computadores podem não aparecer.';
+  $('#duplicateAddressScope').textContent=!active||!target.endereco.trim()||(duplicateAddressLive&&navigator.onLine&&offline.status().connected)?''
+    :'Sem conexão: endereços conferidos só neste computador.';
 }
 async function refreshDuplicateAddressCheck(){
   const request=++duplicateAddressRequest;
@@ -5415,7 +5606,9 @@ function openOccurrenceModal(vId=null){
   renderDuplicateAddressWarning();
   refreshDuplicateAddressCheck();
   renderDispatchCrewPanel();
+  $('#occMoreObs').open=false;
   openModal('occModal');
+  setTimeout(()=>$('#occImportRaw').focus(),40);
 }
 function confirmSupportDispatch(matches,v){
   return new Promise(resolve=>{
@@ -5447,7 +5640,16 @@ function confirmSupportDispatch(matches,v){
 /* v59z7: janela rápida para confirmar a natureza antes de empenhar (17/12).
    Atalhos com as naturezas mais comuns + campo livre com sugestões e exemplo.
    Lista base: naturezas oficiais do Manual CBMGO (Anexo 2) + naturezas do SAMU. */
-function natureShortLabel(nome){const i=nome.indexOf('– ');return i>=0?nome.slice(i+2):nome;}
+// Atalhos da janela: rótulo curto do rádio → natureza que o relatório de agravos entende.
+const NATURE_SHORTCUTS=[
+  ['CLÍNICO',[['MAL CLÍNICO','Emergência clínica – Mal clínico / mal-estar'],['FALTA DE AR','Emergência clínica – Problemas respiratórios'],
+    ['AVC','Emergência clínica – AVC'],['CRISE CONVULSIVA','Emergência clínica – Convulsão'],['DOR NO PEITO','Emergência clínica – Problemas cardíacos'],
+    ['QBU','Emergência clínica – Distúrbio mental / paciente psiquiátrico / QBU'],['GESTANTE','Emergência clínica – Obstétrico (gravidez, parto)'],
+    ['HEMORRAGIA','Emergência clínica – Hemorragia'],['ENGASGAMENTO','Emergência clínica – Engasgamento']]],
+  ['TRAUMA',[['QUEDA DE MOTO','Acidente de trânsito – Queda de moto'],['CARRO X MOTO','Acidente de trânsito – Carro x moto'],
+    ['CARRO X OBJETO','Acidente de trânsito – Carro x objeto fixo'],['ATROPELAMENTO','Acidente de trânsito – Atropelamento'],
+    ['ARMA BRANCA','Agressão – Por arma branca'],['ARMA DE FOGO','Agressão – Por arma de fogo'],['AGRESSÃO FÍSICA','Agressão – Física']]]
+];
 function confirmNaturePopup(v){
   return new Promise(resolve=>{
     if(document.querySelector('.nature-confirm-overlay'))return resolve(false);
@@ -5458,11 +5660,10 @@ function confirmNaturePopup(v){
     const ov=document.createElement('div');
     ov.className='nature-confirm-overlay';
     ov.innerHTML='<div class="nature-confirm-card" role="dialog" aria-modal="true" aria-labelledby="natureConfirmTitle">'+
-      '<div class="nature-confirm-head"><div><div class="nature-confirm-kicker">ANTES DE EMPENHAR'+(v?' • '+esc(v.nome||v.codigo||''):'')+'</div>'+
-      '<h3 id="natureConfirmTitle">CONFIRMAR NATUREZA</h3></div></div>'+
-      '<div class="nature-confirm-quick">'+NATUREZAS_RAPIDAS.map(n=>'<button type="button" data-nat="'+esc(n.nome)+'" title="Ex.: '+esc(n.ex)+'">'+esc(natureShortLabel(n.nome))+'</button>').join('')+'</div>'+
-      '<label class="nature-confirm-label" for="natureConfirmInput">Outra natureza? Digite (ex.: facada, carro x moto, falta de ar)</label>'+
-      '<input id="natureConfirmInput" autocomplete="off" value="'+esc(startValue)+'" placeholder="Digite a natureza…">'+
+      '<div class="nature-confirm-head"><h3 id="natureConfirmTitle">NATUREZA'+(v?' • '+esc(v.nome||v.codigo||''):'')+'</h3></div>'+
+      NATURE_SHORTCUTS.map(([title,list])=>'<section class="nature-group"><h4>'+title+'</h4><div class="nature-confirm-quick">'+
+        list.map(([label,nome])=>'<button type="button" data-nat="'+esc(nome)+'">'+label+'</button>').join('')+'</div></section>').join('')+
+      '<input id="natureConfirmInput" autocomplete="off" aria-label="Outra natureza" value="'+esc(startValue)+'" placeholder="Digite a natureza…">'+
       '<div class="nature-confirm-results" role="listbox"></div>'+
       '<div class="nature-confirm-preview"></div>'+
       '<label class="nature-confirm-vd"><input type="checkbox" id="natureConfirmVd"'+(hasVd?' checked':'')+'> Violência doméstica / possível Lei Maria da Penha</label>'+
@@ -5479,8 +5680,9 @@ function confirmNaturePopup(v){
       results.innerHTML=list.map(n=>'<button type="button" data-nat="'+esc(n.nome)+'"><b>'+esc(n.nome)+'</b><small>Ex.: '+esc(n.ex)+'</small></button>').join('');
       results.classList.toggle('show',!!list.length);
       const c=val?classifyOccurrence({natureza:val}):null;
-      preview.innerHTML=!val?'<span class="warn">Escolha um atalho ou digite a natureza.</span>':
-        'Vai contar no relatório como: <b>'+esc(c.categoria)+'</b>'+(c.grupo==='NÃO CLASSIFICADO'?' <span class="warn">— escolha uma opção da lista para contar certo</span>':'');
+      ov.querySelector('.nature-confirm-ok').disabled=!val;
+      preview.innerHTML=!val?'':
+        'Relatório: <b>'+esc(c.categoria)+'</b>'+(c.grupo==='NÃO CLASSIFICADO'?' <span class="warn">— escolha uma da lista</span>':'');
     };
     const pick=nome=>{input.value=nome;paint();input.focus();};
     const close=ok=>{
@@ -5533,6 +5735,8 @@ async function saveOccurrenceLocal(){
   const vId=$('#occVehicleSelect').value||null;
   const v=vehicleById(vId);
   if(vId&&!v)return alert('Viatura não encontrada. Abra o acionamento novamente.');
+  if(v&&statusInfo(v).key==='noDriver')
+    return alert('CONDUTOR NÃO CHEGOU\n\n'+(v.nome||v.codigo)+' está baixada. No card, use CHEGOU ou ATIVAR MESMO ASSIM.');
   if(v&&(activeOccurrence(v)||statusInfo(v).key!=='base'))
     return alert('A viatura não está disponível na base para um novo acionamento.');
   let dispatchCrew=[];
@@ -5545,7 +5749,7 @@ async function saveOccurrenceLocal(){
     if(missing.length)return alert('Guarnição incompleta para '+(v.nome||v.codigo)+
       '. Preencha '+missing.map(dispatchRoleName).join(' e ')+' antes de acionar.');
     // v64: viatura sem função obrigatória (ex.: motolância) sem ninguém escalado.
-    if(!dispatchCrew.length&&!confirm('Ninguém escalado na '+(v.nome||v.codigo)+'. Empenhar mesmo assim?'))return;
+    if(!dispatchCrew.length&&!await uiConfirm('Ninguém escalado na '+(v.nome||v.codigo)+'. Empenhar mesmo assim?'))return;
     const manual=[...$('#dispatchCrewFields').querySelectorAll('[data-dispatch-role]')]
       .filter(el=>el.value!==el.dataset.suggestedId);
     const shiftedFixed=dispatchCrew.filter(m=>!isRotationMember(m)&&m.viatura_id&&m.viatura_id!==v.id);
@@ -5553,7 +5757,7 @@ async function saveOccurrenceLocal(){
       const changes=shiftedFixed.length?'\n\nATENÇÃO: '+shiftedFixed.map(m=>
         displayName(m.profissionais)+' é FIXO na '+(vehicleById(m.viatura_id)?.nome||'outra viatura')).join('; ')+
         '. A viatura de origem ficará sem esse profissional enquanto ele estiver empenhado.':'';
-      if(!confirm('CONFIRMAR EQUIPE ESCOLHIDA?\n\n'+
+      if(!await uiConfirm('CONFIRMAR EQUIPE ESCOLHIDA?\n\n'+
         dispatchCrew.map(m=>displayName(m.profissionais)+' — '+m.funcao).join('\n')+
         changes+'\n\nEssa escolha será registrada somente nesta ocorrência. Deseja acionar?'))return;
     }
@@ -5578,9 +5782,9 @@ async function saveOccurrenceLocal(){
   if(v&&driversPooled()&&isAnapolisVehicle(v)&&vehicleType(v).includes('USB')){
     const going=dispatchScheduledCrew.filter(m=>teamRoleKey(m)==='driver').map(m=>m.profissional_id);
     const left=freeDriversAtBase(going).length;
-    if(left<DRIVERS_POOL_MIN&&!confirm('⚠ MODO EXTRAORDINÁRIO — RESERVA DAS USA\n\nCom este empenho ficam só '+left+' condutor(es) livre(s) na base.\nO mínimo é '+DRIVERS_POOL_MIN+' para manter duas USA em QRV se for preciso acioná-las.\n\nEmpenhar mesmo assim?'))return;
+    if(left<DRIVERS_POOL_MIN&&!await uiConfirm('⚠ MODO EXTRAORDINÁRIO — RESERVA DAS USA\n\nCom este empenho ficam só '+left+' condutor(es) livre(s) na base.\nO mínimo é '+DRIVERS_POOL_MIN+' para manter duas USA em QRV se for preciso acioná-las.\n\nEmpenhar mesmo assim?'))return;
   }
-  if(!await confirmNaturePopup(v))return;
+  if(!$('#occNature').value.trim()&&!await confirmNaturePopup(v))return;
   const payload={
     plantao_id:currentPlantao.id,viatura_id:vId,numero:$('#occNumber').value.trim()||null,natureza:$('#occNature').value.trim()||null,
     bairro:$('#occBairro').value.trim()||null,destino:$('#occDestino').value.trim()||null,endereco:$('#occEndereco').value.trim()||null,
@@ -5690,8 +5894,103 @@ async function saveOccurrenceLocal(){
   }catch(e){alert('Erro ao lançar ocorrência: '+(e.message||e))}
   finally{$('#saveOcc').disabled=false}
 }
-async function setOccurrenceQth(...args){
-  return offline.userAction('Registrar chegada ao QTH',()=>setOccurrenceQthLocal(...args));
+/* v66: DESFAZER ETAPA. A barra vale 15 s; no ··· Mais desfaz a última etapa a qualquer momento.
+   Finalizada só pela barra (guarda como estavam a ocorrência e a contagem de cada um).
+   Não reenvia nem apaga Telegram. Fica registrado na observação da ocorrência. */
+const OCC_STEP_LABEL={qth:'chegada ao QTH',noQth:'QTH não informado',destination:'destino',returning:'retorno à base',arrived:'chegada à base'};
+function lastOccurrenceStep(o){
+  if(norm(o?.status)==='RETORNANDO')return 'returning';
+  if(norm(o?.status)!=='EM OCORRENCIA')return null;
+  if(String(o.destino||'').trim()&&(o.chegada_qth_em||o.qth_nao_informado))return 'destination';
+  return o.chegada_qth_em?'qth':o.qth_nao_informado?'noQth':null;
+}
+function occurrenceStepBefore(oid){
+  const o=occurrences.find(x=>x.id===oid);if(!o)return null;
+  const people=new Set(occurrenceMembers(oid).map(x=>x.profissional_id));
+  return {o:{...o},crew:activeTeamRows().filter(m=>people.has(m.profissional_id)).map(m=>({id:m.id,ocorrencias_validas:m.ocorrencias_validas??0,
+    ultima_ocorrencia_em:m.ultima_ocorrencia_em??null,ultimo_retorno_em:m.ultimo_retorno_em??null,pontuacao_revezamento:m.pontuacao_revezamento??0}))};
+}
+function occurrenceStepHappened(kind,before,now){
+  if(!before||!now)return false;
+  const a=before.o;
+  return kind==='qth'?!!now.chegada_qth_em&&now.chegada_qth_em!==a.chegada_qth_em:
+    kind==='noQth'?!!now.qth_nao_informado&&!a.qth_nao_informado:
+    kind==='destination'?norm(now.status)===norm(a.status)&&(now.destino||'')!==(a.destino||''):
+    kind==='returning'?norm(now.status)==='RETORNANDO'&&norm(a.status)==='EM OCORRENCIA':
+    norm(now.status)==='FINALIZADA'&&norm(a.status)==='RETORNANDO';
+}
+async function withUndo(kind,oid,run){
+  const before=occurrenceStepBefore(oid),result=await run();
+  if(result===false||result?.error)return result;
+  const now=occurrences.find(x=>x.id===oid);
+  if(occurrenceStepHappened(kind,before,now))showUndoBar(kind,before,now);
+  return result;
+}
+let undoBarTimer=null;
+function hideUndoBar(){clearInterval(undoBarTimer);undoBarTimer=null;$('#undoBar')?.remove();}
+function showUndoBar(kind,before,now){
+  hideUndoBar();
+  const label=OCC_STEP_LABEL[kind],bar=document.createElement('div');
+  bar.id='undoBar';bar.className='undo-bar';bar.setAttribute('role','status');
+  bar.innerHTML='<span><b>'+esc(label.charAt(0).toUpperCase()+label.slice(1))+'</b> '+esc(vehicleById(now.viatura_id)?.nome||now.viatura_snapshot||'')+'</span>'+
+    '<button type="button">↶ DESFAZER <em>15</em></button>';
+  bar.querySelector('button').onclick=()=>{hideUndoBar();undoOccurrenceStep(kind,now.id,before);};
+  document.body.append(bar);
+  const until=Date.now()+15000;
+  undoBarTimer=setInterval(()=>{
+    const left=Math.ceil((until-Date.now())/1000);
+    if(left<=0)return hideUndoBar();
+    const em=bar.querySelector('em');if(em)em.textContent=left;
+  },500);
+}
+async function undoStepFromMenu(kind,oid){
+  const o=occurrences.find(x=>x.id===oid);
+  if(!o||lastOccurrenceStep(o)!==kind)return alert('A ocorrência mudou. Confira o card.');
+  const at=kind==='qth'?fmtTime(o.chegada_qth_em):kind==='returning'?fmtTime(o.inicio_retorno_em):kind==='destination'?victimDestinationDisplay(o.destino):'';
+  if(!await uiAsk('DESFAZER ETAPA\n\n'+(vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'')+' • '+OCC_STEP_LABEL[kind]+(at?' • '+at:''),{ok:'DESFAZER',cancel:'VOLTAR'}))return;
+  hideUndoBar();
+  await undoOccurrenceStep(kind,oid);
+}
+async function undoOccurrenceStep(kind,oid,before=null){
+  return actionFailed(await offline.userAction('Desfazer '+OCC_STEP_LABEL[kind],()=>undoOccurrenceStepLocal(kind,oid,before)));
+}
+async function undoOccurrenceStepLocal(kind,oid,before){
+  if(!isOperator())return;
+  const o=occurrences.find(x=>x.id===oid);
+  if(!o||(kind==='arrived'?norm(o.status)!=='FINALIZADA'||!before:lastOccurrenceStep(o)!==kind))return alert('A ocorrência mudou. Confira o card.');
+  const v=vehicleById(o.viatura_id),old=before?.o||{};
+  const was={qth:o.chegada_qth_em&&fmtTime(o.chegada_qth_em),returning:o.inicio_retorno_em&&fmtTime(o.inicio_retorno_em),arrived:o.retorno_base_em&&fmtTime(o.retorno_base_em),destination:o.destino}[kind];
+  const note=rotationStamp()+' DESFEITO: '+OCC_STEP_LABEL[kind]+(was?' ('+was+')':'')+' — '+(profile?.nome||session?.user?.email||'operador');
+  const observacao=[String((kind==='arrived'?old.observacao:o.observacao)||'').trim(),note].filter(Boolean).join('\n\n');
+  const patch={
+    qth:{chegada_qth_em:old.chegada_qth_em||null,qth_nao_informado:!old.chegada_qth_em&&!!old.qth_nao_informado},
+    noQth:{qth_nao_informado:false},
+    destination:{destino:old.destino||null},
+    returning:{status:'EM OCORRENCIA',inicio_retorno_em:null},
+    arrived:{status:'RETORNANDO',retorno_base_em:null,finalizado_em:null,finalizado_por:null,peso_ocorrencia:old.peso_ocorrencia??1,creditou_revezamento:!!old.creditou_revezamento}
+  }[kind];
+  const moved=kind==='returning'?['RETORNANDO','OCORRENCIA']:kind==='arrived'?['BASE','RETORNANDO']:null;
+  try{
+    if(kind==='arrived'&&v&&activeOccurrence(v))throw new Error('A viatura já foi empenhada de novo.');
+    const {data,error}=await supabase.from('ocorrencias').update({...patch,observacao}).eq('id',oid).eq('status',o.status).select('id').maybeSingle();
+    if(error)throw error;
+    if(!data)throw new Error('A ocorrência mudou. Atualize o painel.');
+    if(moved&&v){
+      const r=await supabase.from('viaturas').update({status_atual:moved[1]}).eq('id',v.id).eq('status_atual',moved[0]).select('id').maybeSingle();
+      if(r.error)throw r.error;
+      if(!r.data)throw new Error('A situação da viatura mudou. Atualize o painel.');
+    }
+    // Chegada à base desfeita: devolve a contagem do revezamento como estava.
+    if(kind==='arrived'&&!old.creditou_revezamento)for(const {id,...credit} of before.crew){
+      const r=await supabase.from('equipe_plantao').update(credit).eq('id',id);
+      if(r.error)throw r.error;
+    }
+    await loadAll(selectedDate());
+    return true;
+  }catch(error){alert('Não foi possível desfazer: '+(error.message||error));}
+}
+async function setOccurrenceQth(id){
+  return withUndo('qth',id,()=>offline.userAction('Registrar chegada ao QTH',()=>setOccurrenceQthLocal(id)));
 }
 async function setOccurrenceQthLocal(id){
   if(!isOperator())return;
@@ -5699,9 +5998,9 @@ async function setOccurrenceQthLocal(id){
   if(!o)return alert('Ocorrência não encontrada.');
   if(norm(o.status)!=='EM OCORRENCIA')return alert('A ocorrência não está mais em atendimento. Atualize o painel.');
   if(o.chegada_qth_em &&
-    !confirm('A chegada ao QTH já foi registrada às '+fmtTime(o.chegada_qth_em)+'. Substituir pela hora atual?'))return;
+    !await uiConfirm('A chegada ao QTH já foi registrada às '+fmtTime(o.chegada_qth_em)+'. Substituir pela hora atual?'))return;
   if(!o.chegada_qth_em&&o.qth_nao_informado &&
-    !confirm('QTH marcado como NÃO INFORMADO.\n\nDeseja registrar a hora ATUAL como chegada?\n\nSó confirme se a equipe comunicou a chegada agora. Não substitua o horário real antigo pela hora atual.'))return;
+    !await uiConfirm('QTH marcado como NÃO INFORMADO.\n\nDeseja registrar a hora ATUAL como chegada?\n\nSó confirme se a equipe comunicou a chegada agora. Não substitua o horário real antigo pela hora atual.'))return;
 
   const now=new Date().toISOString();
   // Não sobrescreve atualização feita por outro operador.
@@ -5717,8 +6016,8 @@ async function setOccurrenceQthLocal(id){
   if(!data)return alert('A ocorrência mudou. Atualize o painel.');
   await loadAll(selectedDate());
 }
-async function setOccurrenceQthNotInformed(...args){
-  return offline.userAction('Marcar QTH não informado',()=>setOccurrenceQthNotInformedLocal(...args));
+async function setOccurrenceQthNotInformed(id){
+  return withUndo('noQth',id,()=>offline.userAction('Marcar QTH não informado',()=>setOccurrenceQthNotInformedLocal(id)));
 }
 async function setOccurrenceQthNotInformedLocal(id){
   if(!isOperator())return;
@@ -5727,7 +6026,7 @@ async function setOccurrenceQthNotInformedLocal(id){
   if(norm(o.status)!=='EM OCORRENCIA')return alert('A ocorrência não está mais em atendimento. Atualize o painel.');
   if(o.chegada_qth_em)return alert('O horário de chegada ao QTH já foi registrado. Esta opção não pode apagar um horário informado.');
   if(o.qth_nao_informado)return;
-  if(!confirm('CONFIRMAR QTH NÃO INFORMADO?\n\nA equipe não informou a chegada ao QTH. O horário e o tempo até o QTH permanecerão em aberto, sem duração presumida.\n\nO retorno poderá ser registrado normalmente.'))return;
+  if(!await uiConfirm('CONFIRMAR QTH NÃO INFORMADO?\n\nA equipe não informou a chegada ao QTH. O horário e o tempo até o QTH permanecerão em aberto, sem duração presumida.\n\nO retorno poderá ser registrado normalmente.'))return;
 
   const {data,error}=await supabase.from('ocorrencias')
     .update({chegada_qth_em:null,qth_nao_informado:true})
@@ -5739,10 +6038,12 @@ async function setOccurrenceQthNotInformedLocal(id){
   await loadAll(selectedDate());
 }
 async function setOccurrenceQta(...args){
-  return offline.userAction('Registrar QTA',()=>setOccurrenceQtaLocal(...args));
+  const result=await offline.userAction('Registrar QTA',()=>setOccurrenceQtaLocal(...args));
+  await settleNoDriver().catch(error=>alert(error.message||error));
+  return result;
 }
 async function setOccurrenceQtaLocal(oid,vid){
-  if(!isOperator()||!confirm('CONFIRMAR QTA?\n\nA ocorrência não será contabilizada no revezamento e a viatura volta para BASE.'))return false;
+  if(!isOperator()||!await uiConfirm('CONFIRMAR QTA?\n\nA ocorrência não será contabilizada no revezamento e a viatura volta para BASE.'))return false;
   const now=new Date().toISOString();
   const r=await supabase.from('ocorrencias').update({status:'QTA',destino:'QTA',qta_em:now,finalizado_em:now,finalizado_por:profile?.nome||null,creditou_revezamento:false}).eq('id',oid);
   if(r.error){alert(r.error.message);return false;}
@@ -5761,8 +6062,8 @@ async function setOccurrenceQtaLocal(oid,vid){
   await loadAll(selectedDate());
   return true;
 }
-async function setReturning(...args){
-  return offline.userAction('Registrar retorno à base',()=>setReturningLocal(...args));
+async function setReturning(oid,vid){
+  return withUndo('returning',oid,()=>offline.userAction('Registrar retorno à base',()=>setReturningLocal(oid,vid)));
 }
 async function setReturningLocal(oid,vid){
   if(!isOperator())return;
@@ -5770,42 +6071,6 @@ async function setReturningLocal(oid,vid){
   if(oid){const r=await supabase.from('ocorrencias').update({status:'RETORNANDO',inicio_retorno_em:now}).eq('id',oid);if(r.error)return alert(r.error.message)}
   if(vid){const r=await supabase.from('viaturas').update({status_atual:'RETORNANDO'}).eq('id',vid);if(r.error)return alert(r.error.message)}
   await loadAll(selectedDate());
-}
-async function undoReturning(...args){
-  return offline.userAction('Corrigir retorno à base',()=>undoReturningLocal(...args));
-}
-async function undoReturningLocal(button){
-  if(!isOperator()||button.disabled)return;
-  const {o:occurrenceId,v:vehicleId}=button.dataset;
-  const occurrence=occurrences.find(o=>o.id===occurrenceId&&o.viatura_id===vehicleId);
-  if(norm(occurrence?.status)!=='RETORNANDO'){
-    alert('A ocorrência mudou. Atualize o painel e confira a situação.');
-    return;
-  }
-  if(!confirm('Voltar a viatura para EM OCORRÊNCIA e limpar o horário de retorno lançado por engano?'))return;
-  button.disabled=true;
-  try{
-    if(occurrence.plantao_id!==currentPlantao?.id){
-      let request=supabase.from('ocorrencias').update({status:'EM OCORRENCIA',inicio_retorno_em:null})
-        .eq('id',occurrenceId).eq('viatura_id',vehicleId).eq('status','RETORNANDO');
-      request=occurrence.inicio_retorno_em?request.eq('inicio_retorno_em',occurrence.inicio_retorno_em):request.is('inicio_retorno_em',null);
-      const changed=await request.select('id').maybeSingle();
-      if(changed.error||!changed.data)throw changed.error||new Error('A ocorrência mudou. Atualize o painel.');
-      const vehicleChanged=await supabase.from('viaturas').update({status_atual:'OCORRENCIA'}).eq('id',vehicleId).eq('status_atual','RETORNANDO').select('id').maybeSingle();
-      if(vehicleChanged.error||!vehicleChanged.data)throw vehicleChanged.error||new Error('A viatura mudou. Atualize o painel.');
-    }else{
-      const {error}=await supabase.rpc('corrigir_retorno_ocorrencia',{
-        p_ocorrencia_id:occurrenceId,p_viatura_id:vehicleId,
-        p_inicio_retorno:occurrence.inicio_retorno_em||null
-      });
-      if(error)throw error;
-    }
-    await loadAll(selectedDate());
-  }catch(error){
-    alert('Não foi possível corrigir o retorno: '+(error.message||error));
-  }finally{
-    button.disabled=false;
-  }
 }
 async function rosterForOccurrence(occ){
   if(!occ||occ.plantao_id===currentPlantao?.id||handoffIncomingIds(currentPlantao).includes(occ.id))return activeTeamRows();
@@ -5856,7 +6121,9 @@ function openEffortArrivalModal(oid,vid){
   openModal('occEffortModal');
 }
 async function confirmEffortArrival(...args){
-  return offline.userAction('Finalizar atendimento',()=>confirmEffortArrivalLocal(...args));
+  const result=await withUndo('arrived',pendingEffortArrival?.oid,()=>offline.userAction('Finalizar atendimento',()=>confirmEffortArrivalLocal(...args)));
+  await settleNoDriver().catch(error=>alert(error.message||error));
+  return result;
 }
 async function confirmEffortArrivalLocal(){
   if(!pendingEffortArrival||!isOperator())return;
@@ -6084,7 +6351,7 @@ async function saveOccurrenceCrewCorrectionLocal(){
   const message='CONFIRMAR CORREÇÃO DA GUARNIÇÃO?\n\n'+
     $('#occCrewCorrectContext').textContent+'\n\n'+names.join('\n')+
     fixedWarning+'\n\nEssa correção altera apenas a equipe registrada nesta ocorrência. A escala, os horários, a viatura e a sequência do revezamento permanecem intactos.';
-  if(!confirm(message))return;
+  if(!await uiConfirm(message))return;
   const btn=$('#saveOccCrewCorrectBtn');
   btn.disabled=true;btn.textContent='SALVANDO EQUIPE...';
   try{
@@ -6157,7 +6424,7 @@ async function saveNumberCorrectionLocal(){
     return;
   }
   const vehicleName=$('#occNumberCorrectVehicle').textContent;
-  if(!confirm('CONFIRMAR CORREÇÃO DO NÚMERO?\n\n'+vehicleName+
+  if(!await uiConfirm('CONFIRMAR CORREÇÃO DO NÚMERO?\n\n'+vehicleName+
     '\nNúmero anterior: '+(draft.oldNumber||'NÃO INFORMADO')+
     '\nNúmero correto: '+corrected+
     '\n\nA ocorrência, a viatura, a equipe e os horários serão preservados.'))return;
@@ -6226,7 +6493,7 @@ async function deleteOccurrence(...args){
 async function deleteOccurrenceLocal(id){
   if(!isOperator())return;
   const o=occurrences.find(x=>x.id===id);if(!o)return;
-  if(!confirm('EXCLUIR A OCORRÊNCIA #'+(o.numero||'—')+'?\n\nEla será removida do histórico e esta ação não pode ser desfeita.'))return;
+  if(!await uiConfirm('EXCLUIR A OCORRÊNCIA #'+(o.numero||'—')+'?\n\nEla será removida do histórico e esta ação não pode ser desfeita.'))return;
   const active=!['FINALIZADA','QTA','CANCELADA'].includes(norm(o.status));
   // v64c: avisa a equipe ANTES de apagar (as confirmações do Telegram somem junto com a ocorrência).
   if(active&&occurrenceConfirmations.filter(c=>c.ocorrencia_id===id).some(c=>norm(c.status)!=='RETIRADO')){
@@ -6383,20 +6650,20 @@ function expressCard(r){
     '<button type="button" class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">AUSENTE</button></div>';
   const seg=editable?seg0:seg0.replace(/<button type="button"/g,'<button type="button" disabled');
   const more=open?expressMoreMenuHtml([
-    '<button type="button" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> Permuta</button>',
+    '<button type="button" class="exp-permuta" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> PERMUTA</button>',
     current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
-    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+(fixedExitInfo(current)?.due?' is-due':'')+'" title="'+esc(anyExitScheduled(current)?anyExitLabel(current):'Programar saída')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?esc((anyExitLabel(current).match(/\d{1,2}:\d{2}/)||['Saída'])[0]):'Saída')+'</button>':'',
+    current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+(fixedExitInfo(current)?.due?' is-due':'')+'" title="'+esc(anyExitScheduled(current)?anyExitLabel(current):'Programar saída')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?'Saída '+esc(earlyExitTimeLabel(current)):'Saída')+'</button>':'',
     current?'<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>':'',
     current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'"><span aria-hidden="true">✎</span> Editar</button>':'',
     current?'<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>':''
   ]):'';
-  return '<article class="express-driver-card '+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
+  return '<article class="express-driver-card '+(v&&vehicleType(v).includes('USA')?'kind-usa ':'')+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v?.nome||r.codigo_viatura)+'</div>'+
       '<div class="express-driver-tools">'+(isFixed?'':'<span class="express-row-badge '+st.state+'">'+st.label+'</span>')+'</div></div>'+
     '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(shown)+'</strong>'+expressOccCountHtml(current)+(current?exitBadgeHtml(current):'')+'</div>'+
     (sub?'<div class="exp-person-sub">'+esc(sub)+'</div>':'')+
     (needsDecision?'<button type="button" class="express-decide-btn" data-permuta-review="1">⚠ Não é o titular: PERMUTA ou EXTRA?</button>':'')+
-    (st.previsto&&editable?'<div class="express-late-box"><span>⏳ AINDA NÃO CHEGOU</span>'+
+    (st.previsto&&editable?'<div class="express-late-box is-only-btn">'+
       '<button type="button" class="crew-arrived-btn" data-arrived="'+esc(st.previsto.id)+'">✓ CHEGOU</button></div>':'')+
     seg+more+
   '</article>';
@@ -6444,7 +6711,7 @@ function expressVacantCard(v){
   const more=open&&current?expressMoreMenuHtml([
     '<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>',
     '<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>']):'';
-  return '<article class="express-driver-card vacant'+(current?' has-driver':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
+  return '<article class="express-driver-card '+(vehicleType(v).includes('USA')?'kind-usa ':'')+'vacant'+(current?' has-driver':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v.nome||v.codigo)+'</div>'+
       '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA':'SEM CONDUTOR')+'</span></div></div>'+
     '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(name||'—')+'</strong>'+expressOccCountHtml(current)+'</div>'+
@@ -6465,8 +6732,10 @@ function renderExpressDrivers(){
       .sort((x,y)=>String(norm(x.code)).replace(/\s/g,'').localeCompare(String(norm(y.code)).replace(/\s/g,''),'pt-BR',{numeric:true}))
       .map(x=>x.html).join(''):'<div class="autocomplete-empty">Nenhum registro.</div>')+'</div></section>';
   };
+  const motoTyping=document.activeElement?.matches?.('[data-moto-search]')?{slot:document.activeElement.dataset.motoSearch,value:document.activeElement.value}:null;
   $('#expressDriverGrid').innerHTML=expressPendingDriversHtml()+group('USA','USA — SUPORTE AVANÇADO','Condutores das Unidades de Suporte Avançado',usa)+group('USB','USB — SUPORTE BÁSICO','Condutores das Unidades de Suporte Básico',usb);
-  $('#expressDriverGrid').insertAdjacentHTML('beforeend',sectionSaveButtonHtml('drivers'));
+  $('#expressDriverGrid').insertAdjacentHTML('beforeend','<div id="expressMotoBlock"></div>'+sectionSaveButtonHtml('drivers'));
+  renderExpressMoto();
   renderSectionSaveButtons();
   bindUnassignButtons($('#expressDriverGrid'));
   $('#expressDriverGrid').querySelectorAll('[data-exp-edit]').forEach(b=>b.onclick=()=>expressSwap(b.dataset.expEdit,true));
@@ -6477,6 +6746,70 @@ function renderExpressDrivers(){
   $('#expressDriverGrid').querySelectorAll('[data-exp-absent]').forEach(b=>b.onclick=()=>expressAbsent(b.dataset.expAbsent));
   $('#expressDriverGrid').querySelectorAll('[data-exp-vacant]').forEach(b=>b.onclick=()=>openTeamModal(b.dataset.expVacant,{driverOnly:true}));
   $('#expressDriverGrid').querySelectorAll('[data-individual-occ]').forEach(b=>b.onclick=()=>openIndividualOccurrence(b.dataset.individualOcc));
+  // Recarregou no meio da digitação: devolve o texto e o cursor.
+  if(motoTyping){const i=$('#expressMotoBlock [data-moto-search="'+motoTyping.slot+'"]');if(i){i.value=motoTyping.value;i.focus();if(i.value)motoAutocomplete(i);}}
+}
+/* v66: MOTOLÂNCIA na escala operacional — 2 vagas escolhidas a cada plantão, sem fila. */
+let motoEditingSlot='';
+function motoVehicle(){return vehicles.find(v=>isAnapolisVehicle(v)&&vehicleType(v).includes('MOTO'))||null;}
+function motoSlotRow(v,n,status='ATIVO'){
+  return team.find(m=>norm(m.status||'ATIVO')===status&&m.viatura_id===v.id&&norm(m.funcao)==='MOTOLANCIA '+n)||null;
+}
+function motoCardHtml(v,n){
+  const current=motoSlotRow(v,n),previsto=current?null:motoSlotRow(v,n,'PREVISTO'),m=current||previsto,key=v.id+'|'+n;
+  const open=canEditQuiet();
+  const searching=open&&(!m||motoEditingSlot===key);
+  const more=open&&m?expressMoreMenuHtml([
+    current?'<button type="button" data-exp-late="'+esc(m.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
+    current?'<button type="button" data-exp-exit="'+esc(m.id)+'" class="'+(anyExitScheduled(m)?'is-set':'')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(m)?'Saída '+esc(earlyExitTimeLabel(m)):'Saída')+'</button>':'',
+    '<button type="button" data-moto-edit="'+esc(key)+'"><span aria-hidden="true">✎</span> Editar</button>',
+    current?'<button type="button" class="danger" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>':'']):'';
+  return '<article class="express-driver-card kind-moto '+(current?'fixed':previsto?'previsto':'vacant')+'" data-exp-vehicle="'+esc(v.id)+'">'+
+    '<div class="express-driver-top"><div class="express-vtr">MOTOLÂNCIA '+n+'</div>'+(m?'':'<span class="express-row-badge vacant">NÃO ESCALADO</span>')+'</div>'+
+    (m?'<div class="exp-person"><strong>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</strong>'+(current?expressOccCountHtml(current)+exitBadgeHtml(current):'')+'</div>':'')+
+    (previsto&&open?'<div class="express-late-box"><span>⏳ AINDA NÃO CHEGOU</span><button type="button" class="crew-arrived-btn" data-arrived="'+esc(previsto.id)+'">✓ CHEGOU</button></div>':'')+
+    (searching?'<div class="autocomplete-shell"><input class="moto-search" data-moto-search="'+esc(key)+'" autocomplete="off" placeholder="Digite o nome" aria-label="Buscar motolância '+n+'"><div class="autocomplete-results floating" data-moto-results="'+esc(key)+'"></div></div>':'')+
+    more+'</article>';
+}
+function renderExpressMoto(){
+  const box=$('#expressMotoBlock'),v=motoVehicle();
+  if(!box)return;
+  if(!v){box.innerHTML='';return;}
+  const n=[1,2].filter(i=>motoSlotRow(v,i)).length;
+  box.innerHTML='<section class="express-vehicle-section" data-exp-type="MOTO"><div class="express-vehicle-section-head"><div><h3>MOTOLÂNCIA</h3></div><span>'+n+' de 2 escalados</span></div>'+
+    '<div class="express-driver-grid">'+motoCardHtml(v,1)+motoCardHtml(v,2)+'</div></section>';
+  box.querySelectorAll('[data-moto-edit]').forEach(b=>b.onclick=()=>{
+    motoEditingSlot=motoEditingSlot===b.dataset.motoEdit?'':b.dataset.motoEdit;renderExpressMoto();bindUnassignButtons($('#expressMotoBlock'));
+    $('#expressMotoBlock [data-moto-search="'+motoEditingSlot+'"]')?.focus();
+  });
+  box.querySelectorAll('[data-moto-search]').forEach(i=>i.oninput=()=>motoAutocomplete(i));
+}
+function motoAutocomplete(input){
+  const box=input.closest('.autocomplete-shell').querySelector('.autocomplete-results'),q=norm(input.value);
+  if(!q)return hideSuggestions(box);
+  const list=searchForField('moto',p=>searchMatches(p,q),12,q);
+  if(!list.length&&retryEmptySearch(box,()=>{if(document.body.contains(input))motoAutocomplete(input);}))return;
+  box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-moto-pick="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+(hasProfessionalFunction(p,'Motolância')?' • Motolância':'')+'</small></button>').join('')
+    :'<div class="autocomplete-empty">Nenhum profissional encontrado.</div>';
+  box.classList.add('show');
+  if(list.length)markFirstSuggestion(box);
+  box.querySelectorAll('[data-moto-pick]').forEach(b=>b.onclick=()=>saveMotoSlot(input.dataset.motoSearch,b.dataset.motoPick));
+}
+async function saveMotoSlot(key,proId){
+  if(!canEditOpenShift())return;
+  const [vId,n]=key.split('|');
+  const ok=await offline.userAction('Escalar motolância',async()=>{
+    try{
+      await closePrevistoRows(m=>m.viatura_id===vId&&norm(m.funcao)==='MOTOLANCIA '+n&&m.profissional_id!==proId);
+      return await assignProfessionalToVehicle(proId,vId,'Motolância '+n,'ESCALA_EXPRESSA');
+    }
+    catch(e){alert('Não foi possível escalar: '+(e.message||e));return false;}
+  });
+  if(actionFailed(ok)||!ok)return;
+  motoEditingSlot='';
+  document.activeElement?.blur?.();
+  markOperationalDirty();
+  await loadAll(selectedDate());await loadExpressScale();await refreshBookProjection().catch(()=>{});
 }
 // v61: menu ⋯ fecha ao escolher uma ação ou clicar fora.
 document.addEventListener('click',e=>{
@@ -6487,6 +6820,7 @@ document.addEventListener('click',e=>{
 async function expressUseFixed(...args){
   const r=await offline.userAction('Escalar condutor fixo',()=>expressUseFixedLocal(...args));
   await autoOffDriversPool().catch(()=>{});
+  await settleNoDriver().catch(error=>alert(error.message||error));
   return r;
 }
 async function expressUseFixedLocal(rowId){
@@ -6592,13 +6926,15 @@ function expressPermutaAutocomplete(){
   const box=$('#expressPermutaResults');
   $('#expressPermutaProId').value='';
   updateExpressPermutaModeLabels();
-  // v60o: abre a lista já ao clicar (sem precisar de 3 letras) e filtra a cada letra.
+  if(!q)return hideSuggestions(box);
   const titularId=selectedExpressPermutaRow?.profissional_id;
-  const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&searchMatches(p,q),q?15:80);
+  const list=searchForField('driver',p=>(expressDriverEdit||p.id!==titularId)&&searchMatches(p,q),15,q);
+  if(!list.length&&retryEmptySearch(box,()=>{if(document.activeElement===$('#expressPermutaSearch'))expressPermutaAutocomplete();}))return;
   box.innerHTML=list.length
     ? list.map(p=>'<button type="button" class="autocomplete-result" data-express-perm-pro="'+p.id+'"><b>'+esc(professionalLabel(p,'driver'))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.funcao_sistema||'')+' • '+esc(p.nome_completo)+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional compatível encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
+  if(list.length)markFirstSuggestion(box);
   box.querySelectorAll('[data-express-perm-pro]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.expressPermPro);
     $('#expressPermutaSearch').value=professionalLabel(p,'driver');
@@ -6612,6 +6948,7 @@ function expressPermutaAutocomplete(){
 async function saveExpressPermuta(...args){
   const result=await offline.userAction('Salvar condutor e permuta',()=>saveExpressPermutaLocal(...args));
   await reviewDriverPermutas();
+  await settleNoDriver().catch(error=>alert(error.message||error));
   return result;
 }
 async function saveExpressPermutaLocal(){
@@ -6660,7 +6997,7 @@ async function saveExpressPermutaLocal(){
       const elsewhere=activeTeamRows().find(m=>m.profissional_id===proId&&m.id!==old?.id);
       if(elsewhere){
         const oldV=vehicleById(elsewhere.viatura_id);
-        if(!confirm(pro.nome_completo+' já está em '+(oldV?.nome||elsewhere.viatura_snapshot||'outra escala')+
+        if(!await uiConfirm(pro.nome_completo+' já está em '+(oldV?.nome||elsewhere.viatura_snapshot||'outra escala')+
           '.\n\nDeseja transferir para esta escala?'))return;
       }
       if(activeOccurrence(v)||(old&&memberIsBusy(old))||(elsewhere&&memberIsBusy(elsewhere))){
@@ -6702,7 +7039,7 @@ async function removeExpressDriverLocal(){
   }
   if(memberIsBusy(current))return alert('O condutor está empenhado. Aguarde o fim da ocorrência.');
   const name=professionalNameById(current.profissional_id)||current.nome_snapshot||'este condutor';
-  if(!confirm('Desescalar '+name+' desta posição? A posição ficará NÃO ESCALADO.'))return;
+  if(!await uiConfirm('Desescalar '+name+' desta posição? A posição ficará NÃO ESCALADO.'))return;
   button.disabled=true;saveButton.disabled=true;
   try{
     const {data,error}=await supabase.from('equipe_plantao').update({
@@ -6733,7 +7070,7 @@ async function expressToggleRotationLocal(rowId){
     if(current&&!expressMemberOwnsSeat(reference,vehicle,current))throw new Error('A escala pertence a outra posição. Confira antes de alterar.');
     if(current&&isRotationMember(current)){
       if(memberIsBusy(current))throw new Error('O condutor está em atendimento. Aguarde o retorno.');
-      if(!confirm('Desescalar '+priorityPersonName(current)+' do revezamento?'))return;
+      if(!await uiConfirm('Desescalar '+priorityPersonName(current)+' do revezamento?'))return;
       await deactivateTeamRow(current,new Date().toISOString());
     }else{
       const professional=current?.profissionais||professionals.find(p=>p.id===reference.profissional_id);
@@ -6760,12 +7097,12 @@ async function expressAbsentLocal(rowId){
     if(st.current&&!expressMemberOwnsSeat(r,v,st.current))
       throw new Error('A equipe encontrada pertence a outra posição. Nenhuma alteração realizada.');
     if(st.state==='absent')return; // v64: já está AUSENTE (antes cada clique criava outra linha)
-    if(st.previsto&&!confirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE (não veio)?'))return;
+    if(st.previsto&&!await uiConfirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE (não veio)?'))return;
     if(st.previsto)await closePrevistoRows(m=>m.id===st.previsto.id,now);
     if(st.current&&st.current.profissional_id===r.profissional_id&&
-      !confirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE e tirar da '+(v.nome||v.codigo)+'?'))return;
+      !await uiConfirm('Marcar '+(r.nome_referencia||'o condutor')+' como AUSENTE e tirar da '+(v.nome||v.codigo)+'?'))return;
     if(st.current&&st.current.profissional_id!==r.profissional_id&&
-      !confirm('O titular '+(r.nome_referencia||'')+
+      !await uiConfirm('O titular '+(r.nome_referencia||'')+
         ' tem uma permuta ativa com '+displayName(st.current.profissionais)+
         '. Marcar AUSENTE também retirará este substituto da posição '+
         (v.nome||v.codigo)+'. Deseja continuar?'))return;
@@ -6805,7 +7142,7 @@ async function restoreFixedDrivers(...args){
 async function restoreFixedDriversLocal(){
   if(!canEditOpenShift()||!scaleRows.length)return;
   if(!currentPlantao)await ensurePlantaoForBook();
-  if(!confirm('Restaurar todos os condutores fixos desta Ala/turno? As exceções atuais de condutor serão substituídas.'))return;
+  if(!await uiConfirm('Restaurar todos os condutores fixos desta Ala/turno? As exceções atuais de condutor serão substituídas.'))return;
   for(const r of scaleRows){
     const v=vehicleByCode(r.codigo_viatura);
     if(v&&r.profissional_id)await assignProfessionalToVehicle(r.profissional_id,v.id,'Condutor','ESCALA_EXPRESSA');
@@ -6817,23 +7154,14 @@ function expressSearch(role,q){
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
   const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
   const n=norm(q);
+  if(!n)return hideSuggestions(box);
   const allowed=p=>role==='tech'?allowedForField(p,'tech'):canTakeField(p,'nurse');
   const selected=role==='tech'?expressTechSelected:expressNurseSelected;
-  const list=professionals.filter(p=>allowed(p)&&searchMatches(p,n)&&!selected.has(p.id))
-    .sort((a,b)=>Number(techInNurseSlot(a,role))-Number(techInNurseSlot(b,role))).slice(0,15);
+  const list=rankPeople(professionals.filter(p=>allowed(p)&&searchMatches(p,n)&&!selected.has(p.id)),n,p=>techInNurseSlot(p,role)?-1000:0).slice(0,15);
+  if(!list.length&&retryEmptySearch(box,()=>{if(norm(input?.value)===n&&!box.dataset.picker)expressSearch(role,input.value);}))return;
   box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-exp-prof="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+' • '+esc(p.funcao_sistema)+'</small></button>').join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-exp-register="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
-  // v65g: se a lista local veio vazia/incompleta, recarrega o cadastro uma vez e refaz a busca.
-  if(!list.length&&n&&!expressSearch._busy&&Date.now()-(expressSearch._at||0)>5000){
-    expressSearch._busy=true;expressSearch._at=Date.now();
-    box.innerHTML='<div class="autocomplete-empty">Buscando no cadastro...</div>';
-    const old=professionals;professionals=[];
-    ensureProfessionals().catch(e=>{professionals=old;console.warn('Falha ao recarregar profissionais',e)}).finally(()=>{
-      expressSearch._busy=false;
-      if(norm(input?.value)===n)expressSearch(role,input.value);
-    });
-    return;
-  }
+  if(list.length)markFirstSuggestion(box);
   box.querySelectorAll('[data-exp-prof]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.expProf);
     if(p)selectExpressProfessional(p,role);
@@ -6841,14 +7169,14 @@ function expressSearch(role,q){
   const register=box.querySelector('[data-exp-register]');
   if(register)register.onclick=()=>openExpressRegistration(role);
 }
-function selectExpressProfessional(p,role){
+async function selectExpressProfessional(p,role){
   const selected=role==='tech'?expressTechSelected:expressNurseSelected;
   const other=role==='tech'?expressNurseSelected:expressTechSelected;
   if(other.has(p.id)){
     alert(displayName(p)+' já está selecionado para '+(role==='tech'?'USA':'USB')+'. Remova da outra lista antes de escolher esta função.');
     return;
   }
-  if(!confirmTechInNurseSlot(p,role))return;
+  if(!await confirmTechInNurseSlot(p,role))return;
   const input=role==='tech'?$('#expressTechSearch'):$('#expressNurseSearch');
   const box=role==='tech'?$('#expressTechResults'):$('#expressNurseResults');
   // v59: logo depois do nome, pergunta FIXO (primeira opção) ou REVEZAMENTO.
@@ -6966,9 +7294,9 @@ function showExpressModePicker(p,role){
   const type=role==='tech'?'USB':'USA';
   box.dataset.picker='mode';
   input.value=displayName(p);
-  box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+': como fica no serviço?</div>'+
-    '<button type="button" class="autocomplete-result express-picker-opt is-kbd" data-pick-mode="FIXO"><b>FIXO EM VIATURA</b><small>escolher a '+type+' em seguida</small></button>'+
-    '<button type="button" class="autocomplete-result express-picker-opt" data-pick-mode="REVEZAMENTO"><b>REVEZAMENTO</b><small>fila '+type+' de revezamento</small></button>';
+  box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+'</div>'+
+    '<button type="button" class="autocomplete-result express-picker-opt is-kbd" data-pick-mode="FIXO"><b>FIXO EM VIATURA</b></button>'+
+    '<button type="button" class="autocomplete-result express-picker-opt" data-pick-mode="REVEZAMENTO"><b>REVEZAMENTO</b><small>fila '+type+'</small></button>';
   box.classList.add('show');
   box.querySelector('[data-pick-mode="FIXO"]').onclick=()=>showExpressVehiclePicker(p,role);
   box.querySelector('[data-pick-mode="REVEZAMENTO"]').onclick=()=>addExpressSelection(p,role,'REVEZAMENTO','');
@@ -6987,7 +7315,7 @@ function showExpressVehiclePicker(p,role){
   // v59: só aparecem as viaturas livres (sem ninguém escalado nem já escolhida nesta lista).
   const list=expressFixedVehicles(role).filter(v=>occupant(v)==='livre');
   const firstFree=0;
-  box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+': FIXO em qual viatura?</div>'+
+  box.innerHTML='<div class="express-picker-title">'+esc(displayName(p))+' • FIXO EM QUAL VIATURA?</div>'+
     (list.length?list.map((v,i)=>'<button type="button" class="autocomplete-result express-picker-opt'+(i===firstFree?' is-kbd':'')+'" data-pick-vehicle="'+esc(v.id)+'"><b>'+esc(v.nome||v.codigo)+'</b><small>livre</small></button>').join('')
       :'<div class="express-picker-empty">Todas as viaturas já têm alguém. Escolha REVEZAMENTO.</div>')+
     '<button type="button" class="autocomplete-result express-picker-opt'+(list.length?'':' is-kbd')+'" data-pick-back="1"><b>← voltar</b></button>';
@@ -7158,7 +7486,7 @@ function preparedExpressSelections(){
     ...[...expressNurseSelected.values()].map(item=>({...item,role:'nurse',funcao:'Enfermeiro',group:'USA_ENFERMEIRO'}))
   ];
 }
-function validateExpressSelections(entries){
+async function validateExpressSelections(entries){
   const fixedPositions=new Set(),people=new Set();
   const warnings=[];
   for(const item of entries){
@@ -7190,7 +7518,7 @@ function validateExpressSelections(entries){
       if(!samePlacement)warnings.push(displayName(p)+' já consta em outra posição da escala e será transferido.');
     }
   }
-  if(warnings.length&&!confirm('ATENÇÃO — ALTERAÇÕES NA EQUIPE\n\n'+[...new Set(warnings)].join('\n')+'\n\nDeseja continuar com essas alterações?'))return false;
+  if(warnings.length&&!await uiConfirm('ATENÇÃO — ALTERAÇÕES NA EQUIPE\n\n'+[...new Set(warnings)].join('\n')+'\n\nDeseja continuar com essas alterações?'))return false;
   return true;
 }
 async function putProfessionalInRotation(pro,group,funcao,driverMetadata=null){
@@ -7235,7 +7563,7 @@ async function confirmExpressLocal(opts={}){
     return;
   }
   try{
-    if(!validateExpressSelections(prepared))return;
+    if(!await validateExpressSelections(prepared))return;
   }catch(e){alert('Verifique a seleção de profissionais: '+(e.message||e));return}
   if(!currentPlantao){
     try{await ensurePlantaoForBook()}catch(e){alert(e.message||e);return}
@@ -7299,7 +7627,7 @@ function crewPlacementSignature(m){
 async function openCrewReorganization(){
   await Promise.all([...activeLoads]);
   if(!canEditOpenShift())return;
-  if(expressTechSelected.size||expressNurseSelected.size)return window.alert('Confirme ou limpe os nomes que ainda estão na prévia antes de reorganizar.');
+  if(expressTechSelected.size||expressNurseSelected.size)return uiAlert('Confirme ou limpe os nomes que ainda estão na prévia antes de reorganizar.');
   $('#crewReorganizationType').value='USB';$('#crewReorganizationMode').value='ROTATE';
   $('#crewReorganizationReason').value='';$('#crewReorganizationRotate').checked=true;
   renderCrewReorganization();openModal('crewReorganizationModal');
@@ -7449,7 +7777,7 @@ async function applyCrewReorganization(){
     closeModal('crewReorganizationModal');
     clearOperationalDirty();setSync('Equipe reorganizada · histórico individual e Livro preservados');
   }catch(error){
-    if(recorded){closeModal('crewReorganizationModal');window.alert('As alterações foram salvas, mas a tela não terminou de atualizar. Atualize o painel; não é necessário confirmar novamente.');}
+    if(recorded){closeModal('crewReorganizationModal');uiAlert('As alterações foram salvas, mas a tela não terminou de atualizar. Atualize o painel; não é necessário confirmar novamente.');}
     else $('#crewReorganizationError').textContent=error.message||String(error);
   }
   finally{button.disabled=false;}
@@ -7726,7 +8054,7 @@ async function confirmAssignLocal(){
         const occupied=activeTeamRows().find(m=>m.id!==editRow.id&&m.viatura_id===v.id&&
           (vehicleType(v)==='USB'&&['tech','nurse'].includes(role)?['tech','nurse'].includes(teamRoleKey(m)):teamRoleKey(m)===teamRoleKey({...editRow,funcao})));
         if(occupied){
-          if(!confirm('Já existe '+roleLabel(teamRoleKey(occupied))+' em '+v.nome+'.\n\nDeseja substituir '+displayName(occupied.profissionais)+'?'))return;
+          if(!await uiConfirm('Já existe '+roleLabel(teamRoleKey(occupied))+' em '+v.nome+'.\n\nDeseja substituir '+displayName(occupied.profissionais)+'?'))return;
           await deactivateTeamRow(occupied,now);
         }
 
@@ -7807,12 +8135,32 @@ async function removeTeamMember(...args){
 async function removeTeamMemberLocal(id){
   return unassignMemberLocal(id);
 }
-function vehicleUnassignHtml(v){
-  if(!isOperator()||norm(currentPlantao?.status)!=='ABERTO')return '';
-  return '<div class="roster-unassign-list">'+vehicleMembers(v).map(m=>
-    '<div><span><small>'+esc(roleLabel(teamRoleKey(m)))+'</small><strong>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</strong></span>'+
-    '<button type="button" class="roster-unassign-btn" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(v.id)+'">DESESCALAR</button></div>'
-  ).join('')+'</div>';
+function regionalScaleState(v){
+  const need=requiredDispatchRoles(v),crew=[...vehicleMembers(v),...previstoRows().filter(m=>m.viatura_id===v.id)];
+  if(!crew.length)return 'empty';
+  return need.every(role=>crewHasRole(crew,role))?'complete':'partial';
+}
+function regionalScaleCardHtml(v){
+  const st=statusInfo(v),state=regionalScaleState(v),open=isOperator()&&isOpenShift(currentPlantao),o=activeOccurrence(v);
+  const need=requiredDispatchRoles(v),crew=vehicleMembers(v),late=previstoRows().filter(m=>m.viatura_id===v.id),used=new Set();
+  const row=(label,m,isLate=false)=>'<div class="rs-slot'+(m?isLate?' is-late':'':' is-vacant')+'"><small>'+esc(label)+'</small><b>'+esc(m?(displayName(m.profissionais)||m.nome_snapshot||'—'):'VAGO')+'</b>'+
+    (isLate?'<span class="crew-late-tag">NÃO CHEGOU</span>':'')+
+    (m&&open?(isLate?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">✓ CHEGOU</button>'
+      :'<button type="button" class="rs-remove" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(v.id)+'" aria-label="Desescalar '+esc(displayName(m.profissionais)||m.nome_snapshot||'')+'" title="Desescalar">✕</button>'):'')+'</div>';
+  const match=(m,role)=>!used.has(m)&&(teamRoleKey(m)===role||(role==='tech'&&teamRoleKey(m)==='nurse'));
+  const slots=expectedRoles(v).map(role=>{
+    const m=crew.find(x=>match(x,role)),l=m?null:late.find(x=>match(x,role));
+    if(m||l)used.add(m||l);
+    return m||l||need.includes(role)?row(roleLabel(role),m||l||null,!!l):'';
+  }).join('')+crew.filter(m=>!used.has(m)).map(m=>row(roleLabel(teamRoleKey(m)),m)).join('');
+  const alert=open&&!o&&state!=='complete';
+  const tag=o||st.key!=='base'?st.label:state==='complete'?'QRV · APTA':state==='empty'?'NÃO ESCALADO':'INCOMPLETO';
+  return '<article class="rs-card is-'+state+(alert?' needs-crew':'')+(vehicleType(v).includes('USA')?' kind-usa':'')+'" data-team-card data-v="'+esc(v.id)+'">'+
+    '<header><strong>'+esc(v.nome||v.codigo)+'</strong><span class="rs-tag'+(o||st.key!=='base'?' is-other':'')+'">'+esc(tag)+'</span></header>'+
+    '<div class="rs-slots">'+slots+'</div>'+
+    (open?'<div class="rs-actions"><button type="button" class="rs-edit" data-regional-team="'+esc(v.id)+'">'+(state==='empty'?'ESCALAR':'EDITAR EQUIPE')+'</button>'+
+      '<button type="button" class="rs-paste" data-regional-import="'+esc(v.id)+'">COLAR DO WHATSAPP</button></div>':'')+
+  '</article>';
 }
 function bindUnassignButtons(root){
   root?.querySelectorAll('[data-unassign-member]').forEach(button=>button.onclick=async()=>{
@@ -7829,7 +8177,7 @@ async function unassignMemberLocal(id,expectedVehicleId=null){
   const v=vehicleById(m.viatura_id);
   if(memberIsBusy(m)||(v&&activeOccurrence(v)))return alert('Aguarde o encerramento da ocorrência antes de desescalar este profissional.');
   const name=displayName(m.profissionais)||m.nome_snapshot||'este profissional';
-  if(!confirm('Desescalar '+name+(v?' da '+(v.nome||v.codigo):' da escala atual')+'? Os demais integrantes e o histórico serão mantidos.'))return;
+  if(!await uiConfirm('Desescalar '+name+(v?' da '+(v.nome||v.codigo):' da escala atual')+'? Os demais integrantes e o histórico serão mantidos.'))return;
   try{
     const {data,error}=await supabase.from('equipe_plantao').update({status:'INATIVO',saiu_em:new Date().toISOString(),tipo_alteracao_escala:'DESESCALADO'})
       .eq('id',m.id).eq('plantao_id',currentPlantao.id).eq('status','ATIVO').select('id').maybeSingle();
@@ -8042,12 +8390,12 @@ async function ensureOperationalScaleFromFixed(){
 }
 
 /* ---------- livro do plantão / serviço interno ---------- */
-function showTeamScope(scope){
+async function showTeamScope(scope){
   const current=activeTeamScope();
   if(current!==scope){
     const allowed=current==='operational'
-      ? confirmUnsavedRisk({includeOperational:true,action:'abrir o Serviço Interno'})
-      : confirmUnsavedRisk({includeInternal:true,action:'voltar para a Escala Operacional'});
+      ? await confirmUnsavedRisk({includeOperational:true,action:'abrir o Serviço Interno'})
+      : await confirmUnsavedRisk({includeInternal:true,action:'voltar para a Escala Operacional'});
     if(!allowed)return false;
   }
   const internal=scope==='internal';
@@ -8251,6 +8599,18 @@ document.addEventListener('click',e=>{
   e.preventDefault();
   setRadioHorario(b.dataset.radioHorario,Number(b.dataset.h)).catch(err=>alert(err.message||err));
 });
+// Posição que ainda falta definir. EXTRA sem titular previsto não conta como pendência.
+function internalSlotPending(slot){
+  const fixed=fixedInternalRow(slot.code);
+  return isOpenShift(currentPlantao)&&bookMeta?.plantao_id===currentPlantao?.id&&
+    internalStatusValue(internalRow(slot.code),fixed)==='VAGO'&&(!!fixed||!/EXTRA/.test(slot.code+' '+slot.label));
+}
+function renderInternalPendingAlert(){
+  const btn=document.querySelector('[data-team-scope="internal"]');if(!btn)return;
+  const n=BOOK_INTERNAL_SLOTS.filter(internalSlotPending).length;
+  btn.classList.toggle('needs-crew',n>0);
+  btn.innerHTML='SERVIÇO INTERNO'+(n?' <span class="scope-alert">'+n+' NÃO ESCALADO'+(n===1?'':'S')+'</span>':'');
+}
 function internalSlotHtml(slot,bookLayout=false){
   const row=internalRow(slot.code),fixed=fixedInternalRow(slot.code);
   const titular=fixed?fixedReferenceName(fixed):'SEM TITULAR PREVISTO';
@@ -8274,7 +8634,7 @@ function internalSlotHtml(slot,bookLayout=false){
       '<div class="internal-fixed-label">ESCALADO NA ESCALA FIXA</div>'+
       '<div class="internal-fixed-name '+(!fixed?'internal-empty-fixed':'')+'">'+esc(titular)+'</div>');
   const headerHtml=horarioTag+header;
-  return '<div class="internal-slot '+slot.funcao.toLowerCase()+' status-'+statusClass+
+  return '<div class="internal-slot '+slot.funcao.toLowerCase()+' status-'+statusClass+(internalSlotPending(slot)?' needs-crew':'')+
     (bookLayout?' express-driver-card '+badge.style:'')+'" data-internal-slot="'+slot.code+'">'+
     headerHtml+
     '<input type="hidden" data-int-type="'+slot.code+'" value="'+status+'">'+
@@ -8286,7 +8646,7 @@ function internalSlotHtml(slot,bookLayout=false){
     '</div>'+
     '<div class="internal-permuta-box '+(status==='PERMUTA'||(status==='ESCALADO'&&!fixed)?'show':'')+'" data-int-permuta="'+slot.code+'">'+
       '<label>'+(fixed?'QUEM ESTÁ NO LUGAR DE '+esc(titular):'QUEM VAI NESTA POSIÇÃO')+'</label>'+
-      '<div class="autocomplete-shell"><input data-int-search="'+slot.code+'" autocomplete="off" placeholder="Digite 3 letras do nome..." value="'+esc(substitute||(status==='ESCALADO'&&!fixed?professionalNameById(row?.profissional_id)||row?.nome_snapshot||'':''))+'"><div class="autocomplete-results" data-int-results="'+slot.code+'"></div></div>'+
+      '<div class="autocomplete-shell"><input data-int-search="'+slot.code+'" autocomplete="off" placeholder="Digite o nome" value="'+esc(substitute||(status==='ESCALADO'&&!fixed?professionalNameById(row?.profissional_id)||row?.nome_snapshot||'':''))+'"><div class="autocomplete-results" data-int-results="'+slot.code+'"></div></div>'+
       '<div class="internal-permuta-selected">'+(substitute?'Substituto: '+esc(substitute):!fixed&&status==='ESCALADO'?'Escolhido: '+esc(professionalNameById(row?.profissional_id)||row?.nome_snapshot||''):fixed?'Selecione o substituto para registrar a permuta.':'Digite e escolha o nome.')+'</div>'+
     '</div>'+
     (bookLayout?'':'<div class="internal-card-footer"><small>Situação: <b>'+status+'</b> • salva sozinho</small></div>')+
@@ -8308,7 +8668,7 @@ function renderInternalEditorTo(selector){
       return status!=='VAGO';
     }).length;
     return '<section class="internal-section-group '+g.key+'">'+
-      '<div class="internal-section-head"><div><h3>'+g.title+'</h3><p>'+g.sub+'</p></div><span class="internal-section-count">'+defined+'/'+slots.length+' definidos</span></div>'+
+      '<div class="internal-section-head"><div><h3>'+g.title+'</h3><p>'+g.sub+'</p></div><span class="internal-section-count'+(slots.some(internalSlotPending)?' is-alert':'')+'">'+defined+'/'+slots.length+' definidos</span></div>'+
       '<div class="internal-section-body">'+slots.map(slot=>internalSlotHtml(slot,bookLayout)).join('')+'</div>'+
     '</section>';
   }).join('');
@@ -8321,7 +8681,7 @@ function renderInternalEditorTo(selector){
     const noTitular=!fixedInternalRow(code);
     card.querySelectorAll('[data-int-status="'+code+'"]').forEach(x=>x.classList.toggle('active',value!=='VAGO'&&x.dataset.value===value));
     card.querySelector('[data-int-permuta="'+code+'"]').classList.toggle('show',value==='PERMUTA'||(value==='ESCALADO'&&noTitular));
-    card.classList.remove('status-escalado','status-ausente','status-permuta','status-vago');
+    card.classList.remove('status-escalado','status-ausente','status-permuta','status-vago','needs-crew');
     card.classList.add('status-'+value.toLowerCase());
     const badge=card.querySelector('[data-int-badge]');
     if(badge){
@@ -8349,21 +8709,22 @@ function renderInternalEditors(){
   if($('#internalAlaTurnoBadge'))$('#internalAlaTurnoBadge').textContent='ALA '+scaleCtx.ala+' • '+scaleCtx.turno;
   renderInternalEditorTo('#teamInternalEditor');
   renderInternalEditorTo('#internalScaleEditor');
+  renderInternalPendingAlert();
 }
 function internalAutocomplete(code,q,root=document){
   const box=root.querySelector('[data-int-results="'+code+'"]'),n=norm(q);
   if(!box)return;
   const hidden=root.querySelector('[data-int-id="'+code+'"]');
   if(hidden)hidden.value='';
-  if(n.length<3){box.classList.remove('show');box.innerHTML='';return}
-  const list=professionals.filter(p=>searchMatches(p,n))
-    .sort((a,b)=>Number(professionalCanFillSlot(b,code))-Number(professionalCanFillSlot(a,code))||
-      String(a.nome_completo).localeCompare(String(b.nome_completo),'pt-BR')).slice(0,15);
+  if(!n)return hideSuggestions(box);
+  const list=rankPeople(professionals.filter(p=>searchMatches(p,n)),n,p=>professionalCanFillSlot(p,code)?30:0).slice(0,15);
+  if(!list.length&&retryEmptySearch(box,()=>{const i=root.querySelector('[data-int-search="'+code+'"]');if(i&&norm(i.value)===n)internalAutocomplete(code,i.value,root);}))return;
   const input=root.querySelector('[data-int-search="'+code+'"]'),idEl=root.querySelector('[data-int-id="'+code+'"]');
   box.innerHTML=list.length
     ? list.map(p=>'<button type="button" class="autocomplete-result" data-int-prof="'+p.id+'"><b>'+esc(professionalLabel(p,'other'))+'</b>'+regionalPersonTag(p)+'<small>'+esc(professionalFunctions(p).join(' / '))+'</small></button>').join('')
     : '<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-register-new="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
+  if(list.length)markFirstSuggestion(box);
   box.querySelectorAll('[data-int-prof]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.intProf);
     if(!p)return;
@@ -8877,7 +9238,7 @@ async function executeShiftTransition(mode){
     // Um atendimento novo do outro computador precisa aparecer na escolha da passagem.
     if(activeHandoffOccurrences().map(o=>o.id).sort().join()!==listed){
       openShiftTransition();
-      return window.alert('Os atendimentos em andamento mudaram ao conferir com o servidor. Confira a lista da passagem e confirme novamente.');
+      return uiAlert('Os atendimentos em andamento mudaram ao conferir com o servidor. Confira a lista da passagem e confirme novamente.');
     }
     renderShiftClosingPending();updateShiftTransitionButtons();
   }
@@ -9777,23 +10138,23 @@ $('#passwordRecoveryForm').onsubmit=async e=>{
     msg.textContent='Não foi possível redefinir a senha: '+(error.message||error);
   }finally{btn.disabled=false}
 };
-$('#logoutBtn').onclick=()=>{
-  if(!window.confirm('Desautorizar este computador? Será necessária uma nova liberação para abrir a central aqui.'))return;
-  if(offline.status().pending&&!confirm('Existem alterações ainda guardadas neste computador. Ao sair, elas continuarão pendentes nesta conta. Deseja sair?'))return;
-  if(!confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'sair do sistema'}))return;
-  if(anyDraftModalOpen()&&!confirm('Há uma janela com dados não salvos. Sair mesmo assim?'))return;
+$('#logoutBtn').onclick=async()=>{
+  if(!await uiAsk('Desautorizar este computador? Será necessária uma nova liberação para abrir a central aqui.'))return;
+  if(offline.status().pending&&!await uiAsk('Existem alterações ainda guardadas neste computador. Ao sair, elas continuarão pendentes nesta conta. Deseja sair?'))return;
+  if(!await confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'sair do sistema'}))return;
+  if(anyDraftModalOpen()&&!await uiAsk('Há uma janela com dados não salvos. Sair mesmo assim?'))return;
   clearSamuPdfReadyFile();
   requestedLogout=true;
   supabase.auth.signOut({scope:'local'});
 };
-$('#offlineRetry').onclick=()=>offline.retryConflicts().catch(error=>window.alert(error.message||error));
+$('#offlineRetry').onclick=()=>offline.retryConflicts().catch(error=>uiAlert(error.message||error));
 $('#offlineConflicts').onclick=async event=>{
   const retry=event.target.closest('[data-conflict-retry]'),discard=event.target.closest('[data-conflict-discard]');
   const discardAll=event.target.closest('[data-conflict-discard-all]');
   try{
     if(discardAll){
       const n=offline.status().conflicts.length;
-      if(!window.confirm('Descartar '+(n===1?'a ação que não foi aceita':'as '+n+' ações que não foram aceitas')+' pelo banco?\n\nO que já está gravado no banco não muda. As ações descartadas ficam guardadas em "Baixar cópia das pendências".'))return;
+      if(!await uiAsk('Descartar '+(n===1?'a ação que não foi aceita':'as '+n+' ações que não foram aceitas')+' pelo banco?\n\nO que já está gravado no banco não muda. As ações descartadas ficam guardadas em "Baixar cópia das pendências".'))return;
       await offline.discardConflicts();
       return;
     }
@@ -9801,10 +10162,10 @@ $('#offlineConflicts').onclick=async event=>{
     if(discard){
       const item=offline.status().conflicts.find(c=>c.id===discard.dataset.conflictDiscard);
       if(!item)return;
-      if(!window.confirm('Descartar somente esta ação?\n\n'+item.label+'\n\nO banco mantém o que foi gravado no outro computador. A ação descartada fica guardada em "Baixar cópia das pendências". As outras ações continuam sendo enviadas.'))return;
+      if(!await uiAsk('Descartar somente esta ação?\n\n'+item.label+'\n\nO banco mantém o que foi gravado no outro computador. A ação descartada fica guardada em "Baixar cópia das pendências". As outras ações continuam sendo enviadas.'))return;
       await offline.discardConflict(item.id);
     }
-  }catch(error){window.alert(error.message||error)}
+  }catch(error){uiAlert(error.message||error)}
 };
 $('#offlineExport').onclick=()=>offline.exportPending();
 $('#offlineLogin').onclick=()=>{
@@ -9812,10 +10173,16 @@ $('#offlineLogin').onclick=()=>{
   $('#authMsg').textContent='Use a mesma conta que autorizou este computador para sincronizar suas alterações.';
 };
 $('#offlineArchive').onclick=async()=>{
-  if(!window.confirm('Arquivar TODAS as alterações pendentes deste computador e carregar os dados atuais do servidor? A cópia local será mantida no arquivo de pendências para conferência.'))return;
+  if(!await uiAsk('Arquivar TODAS as alterações pendentes deste computador e carregar os dados atuais do servidor? A cópia local será mantida no arquivo de pendências para conferência.'))return;
   await offline.archivePending();
   if(navigator.onLine)await offline.prepare();
   await loadAll(selectedDate(),currentPlantao?.turno);
+};
+$('#destShortcut').onclick=async()=>{
+  if(document.querySelector('.page.active')?.id!=='base'&&await openPage('base')===false)return;
+  const box=$('#destinationsPanel');box.open=true;
+  box.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  box.querySelector('summary')?.focus({preventScroll:true});
 };
 $$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
 
@@ -10014,7 +10381,7 @@ $('#shiftDate').onchange=async()=>{
     alert('PLANTÃO AINDA ABERTO\n\nPara proteger equipes, ocorrências e o Livro, a troca de data fica bloqueada enquanto o plantão não for encerrado. Use ENCERRAR PLANTÃO / ENVIAR LIVRO para concluir e avançar.');
     return;
   }
-  if(!confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'trocar a data do plantão'})){
+  if(!await confirmUnsavedRisk({includeOperational:true,includeInternal:true,includeBook:true,action:'trocar a data do plantão'})){
     $('#shiftDate').value=previous;
     return;
   }
@@ -10051,14 +10418,13 @@ $('#earlyExitExtra').onchange=updateEarlyExitPreview;
 $('#earlyExitSaveBtn').onclick=saveEarlyExit;
 $('#earlyExitRemoveBtn').onclick=removeEarlyExit;
 $('#manualRotationSave').onclick=()=>persistManualQueue();
-$('#manualRotationReset').onclick=()=>{if(confirm('Cancelar a prioridade manual desta fila e voltar ao revezamento automático?'))persistManualQueue(true)};
-$('#teamReloadBtn').onclick=()=>{
-  if(!confirmUnsavedRisk({includeOperational:true,includeInternal:true,action:'atualizar a equipe'}))return;
+$('#manualRotationReset').onclick=async()=>{if(await uiAsk('Cancelar a prioridade manual desta fila e voltar ao revezamento automático?'))persistManualQueue(true)};
+$('#teamReloadBtn').onclick=async()=>{
+  if(!await confirmUnsavedRisk({includeOperational:true,includeInternal:true,action:'atualizar a equipe'}))return;
   autoFollowCurrentShift?synchronizeCurrentOperationalShift(true):loadAll(selectedDate());
 };
 $('#saveOcc').onclick=async()=>actionFailed(await saveOccurrence());$('#occVehicleSelect').onchange=renderDispatchCrewPanel;
 $('#occImportRaw').addEventListener('input', importRegulationText);
-$('#occImportParseBtn').onclick=importRegulationText;
 $('#occImportClearBtn').onclick=resetRegulationImport;
 ['occImportLogradouro','occImportComplemento','occImportReferencia'].forEach(id =>
   $('#' + id).addEventListener('input',syncRegulationAddress));$('#saveTeam').onclick=saveQuickTeam;$('#saveOccEdit').onclick=saveOccurrenceEdit;
@@ -10105,7 +10471,7 @@ $('#expressTechAllRotationBtn')?.addEventListener('click',async()=>{
   const rows=fixedUsbNursingRows();
   const free=rows.filter(m=>!busy.has(m.profissional_id));
   const held=rows.filter(m=>busy.has(m.profissional_id));
-  if(free.length&&!confirm('Colocar em REVEZAMENTO:\n\n'+free.map(m=>(displayName(m.profissionais)||m.nome_snapshot)+' ('+(vehicleById(m.viatura_id)?.nome||'')+')').join('\n')+
+  if(free.length&&!await uiAsk('Colocar em REVEZAMENTO:\n\n'+free.map(m=>(displayName(m.profissionais)||m.nome_snapshot)+' ('+(vehicleById(m.viatura_id)?.nome||'')+')').join('\n')+
     (held.length?'\n\nFicam como estão (em ocorrência): '+held.map(m=>displayName(m.profissionais)||m.nome_snapshot).join(', '):'')+'\n\nConfirma?'))return;
   try{
     await offline.userAction('Técnicos em revezamento',async()=>{
@@ -10121,7 +10487,6 @@ $('#expressTechAllRotationBtn')?.addEventListener('click',async()=>{
   maybeAutoSaveExpress();
 });
 $('#expressTechSearch').oninput=e=>{delete $('#expressTechResults').dataset.picker;expressSearch('tech',e.target.value);};$('#expressNurseSearch').oninput=e=>{delete $('#expressNurseResults').dataset.picker;expressSearch('nurse',e.target.value);};
-$('#expressTechSearch').onfocus=e=>{if(!$('#expressTechResults').dataset.picker)expressSearch('tech',e.target.value);};$('#expressNurseSearch').onfocus=e=>{if(!$('#expressNurseResults').dataset.picker)expressSearch('nurse',e.target.value);};
 $('#expressTechAddBtn').onclick=()=>openExpressRegistration('tech');
 $('#expressNurseAddBtn').onclick=()=>openExpressRegistration('nurse');
 $('#applyExpressPreviewBtn').onclick=()=>{$('#expressStatus').className='express-status ok';$('#expressStatus').innerHTML='<b>Prévia preparada:</b> '+expressTechSelected.size+' técnico(s)/enfermeiro(s) para USB e '+expressNurseSelected.size+' enfermeiro(s) para USA. Clique em CONFIRMAR para gravar.'};
@@ -10133,8 +10498,8 @@ $('#assignMode').onchange=()=>$('#assignVehicleWrap').classList.toggle('hidden',
 $('#confirmAssignBtn').onclick=confirmAssign;$('#saveIndividualOccBtn').onclick=saveIndividualOccurrence;
 $('#regRole').onchange=renderRegistry;$('#registerProfessionalBtn').onclick=registerProfessional;
 $$('.scale-scope-btn').forEach(b=>b.onclick=()=>showTeamScope(b.dataset.teamScope));
-$('#internalReloadBtn').onclick=()=>{
-  if(!confirmUnsavedRisk({includeInternal:true,action:'recarregar o Serviço Interno'}))return;
+$('#internalReloadBtn').onclick=async()=>{
+  if(!await confirmUnsavedRisk({includeInternal:true,action:'recarregar o Serviço Interno'}))return;
   loadBookData().then(()=>{renderInternalEditors();renderBook();renderScaleConfirmationStates()});
 };
 $('#confirmInternalBtn').onclick=()=>confirmInternalTeam('#teamInternalEditor');
@@ -10358,7 +10723,7 @@ async function applyGroupRotationInner(key,restore){
       (busy.has(m.profissional_id)?'  — EM OCORRÊNCIA: entra na fila quando voltar, já contando esta ocorrência':'')).join('\n')+
     (held.length?'\n\nFicam como estão (em ocorrência): '+held.map(name).join(', '):'')+
     (blocked.length?'\n\nNão voltam agora: '+blocked.join(', '):'')+'\n\nConfirma?';
-  if(!confirm(text))return;
+  if(!await uiAsk(text))return;
   const type=key.slice(0,3);
   try{
     await offline.userAction(restore?'Voltar ao normal ('+label+')':'Todos em revezamento ('+label+')',async()=>{
