@@ -3576,9 +3576,8 @@ function renderTeamPreview(){
       '<span class="rq-legend-note">Clique no número para abrir a ocorrência. O número ao lado do nome = ocorrências finalizadas com participação.</span></div>'+
     ['USA','USB','MOTO','OUTRAS VIATURAS'].map(type=>quickVehicles(type==='MOTO'?'MOTOLÂNCIA':type==='USA'?'USA — SUPORTE AVANÇADO':type==='USB'?'USB — SUPORTE BÁSICO':type,anVehicles.filter(v=>type==='MOTO'?vehicleType(v).includes('MOTO'):type==='OUTRAS VIATURAS'?!['USA','USB'].includes(vehicleType(v))&&!vehicleType(v).includes('MOTO'):vehicleType(v)===type))).join('')+sharedBlock+
     quickVehicles('BASES DESCENTRALIZADAS',regionalVehicles,true)+'</div>';
-  const regionalSection=$('#regionalQuickScale');if(regionalSection)regionalSection.remove();
+  // v65h: a escala das bases fica fora do resumo (o resumo é escondido no modo editar desde a v61).
   $('#teamPreview').innerHTML=quick+'<div class="roster-detail-anapolis">'+anHtml+'</div><div id="regionalRosterDetails">'+regionalHtml+'</div>';
-  const regionalDetails=$('#regionalRosterDetails');if(regionalSection&&regionalDetails)regionalDetails.before(regionalSection);
   bindSummaryEditors($('#teamPreview'));
   $('#teamPreview').querySelectorAll('[data-individual-occ]').forEach(b=>b.onclick=()=>openIndividualOccurrence(b.dataset.individualOcc));
   $('#teamPreview').querySelectorAll('[data-edit-member]').forEach(b=>b.onclick=()=>openEditTeamMember(b.dataset.editMember));
