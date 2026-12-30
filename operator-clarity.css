@@ -1322,3 +1322,13 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 :is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card details.card-more[open]>summary{background:#12263a;color:#fff!important}
 :is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card .card-more-menu{margin-top:8px}
 @media(pointer:coarse){:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card details.card-more>summary{width:44px;height:44px}:is(#vehicles,#regionalGrid) .vehicle-card.vehicle-card:has(>.card-more) .vehicle-top{padding-right:52px!important;min-height:44px!important}}
+
+/* v69: condutor escalado = card verde, igual ao serviço interno */
+#team #expressDriverGrid .express-driver-card.is-scaled{background:linear-gradient(145deg,#188447 0%,#116337 100%)!important;border:1px solid #116337!important}
+#team #expressDriverGrid .is-scaled :is(.express-vtr,.exp-person>strong){color:#fff!important}
+#team #expressDriverGrid .is-scaled .exp-person-sub{color:#dcfce7!important}
+#team #expressDriverGrid .is-scaled .exp-occ-count{background:#fff;color:#14532d}
+#team #expressDriverGrid .is-scaled .exp-occ-count.has{background:#12263a;color:#fff}
+#team #expressDriverGrid .is-scaled .exp-actions{border-top-color:#ffffff59}
+#team #expressDriverGrid .is-scaled .exp-seg{border-color:#fff}
+#team #expressDriverGrid .is-scaled.needs-decision{box-shadow:0 0 0 3px #f59e0b!important}

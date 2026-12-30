@@ -6526,7 +6526,7 @@ function expressCard(r){
     current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'"><span aria-hidden="true">✎</span> Editar</button>':'',
     current?'<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>':''
   ]):'';
-  return '<article class="express-driver-card '+(v&&vehicleType(v).includes('USA')?'kind-usa ':'')+st.state+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
+  return '<article class="express-driver-card '+(v&&vehicleType(v).includes('USA')?'kind-usa ':'')+st.state+(current&&st.state!=='absent'?' is-scaled':'')+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v?.nome||r.codigo_viatura)+'</div>'+
       '<div class="express-driver-tools">'+(isFixed?'':'<span class="express-row-badge '+st.state+'">'+st.label+'</span>')+'</div></div>'+
     '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(shown)+'</strong>'+expressOccCountHtml(current)+(current?exitBadgeHtml(current):'')+'</div>'+
@@ -6580,7 +6580,7 @@ function expressVacantCard(v){
   const more=open&&current?expressMoreMenuHtml([
     '<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>',
     '<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>']):'';
-  return '<article class="express-driver-card '+(vehicleType(v).includes('USA')?'kind-usa ':'')+'vacant'+(current?' has-driver':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
+  return '<article class="express-driver-card '+(vehicleType(v).includes('USA')?'kind-usa ':'')+'vacant'+(current?' has-driver is-scaled':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v.nome||v.codigo)+'</div>'+
       '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA':'SEM CONDUTOR')+'</span></div></div>'+
     '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(name||'—')+'</strong>'+expressOccCountHtml(current)+'</div>'+
@@ -6633,7 +6633,7 @@ function motoCardHtml(v,n){
     current?'<button type="button" data-exp-exit="'+esc(m.id)+'" class="'+(anyExitScheduled(m)?'is-set':'')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(m)?'Saída '+esc(earlyExitTimeLabel(m)):'Saída')+'</button>':'',
     '<button type="button" data-moto-edit="'+esc(key)+'"><span aria-hidden="true">✎</span> Editar</button>',
     current?'<button type="button" class="danger" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>':'']):'';
-  return '<article class="express-driver-card kind-moto '+(current?'fixed':previsto?'previsto':'vacant')+'" data-exp-vehicle="'+esc(v.id)+'">'+
+  return '<article class="express-driver-card kind-moto '+(current?'fixed is-scaled':previsto?'previsto':'vacant')+'" data-exp-vehicle="'+esc(v.id)+'">'+
     '<div class="express-driver-top"><div class="express-vtr">MOTOLÂNCIA '+n+'</div>'+(m?'':'<span class="express-row-badge vacant">NÃO ESCALADO</span>')+'</div>'+
     (m?'<div class="exp-person"><strong>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</strong>'+(current?expressOccCountHtml(current)+exitBadgeHtml(current):'')+'</div>':'')+
     (previsto&&open?'<div class="express-late-box"><span>⏳ AINDA NÃO CHEGOU</span><button type="button" class="crew-arrived-btn" data-arrived="'+esc(previsto.id)+'">✓ CHEGOU</button></div>':'')+
