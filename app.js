@@ -2673,11 +2673,6 @@ function fixedUsbCrewForVehicleRotation(v){
     complete:requiredDispatchRoles(v).every(role=>crewHasRole(fixed,role)),
     base:vehicleBaseMinutes(v),occ:vehicleOccurrenceCount(v),score:vehicleWeightedCount(v),rest:vehicleEffortRestMinutes(v)};
 }
-function usbFixedVehicleLabel(item){
-  const prefix=item.v.nome||item.v.codigo;
-  const fixed=[item.tech,item.driver].filter(Boolean);
-  return prefix+(fixed.length?' — '+fixed.map(priorityPersonName).join(' / '):'');
-}
 function availableUsbTeams(){
   const crit=currentRotationCriterion();
   const eligible=vehicles.filter(v=>
@@ -2747,66 +2742,6 @@ function compactRotationQueue(role,type,label){
         (isOperator()?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">✓ CHEGOU</button>':'')+'</div>').join('')+
     '</div></div>';
 }
-function nextVehicleRotationCard(type,hasRotation){
-  const list=type==='USA'?availableUsaTeams():availableUsbTeams();
-  const first=list[0];
-  // A identificação "da vez" é exclusiva do primeiro item da fila.
-  // O pulso visual da USB não controla nem altera prioridades ou empenhos.
-  let html='<div class="rotation-next-vehicle'+(type==='USB'&&first?' rotation-usb-next-active':'')+'">';
-  if(!first){
-    return html+'<span class="rotation-vehicle-label">PRÓXIMA '+type+'</span>'+
-      '<p class="rotation-vehicle-empty">NENHUMA '+type+' APTA NA BASE</p></div>';
-  }
-
-  const prefix=first.v.nome||first.v.codigo;
-  const displayPrefix=type==='USB'?usbFixedVehicleLabel(first):prefix;
-  const initial=list.every(x=>x.occ===0&&!latestReturnForVehicle(x.v));
-  html+='<div class="manual-vehicle-header"><span class="rotation-vehicle-label">PRÓXIMA '+type+' DA VEZ</span>'+
-    (isOperator()&&list.length>1?'<button type="button" class="manual-order-btn" data-manual-order="'+type+'_VIATURA">↕ PERSONALIZAR ORDEM</button>':'')+
-    '</div><strong class="rotation-vehicle-prefix">'+esc(displayPrefix)+'</strong>';
-
-  if(type==='USB'){
-    // Os nomes dos fixos já estão no título (USB 01 — ROSANGELA).
-    // Exibir somente a função e o posto a completar; nunca repetir o nome.
-    const role=first.tech&&first.driver?'EQUIPE FIXA COMPLETA':
-      first.tech?'TÉCNICO / ENFERMEIRO FIXO':'CONDUTOR FIXO';
-    const note=first.tech&&first.driver?'Guarnição completa':
-      first.tech?'Condutor escolhido no acionamento':'Técnico/enfermeiro escolhido no acionamento';
-    html+='<div class="rotation-usb-crew-summary"><b>'+esc(role)+'</b>'+
-      '<span>'+esc(note)+'</span></div>';
-  }
-
-  html+=(manualRankVehicle(first.v)!==null?
-    '<span class="manual-order-active">ORDEM MANUAL TEMPORÁRIA</span>':
-    (initial?'<span class="rotation-default-order">SEQUÊNCIA INICIAL POR PREFIXO</span>':''));
-  html+=rotationWaitMetrics(first.base,first.occ,first.score,first.rest);
-  if(type==='USA'&&hasRotation){
-    // Mantém sem alterações o detalhamento da USA.
-    const roles=[['Condutor',first.driver],['Enfermeiro',first.nurse]];
-    const fixed=roles.filter(([,m])=>
-      m?.viatura_id===first.v.id&&!isRotationMember(m)
-    );
-    if(fixed.length){
-      html+='<div class="rotation-fixed-crew">'+fixed.map(([role,m])=>
-        '<div class="rotation-fixed-person"><b>'+esc(priorityPersonName(m))+'</b>'+
-        '<small>'+esc(role)+' • FIXO NA '+esc(prefix)+'</small>'+
-        rotationWaitMetrics(personBaseMinutes(m,type),personOccurrenceCount(m),personWeightedCount(m),personEffortRestMinutes(m))+'</div>'
-      ).join('')+'</div>';
-    }
-    }
-
-  if(list.length>1){
-    html+='<div class="rotation-vehicle-order">'+
-      '<div class="rotation-vehicle-order-title">PRÓXIMAS NA SEQUÊNCIA</div>'+
-      list.slice(1,9).map((x,i)=>
-        '<div class="rotation-vehicle-order-row"><b>'+(i+2)+'º</b><strong>'+
-        esc(type==='USB'?usbFixedVehicleLabel(x):(x.v.nome||x.v.codigo))+
-        rotationWaitMetrics(x.base,x.occ,x.score,x.rest)+'</strong>'+
-        (manualRankVehicle(x.v)!==null?'<small>ORDEM MANUAL</small>':'')+'</div>'
-      ).join('')+'</div>';
-  }
-  return html+'</div>';
-}
 function usbPairedRotationPanel(pairs){
   const available=usbAvailablePairs(pairs);
   const ordered=[...available,...pairs.filter(pair=>!available.includes(pair))];
@@ -2827,52 +2762,12 @@ function usbPairOccurrenceCount({driver,tech}){
     driverOccurrences.has(m.ocorrencia_id)).map(m=>m.ocorrencia_id));
   return occurrences.filter(o=>together.has(o.id)&&norm(o.status)==='FINALIZADA').length;
 }
-/* Preferência visual local: revezamento USA recolhido inicialmente.
-   Recolher não altera a escala, a ordem de despacho ou as sugestões. */
-const USA_ROTATION_STORAGE_KEY='samu_usa_rotation_expanded';
-let usaRotationExpanded=false;
-try{
-  usaRotationExpanded=window.localStorage.getItem(USA_ROTATION_STORAGE_KEY)==='1';
-}catch(e){
-  // O painel continua utilizável mesmo sem armazenamento local.
-}
-/* v60e: USA e USB abrem sozinhas quando há revezamento e ficam recolhidas quando não há.
-   Se o operador abrir/recolher na mão, a escolha vale até a situação (tem/não tem revezamento) mudar. */
-const rotationPanelManual={};
-function rotationPanelOpen(type,hasRotation){
-  const m=rotationPanelManual[type];
-  if(m&&m.has===hasRotation)return m.open;
-  delete rotationPanelManual[type];
-  return hasRotation;
-}
-function bindRotationPanelToggles(root){
-  root.querySelectorAll('details[data-rotation-panel]').forEach(d=>{
-    d.addEventListener('toggle',()=>{
-      const type=d.dataset.rotationPanel,has=d.dataset.hasRotation==='1';
-      if(d.open!==has)rotationPanelManual[type]={has,open:d.open};
-      else delete rotationPanelManual[type];
-    });
-  });
-}
+/* v67: com revezamento a fila fica sempre à mostra; sem revezamento, só a linha EQUIPE FIXA. */
 function rotationPanelWrap(type,hasRotation,content){
-  const open=rotationPanelOpen(type,hasRotation);
-  return '<details id="'+type.toLowerCase()+'RotationDetails" data-rotation-panel="'+type+'" data-has-rotation="'+(hasRotation?'1':'0')+'" class="rotation-panel-group rotation-panel-'+type.toLowerCase()+' rotation-panel-collapsible'+(hasRotation?' has-rotation':' no-rotation')+'"'+(open?' open':'')+'>'+
-    '<summary class="rotation-panel-heading rotation-panel-toggle"><b class="rotation-type-chip">'+type+'</b>'+
-      '<span class="rotation-mode-tag">'+(hasRotation?'EM REVEZAMENTO':'EQUIPE FIXA')+'</span>'+
-      '<strong class="rotation-toggle-verb rotation-toggle-show">ABRIR</strong><strong class="rotation-toggle-verb rotation-toggle-hide">RECOLHER</strong>'+
-    '</summary><div class="rotation-panel-content">'+content+'</div></details>';
-}
-function bindUsaRotationToggle(root){
-  const details=root.querySelector('#usaRotationDetails:not([data-rotation-panel])');
-  if(!details)return;
-  details.addEventListener('toggle',()=>{
-    usaRotationExpanded=details.open;
-    try{
-      window.localStorage.setItem(USA_ROTATION_STORAGE_KEY,details.open?'1':'0');
-    }catch(e){
-      // Preserva o estado em memória quando o navegador bloqueia o armazenamento.
-    }
-  });
+  return '<section data-rotation-panel="'+type+'" class="rotation-panel-group rotation-panel-'+type.toLowerCase()+(hasRotation?' has-rotation':' no-rotation')+'">'+
+    '<div class="rotation-panel-heading rotation-panel-toggle"><b class="rotation-type-chip">'+type+'</b>'+
+      '<span class="rotation-mode-tag">'+(hasRotation?'EM REVEZAMENTO':'EQUIPE FIXA')+'</span></div>'+
+    (hasRotation?'<div class="rotation-panel-content">'+content+'</div>':'')+'</section>';
 }
 function rotationPanelGroup(type){
   if(type==='USB'){
@@ -2884,31 +2779,11 @@ function rotationPanelGroup(type){
     : [['driver','Condutores'],['tech','Técnicos / Enfermeiros']];
   const queues=roles.map(([role,title])=>compactRotationQueue(role,type,title));
   const hasRotation=roles.some(([role])=>rotationMembersForDisplay(role,type).length+rotationMembersForDisplay(role,type,previstoRows()).length>0);
-  // Somente em equipes mistas, esclarece quais funções foram salvas como
-  // fixas e por isso não devem aparecer na fila compartilhada.
-  const fixedRoleNotes=hasRotation?roles.filter(([role])=>rotationMembersForDisplay(role,type).length===0)
-    .map(([role,title])=>{
-      const fixed=activeTeamRows().filter(m=>{
-        const v=vehicleById(m.viatura_id);
-        return !isRotationMember(m)&&teamRoleKey(m)===role&&v&&isAnapolisVehicle(v)&&vehicleType(v).includes(type);
-      });
-      return fixed.length?'<span class="rotation-fixed-tag">'+esc(title.toUpperCase())+' • '+fixed.length+(fixed.length===1?' FIXO':' FIXOS')+'</span>':'';
-    }).filter(Boolean):[];
-  const fixedTeams=type==='USA'?availableUsaTeams():availableUsbTeams();
-  // USA só aparece com guarnição fixa completa. USB aparece com pelo
-  // menos um técnico/enfermeiro ou condutor fixo, seguido das filas individuais.
-  const content=
-    (fixedRoleNotes.length?'<div class="rotation-fixed-tags">'+fixedRoleNotes.join('')+'</div>':'')+
-    (fixedTeams.length?nextVehicleRotationCard(type,hasRotation):'')+
-    queues.join('');
-  return rotationPanelWrap(type,hasRotation,content);
+  return rotationPanelWrap(type,hasRotation,queues.join(''));
 }
 function renderRotation(){
   const root=$('#priority');
   if(!root)return;
-  // Guarda a escolha mesmo durante as atualizações automáticas da fila.
-  const currentUsaDetails=root.querySelector('#usaRotationDetails');
-  if(currentUsaDetails)usaRotationExpanded=currentUsaDetails.open;
   // Renderiza USA e USB independentemente: um erro numa das filas jamais
   // deve apagar a outra, nem deixar o quadro operacional inteiro vazio.
   try{
@@ -2921,21 +2796,13 @@ function renderRotation(){
           '<p class="rotation-render-error">Não foi possível calcular esta fila. Confira a escala antes do acionamento e atualize o painel.</p></section>';
       }
     });
-    const hasAnyRotation=['USA','USB'].some(type=>
-      (type==='USA'?['driver','nurse']:['driver','tech'])
-        .some(role=>rotationMembersForDisplay(role,type).length>0)
-    );
     let exitSummary='';
     try{exitSummary=earlyExitSummaryHtml()}
     catch(e){console.error('Falha no resumo de saída antecipada',e)}
     const pool=$('#poolSwitchBox');if(pool)pool.innerHTML=driversPoolBoxHtml();
-    root.innerHTML=exitSummary+
-      (!hasAnyRotation?'<p class="rotation-no-revezamento">SEM REVEZAMENTO NESTE PLANTÃO</p>':'')+
-      sections.join('');
+    root.innerHTML=exitSummary+sections.join('');
     bindEarlyExitButtons(root);
     bindManualQueueButtons(root);
-    bindUsaRotationToggle(root);
-    bindRotationPanelToggles(root);
   }catch(e){
     console.error('Falha geral ao renderizar as próximas viaturas',e);
     root.innerHTML='<p class="rotation-render-error">Painel de revezamento indisponível. Não utilize esta indicação para empenho sem conferir a escala e a equipe.</p>';
@@ -5608,7 +5475,8 @@ function openOccurrenceModal(vId=null){
   renderDispatchCrewPanel();
   $('#occMoreObs').open=false;
   openModal('occModal');
-  setTimeout(()=>$('#occImportRaw').focus(),40);
+  // Não rouba o cursor de quem já começou a preencher outro campo da janela.
+  setTimeout(()=>{if(!document.activeElement?.matches('#occModal input,#occModal select,#occModal textarea'))$('#occImportRaw').focus();},40);
 }
 function confirmSupportDispatch(matches,v){
   return new Promise(resolve=>{

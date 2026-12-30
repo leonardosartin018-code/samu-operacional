@@ -1298,3 +1298,9 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
   #team .express-vehicle-section-head{flex-wrap:wrap;gap:8px}
   #team .express-vehicle-section-head>div:first-child{flex:1 1 100%}
 }
+
+/* v67: revezamento sempre à mostra; sem revezamento, só a linha */
+#priority .rotation-panel-group .rotation-panel-heading.rotation-panel-toggle{cursor:default;margin:0;padding:2px 4px!important;min-height:34px;border:0}
+#priority .rotation-panel-group.no-rotation{padding:4px 10px}
+#priority .rotation-person-row.rotation-person-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px}
+#priority .rotation-person-row>*{grid-column:auto!important;margin-top:0!important;margin-bottom:0!important}
