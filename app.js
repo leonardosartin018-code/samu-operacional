@@ -6823,6 +6823,17 @@ function expressSearch(role,q){
     .sort((a,b)=>Number(techInNurseSlot(a,role))-Number(techInNurseSlot(b,role))).slice(0,15);
   box.innerHTML=list.length?list.map(p=>'<button type="button" class="autocomplete-result" data-exp-prof="'+esc(p.id)+'"><b>'+esc(displayName(p))+'</b>'+regionalPersonTag(p)+'<small>'+esc(p.nome_completo)+' • '+esc(p.funcao_sistema)+'</small></button>').join(''):'<div class="autocomplete-empty">Nenhum profissional encontrado.</div><button type="button" class="autocomplete-register" data-exp-register="1">+ CADASTRAR NOVO PROFISSIONAL</button>';
   box.classList.add('show');
+  // v65g: se a lista local veio vazia/incompleta, recarrega o cadastro uma vez e refaz a busca.
+  if(!list.length&&n&&!expressSearch._busy&&Date.now()-(expressSearch._at||0)>5000){
+    expressSearch._busy=true;expressSearch._at=Date.now();
+    box.innerHTML='<div class="autocomplete-empty">Buscando no cadastro...</div>';
+    const old=professionals;professionals=[];
+    ensureProfessionals().catch(e=>{professionals=old;console.warn('Falha ao recarregar profissionais',e)}).finally(()=>{
+      expressSearch._busy=false;
+      if(norm(input?.value)===n)expressSearch(role,input.value);
+    });
+    return;
+  }
   box.querySelectorAll('[data-exp-prof]').forEach(b=>b.onclick=()=>{
     const p=professionals.find(x=>x.id===b.dataset.expProf);
     if(p)selectExpressProfessional(p,role);
