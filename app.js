@@ -1,4 +1,4 @@
-import { renderFleetOverview } from './operator-panels.js';
+import { renderFleetOverview } from './operator-panels.js?v=20270102-83';
 import { vehicleWithDisplayName, replacementName } from './vehicle-substitution.js';
 import { createOperatorNotes } from './operator-notes.js';
 import { findAddressConflicts } from './address-conflicts.js';
@@ -8182,10 +8182,14 @@ function renderLateOccCrew(vid){
   const v=vehicleById(vid);lateOccVehicleId=v?.id||null;
   if(!v){$('#lateOccCrew').innerHTML='';return;}
   const roles=dispatchSlotRoles(v),option=(m,selected)=>'<option value="'+esc(m.id)+'"'+(selected?' selected':'')+'>'+esc(priorityPersonName(m))+'</option>';
+  // Sem fixo na função: já vem quem é o da vez na fila, o mesmo nome que o card mostra.
+  const used=new Set(vehicleMembers(v).map(m=>m.profissional_id));
   $('#lateOccCrew').innerHTML=roles.length?roles.map(role=>{
     const {here,others}=lateOccCrewOptions(v,role);
+    const next=here.length||!isAnapolisVehicle(v)?null:dispatchCandidateForVehicleRole(v,role,used);
+    if(next){used.add(next.profissional_id);if(!others.some(m=>m.id===next.id))others.unshift(next);}
     return '<label>'+esc(dispatchRoleName(role))+'<select data-late-role="'+role+'"><option value="">NÃO INFORMAR</option>'+
-      here.map((m,i)=>option(m,!i)).join('')+others.map(m=>option(m,false)).join('')+'</select></label>';
+      here.map((m,i)=>option(m,!i)).join('')+others.map(m=>option(m,m.id===next?.id)).join('')+'</select></label>';
   }).join(''):vehicleMembers(v).map(m=>'<label class="late-occ-check"><input type="checkbox" data-late-member="'+esc(m.id)+'" checked>'+esc(priorityPersonName(m))+'</label>').join('');
 }
 // Hora digitada vira a última vez que o relógio marcou essa hora (plantão da noite passa da meia-noite).

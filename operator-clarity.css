@@ -1409,3 +1409,11 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 }
 @media(prefers-reduced-motion:reduce){.app-nav .tabs .tab.tab[data-page]{transition:none}}
 @media(min-width:1000px){.app-nav .team-unassigned{flex:none;margin:0;white-space:nowrap}}
+
+/* v83: resumo das bases na mesma cor do card da viatura */
+.regional-base-vehicles .regional-vehicle-square.state-occurrence{background:#b8433f;border-color:#8f2f2c;color:#fff}
+.regional-base-vehicles .regional-vehicle-square.state-occurrence.kind-usa{background:#842b2b;border-color:#5f1c1c}
+.regional-base-vehicles .regional-vehicle-square.state-returning{background:#f3d27a;border-color:#c99a1e;color:#3a2a00}
+.regional-base-vehicles .regional-vehicle-square.state-asepsis{background:#1d5f8a;border-color:#1d5f8a;color:#fff}
+.regional-base-vehicles .regional-vehicle-square:is(.state-mechanical,.state-noCrew){background:#3f4a54;border-color:#3f4a54;color:#fff}
+.regional-base-vehicles .regional-vehicle-square.state-noStretcher{background:#5b4a78;border-color:#5b4a78;color:#fff}
