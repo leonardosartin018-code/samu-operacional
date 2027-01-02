@@ -1332,3 +1332,9 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #team #expressDriverGrid .is-scaled .exp-actions{border-top-color:#ffffff59}
 #team #expressDriverGrid .is-scaled .exp-seg{border-color:#fff}
 #team #expressDriverGrid .is-scaled.needs-decision{box-shadow:0 0 0 3px #f59e0b!important}
+
+/* v70: número de viaturas do grupo bem legível */
+#vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head{align-items:center!important}
+#vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head>div{align-items:center!important}
+#vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head em{display:inline-grid!important;place-items:center;box-sizing:border-box;min-width:36px!important;height:32px!important;padding:0 10px!important;border:0!important;border-radius:8px!important;color:#fff!important;font-size:21px!important;font-weight:900!important;line-height:1!important;letter-spacing:0!important;font-variant-numeric:tabular-nums;opacity:1!important}
+#vehicles .vehicle-operational-group.vehicle-operational-group.lane-returning .vehicle-group-head em{color:#1c1300!important}
