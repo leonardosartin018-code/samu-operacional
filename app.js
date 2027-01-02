@@ -1838,7 +1838,7 @@ function qrvSplitHtml(list){
   const kind=v=>vehicleType(v).includes('USA')?'USA':vehicleType(v).includes('USB')?'USB':'OUTRAS';
   return ['USA','USB','OUTRAS'].map(k=>[k,list.filter(v=>kind(v)===k)]).filter(([,l])=>l.length).map(([k,l])=>
     '<section class="qrv-block qrv-'+k.toLowerCase()+'" aria-label="'+k+' em QRV">'+
-      '<div class="qrv-head"><b>'+k+'</b><em>'+l.length+'</em></div>'+
+      '<div class="qrv-head"><b>'+k+' QRV <em>'+String(l.length).padStart(2,'0')+'</em></b></div>'+
       '<div class="vehicle-row lane-row">'+l.map(v=>vehicleCardHtml(v)).join('')+'</div></section>').join('');
 }
 function renderFleet(){

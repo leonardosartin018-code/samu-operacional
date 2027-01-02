@@ -1341,8 +1341,8 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #vehicles .qrv-block+.qrv-block{margin-top:20px}
 #vehicles .qrv-head{display:flex;align-items:center;gap:10px;margin:0 0 10px}
 #vehicles .qrv-head::after{content:"";flex:1;height:2px;background:var(--qrv);opacity:.35}
-#vehicles .qrv-head b{padding:5px 14px;border-radius:6px;background:var(--qrv);color:#fff;font-size:17px;font-weight:900;line-height:1.2}
-#vehicles .qrv-head em{color:var(--qrv);font-style:normal;font-size:21px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+#vehicles .qrv-head b{display:inline-flex;align-items:center;gap:10px;padding:5px 14px;border-radius:6px;background:var(--qrv);color:#fff;font-size:18px;font-weight:900;line-height:1.2;white-space:nowrap}
+#vehicles .qrv-head em{color:#fff;font-style:normal;font-size:22px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
 
 /* v73: acionamento com tudo à vista: colar + local, ocorrência, equipe */
 #occModal .dispatch-import>textarea{margin-bottom:10px}
