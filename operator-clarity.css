@@ -1417,3 +1417,4 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .regional-base-vehicles .regional-vehicle-square.state-asepsis{background:#1d5f8a;border-color:#1d5f8a;color:#fff}
 .regional-base-vehicles .regional-vehicle-square:is(.state-mechanical,.state-noCrew){background:#3f4a54;border-color:#3f4a54;color:#fff}
 .regional-base-vehicles .regional-vehicle-square.state-noStretcher{background:#5b4a78;border-color:#5b4a78;color:#fff}
+.late-occ-nature .nature-confirm-results button{flex:none;min-height:40px;justify-content:center;color:#0f172a;font:inherit;font-size:15px}

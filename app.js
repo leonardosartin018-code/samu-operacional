@@ -8175,8 +8175,19 @@ function openLateOccurrence(vid=null){
   $('#lateOccNumber').value='';$('#lateOccError').textContent='';
   $('#lateOccTime').value=datetimeLocal(new Date().toISOString()).slice(11,16);
   renderLateOccCrew(v?.id||null);
+  // Mesma lista do destino normal, sem QTA (QTA não conta para a viatura).
+  $('#lateOccDest').innerHTML='<option value="">NÃO INFORMAR</option>'+[...$('#victimDestinationChoice').options]
+    .filter(op=>op.value&&op.value!=='QTA').map(op=>'<option value="'+esc(op.value)+'">'+esc(op.textContent)+'</option>').join('');
+  $('#lateOccDestOther').value='';$('#lateOccDestOtherField').hidden=true;
+  $('#lateOccNature').value='';renderLateOccNature();
   openModal('lateOccModal');
   setTimeout(()=>$(v?'#lateOccNumber':'#lateOccVehicle').focus(),40);
+}
+function renderLateOccNature(){
+  const val=$('#lateOccNature').value.trim(),box=$('#lateOccNatureResults');
+  const list=val?searchNaturezas(val,4).filter(n=>n.nome!==val):[];
+  box.innerHTML=list.map(n=>'<button type="button" data-late-nat="'+esc(n.nome)+'"><b>'+esc(n.nome)+'</b></button>').join('');
+  box.classList.toggle('show',!!list.length);
 }
 function renderLateOccCrew(vid){
   const v=vehicleById(vid);lateOccVehicleId=v?.id||null;
@@ -8207,6 +8218,9 @@ async function saveLateOccurrence(){
   const numero=$('#lateOccNumber').value.trim(),at=lateOccMoment($('#lateOccTime').value);
   if(!numero)return fail('Informe o número da ocorrência.',$('#lateOccNumber'));
   if(!at)return fail('Confira a hora em que voltou à base.',$('#lateOccTime'));
+  const other=$('#lateOccDest').value==='OUTROS',destino=(other?$('#lateOccDestOther').value.trim():$('#lateOccDest').value)||null;
+  if(other&&!destino)return fail('Digite qual foi o destino.',$('#lateOccDestOther'));
+  if(norm(destino)==='QTA')return fail('QTA não conta como ocorrência atendida.',$('#lateOccDestOther'));
   const ids=[...document.querySelectorAll('#lateOccCrew [data-late-role]')].map(el=>el.value)
     .concat([...document.querySelectorAll('#lateOccCrew [data-late-member]:checked')].map(el=>el.dataset.lateMember)).filter(Boolean);
   const same=occurrences.filter(o=>norm(o.numero)===norm(numero)&&norm(o.status)!=='CANCELADA');
@@ -8214,16 +8228,16 @@ async function saveLateOccurrence(){
   $('#lateOccError').textContent='';$('#saveLateOccBtn').disabled=true;
   try{
     if(same.length&&!await uiConfirm('O Nº '+numero+' já está lançado em: '+same.map(o=>vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'lançamento individual').join(', ')+'.\n\nLançar também na '+(v.nome||v.codigo)+'?'))return;
-    await offline.userAction('Lançar ocorrência já atendida',()=>saveLateOccurrenceLocal(v,numero,at,ids));
+    await offline.userAction('Lançar ocorrência já atendida',()=>saveLateOccurrenceLocal(v,numero,at,ids,destino,$('#lateOccNature').value.trim()||null));
   }catch(e){fail('Não foi possível lançar: '+(e.message||e));}
   finally{$('#saveLateOccBtn').disabled=false;}
 }
-async function saveLateOccurrenceLocal(v,numero,at,ids){
+async function saveLateOccurrenceLocal(v,numero,at,ids,destino=null,natureza=null){
   const check=r=>{if(r.error)throw r.error;return r.data;};
   const crew=ids.length?check(await supabase.from('equipe_plantao').select('*').eq('plantao_id',currentPlantao.id).in('id',ids)):[];
   if(crew.length!==ids.length)throw new Error('A escala mudou. Abra o lançamento de novo.');
   const o=check(await supabase.from('ocorrencias').insert({
-    plantao_id:currentPlantao.id,viatura_id:v.id,viatura_snapshot:v.nome||null,base_snapshot:v.bases?.nome||null,numero,
+    plantao_id:currentPlantao.id,viatura_id:v.id,viatura_snapshot:v.nome||null,base_snapshot:v.bases?.nome||null,numero,natureza,destino,
     status:'FINALIZADA',qth_nao_informado:true,retorno_base_em:at,finalizado_em:at,data_ocorrencia:currentPlantao.data_plantao,
     observacao:LATE_OCC_MARK,criado_por:profile?.nome||null,finalizado_por:profile?.nome||null,peso_ocorrencia:1,creditou_revezamento:true
   }).select().single());
@@ -10555,6 +10569,10 @@ $('#assignRole').onchange=()=>{configureAssignModes($('#assignRole').value);$('#
 $('#assignMode').onchange=()=>$('#assignVehicleWrap').classList.toggle('hidden',$('#assignMode').value!=='FIXO');
 $('#confirmAssignBtn').onclick=confirmAssign;$('#saveIndividualOccBtn').onclick=saveIndividualOccurrence;
 $('#lateOccVehicle').onchange=e=>{$('#lateOccError').textContent='';renderLateOccCrew(e.target.value);};
+$('#lateOccNature').oninput=renderLateOccNature;
+$('#lateOccNatureResults').onclick=e=>{const b=e.target.closest('[data-late-nat]');if(!b)return;
+  $('#lateOccNature').value=b.dataset.lateNat;$('#lateOccNatureResults').classList.remove('show');$('#lateOccNature').focus();};
+$('#lateOccDest').onchange=e=>{const other=e.target.value==='OUTROS';$('#lateOccDestOtherField').hidden=!other;if(other)$('#lateOccDestOther').focus();};
 $('#lateOccForm').onsubmit=e=>{e.preventDefault();saveLateOccurrence();};
 $('#regRole').onchange=renderRegistry;$('#registerProfessionalBtn').onclick=registerProfessional;
 $$('.scale-scope-btn').forEach(b=>b.onclick=()=>showTeamScope(b.dataset.teamScope));

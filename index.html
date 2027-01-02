@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-83">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-84">
 </head>
 <body>
 
@@ -1040,6 +1040,12 @@
         <label>VOLTOU À BASE ÀS<input id="lateOccTime" type="time"></label>
       </div>
       <div id="lateOccCrew" class="late-occ-fields"></div>
+      <div class="late-occ-fields">
+        <div class="late-occ-wide late-occ-nature"><label>NATUREZA<input id="lateOccNature" maxlength="180" autocomplete="off"></label>
+          <div id="lateOccNatureResults" class="nature-confirm-results"></div></div>
+        <label class="late-occ-wide">DESTINO<select id="lateOccDest"></select></label>
+        <label id="lateOccDestOtherField" class="late-occ-wide" hidden>QUAL DESTINO<input id="lateOccDestOther" maxlength="180"></label>
+      </div>
       <p id="lateOccError" class="late-occ-error" role="alert"></p>
       <div class="modal-actions"><button type="button" class="btn" data-close-modal="lateOccModal">Cancelar</button><button type="submit" id="saveLateOccBtn" class="btn primary">LANÇAR</button></div>
     </form>
@@ -1072,6 +1078,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-83"></script>
+<script type="module" src="./app.js?v=20261130-offline-84"></script>
 </body>
 </html>
