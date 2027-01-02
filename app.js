@@ -1,4 +1,4 @@
-import { renderFleetOverview } from './operator-panels.js?v=20270102-83';
+import { renderFleetOverview } from './operator-panels.js?v=20270102-85';
 import { vehicleWithDisplayName, replacementName } from './vehicle-substitution.js';
 import { createOperatorNotes } from './operator-notes.js';
 import { findAddressConflicts } from './address-conflicts.js';
@@ -4629,11 +4629,11 @@ function renderDoctorScale(){
   const editable=canEditQuiet();
   list.innerHTML=rows.length?rows.map(m=>{
     const previsto=norm(m.status)==='PREVISTO';
-    return '<div class="doctor-scale-row'+(previsto?' is-previsto':'')+'"><b>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+
+    return '<div class="doctor-scale-row'+(previsto?' is-previsto':' is-scaled')+'"><b>'+esc(displayName(m.profissionais)||m.nome_snapshot||'—')+'</b>'+
       (previsto?'<small>⏳ ainda não chegou</small>':'<small>'+(memberIsBusy(m)?'em atendimento':'na base')+'</small>')+
       (editable?(previsto?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">CHEGOU</button>':
-        '<button type="button" class="btn" data-doctor-late="'+esc(m.id)+'">Ainda não chegou</button>')+
-        '<button type="button" class="btn danger" data-doctor-remove="'+esc(m.id)+'">Tirar</button>':'')+'</div>';
+        '<button type="button" class="btn" data-doctor-late="'+esc(m.id)+'">Não chegou</button>')+
+        '<button type="button" class="btn danger" data-doctor-remove="'+esc(m.id)+'">Desescalar</button>':'')+'</div>';
   }).join(''):'<p class="doctor-scale-empty">Nenhum médico escalado neste plantão.</p>';
 }
 function doctorScaleAutocomplete(){
@@ -7350,8 +7350,8 @@ function renderExpressSelected(){
   render(expressTechSelected,$('#expressTechSelected'),'tech');
   render(expressNurseSelected,$('#expressNurseSelected'),'nurse');
   $('#confirmExpressBtn')?.classList.toggle('hidden',!(expressTechSelected.size||expressNurseSelected.size));
-  $('#expressTechCount').textContent=expressTechSelected.size;
-  $('#expressNurseCount').textContent=expressNurseSelected.size;
+  $('#expressTechCount').textContent=expressTechSelected.size||'';
+  $('#expressNurseCount').textContent=expressNurseSelected.size||'';
   updateNursingServingCounts();
   renderSectionSaveButtons();
 }
@@ -7376,7 +7376,7 @@ function renderExpressSavedList(rows,role){
     const fixed=!isRotationMember(m)&&!!m.viatura_id;
     const lock=!editable||busy.has(m.profissional_id);
     const choices=vehiclesForRole.map(v=>'<option value="'+esc(v.id)+'"'+(m.viatura_id===v.id?' selected':'')+'>'+esc(v.nome||v.codigo)+'</option>').join('');
-    return '<div class="express-person-card is-saved">'+
+    return '<div class="express-person-card is-saved is-scaled">'+
       '<div class="express-person-card-head"><strong>'+esc(name)+'</strong>'+
       (editable?'<button type="button" class="express-person-remove" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(m.viatura_id||'')+'" title="Desescalar '+esc(name)+'"'+(lock?' disabled':'')+'>×</button>':'')+'</div>'+
       (busy.has(m.profissional_id)?'<span class="express-saved-badge busy">EM OCORRÊNCIA</span>':'')+
@@ -7437,7 +7437,7 @@ function updateNursingServingCounts(){
     if(!bar){bar=document.createElement('div');bar.className='express-group-actions';bar.dataset.key=key;anchor.before(bar);}
     bar.innerHTML=groupRotationButtonsHtml(key);
   });
-  show('expressNurseCount',usa,'enfermeiro(s) já escalado(s) nas USA');
+  show('expressNurseCount',usa,'já escalado(s) nas USA');
 }
 function preparedExpressSelections(){
   return [
@@ -8103,7 +8103,7 @@ function regionalScaleState(v){
 function regionalScaleCardHtml(v){
   const st=statusInfo(v),state=regionalScaleState(v),open=isOperator()&&isOpenShift(currentPlantao),o=activeOccurrence(v);
   const need=requiredDispatchRoles(v),crew=vehicleMembers(v),late=previstoRows().filter(m=>m.viatura_id===v.id),used=new Set();
-  const row=(label,m,isLate=false)=>'<div class="rs-slot'+(m?isLate?' is-late':'':' is-vacant')+'"><small>'+esc(label)+'</small><b>'+esc(m?(displayName(m.profissionais)||m.nome_snapshot||'—'):'VAGO')+'</b>'+
+  const row=(label,m,isLate=false)=>'<div class="rs-slot'+(m?isLate?' is-late':' is-scaled':' is-vacant')+'"><small>'+esc(label)+'</small><b>'+esc(m?(displayName(m.profissionais)||m.nome_snapshot||'—'):'VAGO')+'</b>'+
     (isLate?'<span class="crew-late-tag">NÃO CHEGOU</span>':'')+
     (m&&open?(isLate?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(m.id)+'">✓ CHEGOU</button>'
       :'<button type="button" class="rs-remove" data-unassign-member="'+esc(m.id)+'" data-unassign-vehicle="'+esc(v.id)+'" aria-label="Desescalar '+esc(displayName(m.profissionais)||m.nome_snapshot||'')+'" title="Desescalar">✕</button>'):'')+'</div>';
@@ -8114,8 +8114,8 @@ function regionalScaleCardHtml(v){
     return m||l||need.includes(role)?row(roleLabel(role),m||l||null,!!l):'';
   }).join('')+crew.filter(m=>!used.has(m)).map(m=>row(roleLabel(teamRoleKey(m)),m)).join('');
   const alert=open&&!o&&state!=='complete';
-  const tag=o||st.key!=='base'?st.label:state==='complete'?'QRV · APTA':state==='empty'?'NÃO ESCALADO':'INCOMPLETO';
-  return '<article class="rs-card is-'+state+(alert?' needs-crew':'')+(vehicleType(v).includes('USA')?' kind-usa':'')+'" data-team-card data-v="'+esc(v.id)+'">'+
+  const tag=o||st.key!=='base'?st.label:state==='complete'?(late.length?'FALTA CHEGAR':'QRV · APTA'):state==='empty'?'NÃO ESCALADO':'INCOMPLETO';
+  return '<article class="rs-card is-'+state+(state==='complete'&&!late.length?' is-scaled':'')+(alert?' needs-crew':'')+(vehicleType(v).includes('USA')?' kind-usa':'')+'" data-team-card data-v="'+esc(v.id)+'">'+
     '<header><strong>'+esc(v.nome||v.codigo)+'</strong><span class="rs-tag'+(o||st.key!=='base'?' is-other':'')+'">'+esc(tag)+'</span></header>'+
     '<div class="rs-slots">'+slots+'</div>'+
     (open?'<div class="rs-actions"><button type="button" class="rs-edit" data-regional-team="'+esc(v.id)+'">'+(state==='empty'?'ESCALAR':'EDITAR EQUIPE')+'</button>'+
@@ -8707,10 +8707,10 @@ function internalSlotHtml(slot,bookLayout=false){
       '<div class="express-person-line"><span class="express-current-label">Em serviço</span><strong class="express-current-name">'+
         esc(onDuty)+'</strong></div>'
     : '<div class="internal-slot-head"><b>'+esc(slot.label)+'</b><span>'+esc(slot.funcao)+'</span></div>'+
-      '<div class="internal-fixed-label">ESCALADO NA ESCALA FIXA</div>'+
+      (fixed?'<div class="internal-fixed-label">TITULAR</div>':'')+
       '<div class="internal-fixed-name '+(!fixed?'internal-empty-fixed':'')+'">'+esc(titular)+'</div>');
   const headerHtml=horarioTag+header;
-  return '<div class="internal-slot '+slot.funcao.toLowerCase()+' status-'+statusClass+(internalSlotPending(slot)?' needs-crew':'')+
+  return '<div class="internal-slot '+slot.funcao.toLowerCase()+' status-'+statusClass+(substitute?' is-scaled':'')+(internalSlotPending(slot)?' needs-crew':'')+
     (bookLayout?' express-driver-card '+badge.style:'')+'" data-internal-slot="'+slot.code+'">'+
     headerHtml+
     '<input type="hidden" data-int-type="'+slot.code+'" value="'+status+'">'+
@@ -8757,7 +8757,7 @@ function renderInternalEditorTo(selector){
     const noTitular=!fixedInternalRow(code);
     card.querySelectorAll('[data-int-status="'+code+'"]').forEach(x=>x.classList.toggle('active',value!=='VAGO'&&x.dataset.value===value));
     card.querySelector('[data-int-permuta="'+code+'"]').classList.toggle('show',value==='PERMUTA'||(value==='ESCALADO'&&noTitular));
-    card.classList.remove('status-escalado','status-ausente','status-permuta','status-vago','needs-crew');
+    card.classList.remove('status-escalado','status-ausente','status-permuta','status-vago','needs-crew','is-scaled');
     card.classList.add('status-'+value.toLowerCase());
     const badge=card.querySelector('[data-int-badge]');
     if(badge){

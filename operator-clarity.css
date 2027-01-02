@@ -1418,3 +1418,50 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .regional-base-vehicles .regional-vehicle-square:is(.state-mechanical,.state-noCrew){background:#3f4a54;border-color:#3f4a54;color:#fff}
 .regional-base-vehicles .regional-vehicle-square.state-noStretcher{background:#5b4a78;border-color:#5b4a78;color:#fff}
 .late-occ-nature .nature-confirm-results button{flex:none;min-height:40px;justify-content:center;color:#0f172a;font:inherit;font-size:15px}
+
+/* ---------- v85: escalado = verde em toda a montagem de equipe; sem equipe = laranja ---------- */
+#team{--ok-bg:linear-gradient(145deg,#188447 0%,#116337 100%);--ok-line:#116337}
+/* enfermagem */
+#team .express-person-card.is-scaled{background:var(--ok-bg)!important;border-color:var(--ok-line)!important;color:#fff}
+#team .is-scaled .express-person-card-head{border-bottom-color:#ffffff59}
+#team .is-scaled .express-person-card-head strong{color:#fff;font-size:15px;font-weight:900}
+#team .is-scaled .express-person-remove{border-color:#fff;background:#fff}
+#team .is-scaled .exp-place{margin-top:auto;border:1px solid #fff;background:#fff;color:#12263a;opacity:1}
+#team .is-scaled .express-saved-badge.busy{align-self:flex-start;margin:0;border-radius:6px;background:#fff!important;color:#b42318!important}
+#team .nursing-serving.has-serving{border-color:#86c9a0;background:#e5f4ea;color:#14532d}
+#team .nursing-count:has(#expressTechCount:empty,#expressNurseCount:empty){display:none}
+/* médicos */
+.doctor-scale-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr))}
+.doctor-scale-list .doctor-scale-empty{grid-column:1/-1}
+#team .doctor-scale-row{display:grid;grid-template-columns:1fr 1fr;padding:10px 12px;border-radius:9px}
+#team .doctor-scale-row small{justify-self:end}
+#team .doctor-scale-row button{width:100%;min-height:40px;margin:0}
+#team .doctor-scale-row>button:only-of-type{grid-column:1/-1}
+#team .doctor-scale-row b{min-width:0;overflow-wrap:anywhere;font-size:15px;font-weight:900}
+#team .doctor-scale-row .btn{font-size:13px;font-weight:800}
+#team .doctor-scale-row.is-scaled{background:var(--ok-bg);border-color:var(--ok-line);color:#fff}
+#team .doctor-scale-row.is-scaled :is(b,small){color:#fff}
+#team .doctor-scale-row.is-scaled .btn{border:1px solid #fff;background:#fff;color:#12263a}
+#team .doctor-scale-row.is-scaled .btn.danger{color:#b42318}
+/* bases descentralizadas */
+#team .rs-slot.is-scaled{background:var(--ok-bg);border-color:var(--ok-line)}
+#team .rs-slot.is-scaled :is(small,b){color:#fff}
+#team .rs-slot.is-scaled .rs-remove{background:#fff;color:#b42318}
+#team .rs-slot.is-scaled .rs-remove:hover{background:#fee2e2}
+#team .rs-card.is-scaled{background:var(--ok-bg);border-color:var(--ok-line)}
+#team .rs-card.is-scaled header strong{color:#fff}
+#team .rs-card.is-scaled .rs-tag:not(.is-other){background:#fff;color:#14532d}
+#team .rs-card.is-scaled .rs-slot{background:#ffffff1f;border-color:#ffffff80}
+#team .rs-card.is-scaled .rs-edit{border-color:#fff;background:#fff;color:#12263a}
+#team .rs-card.is-scaled .rs-paste{border-color:#fff;background:transparent;color:#fff}
+#team .rs-card.is-scaled .rs-paste:hover{background:#ffffff26}
+/* serviço interno: permuta com substituto escolhido também está escalada */
+#team .internal-slot.status-permuta.is-scaled{background:var(--ok-bg);border-color:var(--ok-line);border-top-color:#22c55e;color:#fff}
+#team .internal-slot.status-permuta.is-scaled :is(.internal-slot-head b,.internal-slot-head span,.internal-fixed-label,.internal-fixed-name,.internal-card-footer small){color:#fff}
+#team .internal-slot.status-permuta.is-scaled .internal-card-footer{border-top-color:#ffffff59}
+#team :is(.express-person-card,.doctor-scale-row,.rs-card,.rs-slot).is-scaled button:focus-visible,#team .express-person-card.is-scaled select:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
+/* na base sem equipe: mesmo laranja no card e no quadradinho */
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.readiness-empty.readiness-empty{border-top-color:#e8760a!important}
+:is(#vehicles,#regionalGrid) .vehicle-card.status-base.readiness-empty.readiness-empty .status-badge{background:#ffe8d1!important;color:#7a3600!important}
+.regional-base-vehicles .regional-vehicle-square.state-emptyCrew{background:#e8760a;border-color:#b45309;color:#1f1300}
+.regional-base-vehicles .regional-vehicle-square.state-ready{background:#1d6b43;border-color:#1d6b43;color:#fff}
