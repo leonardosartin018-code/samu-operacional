@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-80">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-81">
 </head>
 <body>
 
@@ -1035,6 +1035,7 @@
     <div class="dialog-head"><div><div class="dialog-kicker">OCORRÊNCIA JÁ ATENDIDA</div><h2 id="lateOccTitle">Viatura</h2></div><button type="button" class="icon-close" data-close-modal="lateOccModal" aria-label="Fechar">×</button></div>
     <form id="lateOccForm" autocomplete="off" novalidate>
       <div class="late-occ-fields">
+        <label id="lateOccVehicleField" class="late-occ-wide" hidden>VIATURA<select id="lateOccVehicle"></select></label>
         <label>Nº DA OCORRÊNCIA<input id="lateOccNumber" maxlength="80"></label>
         <label>VOLTOU À BASE ÀS<input id="lateOccTime" type="time"></label>
       </div>
@@ -1071,6 +1072,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-80"></script>
+<script type="module" src="./app.js?v=20261130-offline-81"></script>
 </body>
 </html>

@@ -8161,20 +8161,32 @@ function lateOccCrewOptions(v,role){
     .sort((a,b)=>Number(isRotationMember(b))-Number(isRotationMember(a))||priorityPersonName(a).localeCompare(priorityPersonName(b),'pt-BR'));
   return {here,others};
 }
-function openLateOccurrence(vid){
-  const v=vehicleById(vid);if(!v||!canEditOpenShift())return;
-  lateOccVehicleId=vid;
-  $('#lateOccTitle').textContent=v.nome||v.codigo;
+// Pelo card a viatura já vem escolhida; pelo Histórico (sem vid) ela é escolhida na janela.
+function openLateOccurrence(vid=null){
+  if(!canEditOpenShift())return;
+  if(!currentPlantao)return alert('Selecione um plantão antes de lançar ocorrência.');
+  const v=vehicleById(vid);if(vid&&!v)return;
+  $('#lateOccTitle').textContent=v?v.nome||v.codigo:'Lançar ocorrência manual';
+  $('#lateOccVehicleField').hidden=!!v;
+  $('#lateOccVehicle').innerHTML=v?'':'<option value="">ESCOLHA A VIATURA</option>'+vehicles.filter(x=>x.ativo!==false).map(x=>{
+    const busy=!!activeOccurrence(x);
+    return '<option value="'+esc(x.id)+'"'+(busy?' disabled':'')+'>'+esc((x.nome||x.codigo)+(isAnapolisVehicle(x)||!x.bases?.nome?'':' • '+x.bases.nome)+(busy?' • EM OCORRÊNCIA':''))+'</option>';
+  }).join('');
   $('#lateOccNumber').value='';$('#lateOccError').textContent='';
   $('#lateOccTime').value=datetimeLocal(new Date().toISOString()).slice(11,16);
+  renderLateOccCrew(v?.id||null);
+  openModal('lateOccModal');
+  setTimeout(()=>$(v?'#lateOccNumber':'#lateOccVehicle').focus(),40);
+}
+function renderLateOccCrew(vid){
+  const v=vehicleById(vid);lateOccVehicleId=v?.id||null;
+  if(!v){$('#lateOccCrew').innerHTML='';return;}
   const roles=dispatchSlotRoles(v),option=(m,selected)=>'<option value="'+esc(m.id)+'"'+(selected?' selected':'')+'>'+esc(priorityPersonName(m))+'</option>';
   $('#lateOccCrew').innerHTML=roles.length?roles.map(role=>{
     const {here,others}=lateOccCrewOptions(v,role);
     return '<label>'+esc(dispatchRoleName(role))+'<select data-late-role="'+role+'"><option value="">NÃO INFORMAR</option>'+
       here.map((m,i)=>option(m,!i)).join('')+others.map(m=>option(m,false)).join('')+'</select></label>';
   }).join(''):vehicleMembers(v).map(m=>'<label class="late-occ-check"><input type="checkbox" data-late-member="'+esc(m.id)+'" checked>'+esc(priorityPersonName(m))+'</label>').join('');
-  openModal('lateOccModal');
-  setTimeout(()=>$('#lateOccNumber').focus(),40);
 }
 // Hora digitada vira a última vez que o relógio marcou essa hora (plantão da noite passa da meia-noite).
 function lateOccMoment(time){
@@ -8186,7 +8198,8 @@ function lateOccMoment(time){
 }
 async function saveLateOccurrence(){
   const v=vehicleById(lateOccVehicleId),fail=(text,el)=>{$('#lateOccError').textContent=text;el?.focus();};
-  if(!v||!canEditOpenShift()||$('#saveLateOccBtn').disabled)return;
+  if(!canEditOpenShift()||$('#saveLateOccBtn').disabled)return;
+  if(!v)return fail('Escolha a viatura.',$('#lateOccVehicle'));
   const numero=$('#lateOccNumber').value.trim(),at=lateOccMoment($('#lateOccTime').value);
   if(!numero)return fail('Informe o número da ocorrência.',$('#lateOccNumber'));
   if(!at)return fail('Confira a hora em que voltou à base.',$('#lateOccTime'));
@@ -10444,7 +10457,7 @@ if($('#monthlyReportMonth')&&!$('#monthlyReportMonth').value){const d=new Date()
 if($('#monthlyReportBtn'))$('#monthlyReportBtn').onclick=()=>exportMonthlyReport();
 if($('#monthlyCsvBtn'))$('#monthlyCsvBtn').onclick=()=>exportMonthlyCsv();
 $('#exportBtn').onclick=()=>exportClosingReport(currentPlantao,{includeBook:false}).catch(error=>alert('Não foi possível gerar o PDF: '+(error.message||error)));
-$('#closingReportBtn').onclick=()=>exportClosingReport().catch(error=>alert('Não foi possível gerar o relatório: '+(error.message||error)));$('#samuPdfRetryBtn').onclick=downloadReadySamuPdf;$('#endShiftBtn').onclick=endShift;$('#manualOccBtn').onclick=()=>openOccurrenceModal(null);
+$('#closingReportBtn').onclick=()=>exportClosingReport().catch(error=>alert('Não foi possível gerar o relatório: '+(error.message||error)));$('#samuPdfRetryBtn').onclick=downloadReadySamuPdf;$('#endShiftBtn').onclick=endShift;$('#manualOccBtn').onclick=()=>openLateOccurrence();
 $('#shiftTransitionAcknowledge').onchange=updateShiftTransitionButtons;
 $('#shiftEndOnlyBtn').onclick=()=>executeShiftTransition('end');
 $('#shiftEndStartBtn').onclick=()=>executeShiftTransition('end_start');
@@ -10537,6 +10550,7 @@ $('#teamSearch').oninput=e=>renderTeamSearch(e.target.value);$('#clearTeamSearch
 $('#assignRole').onchange=()=>{configureAssignModes($('#assignRole').value);$('#assignMode').value='FIXO';$('#assignVehicleWrap').classList.remove('hidden');};
 $('#assignMode').onchange=()=>$('#assignVehicleWrap').classList.toggle('hidden',$('#assignMode').value!=='FIXO');
 $('#confirmAssignBtn').onclick=confirmAssign;$('#saveIndividualOccBtn').onclick=saveIndividualOccurrence;
+$('#lateOccVehicle').onchange=e=>{$('#lateOccError').textContent='';renderLateOccCrew(e.target.value);};
 $('#lateOccForm').onsubmit=e=>{e.preventDefault();saveLateOccurrence();};
 $('#regRole').onchange=renderRegistry;$('#registerProfessionalBtn').onclick=registerProfessional;
 $$('.scale-scope-btn').forEach(b=>b.onclick=()=>showTeamScope(b.dataset.teamScope));
