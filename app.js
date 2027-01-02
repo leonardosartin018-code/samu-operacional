@@ -6455,13 +6455,49 @@ function isServingInShift(id){
     internalScaleRows.some(row=>row.plantao_id===currentPlantao?.id&&row.profissional_id===id&&
       norm(row.status)==='ATIVO'&&['FIXO','ESCALADO','PERMUTA'].includes(norm(row.tipo_alteracao))));
 }
+/* v72: viatura de onde o condutor saiu ao ir para o revezamento (marca aberta na observação).
+   Quem foi escalado numa viatura e está no revezamento continua aparecendo no card dela. */
+function rotationOriginVehicle(m){
+  if(!m||teamRoleKey(m)!=='driver'||!isRotationMember(m)||m.viatura_id)return null;
+  const marks=[...String(m.observacao||'').matchAll(/\[(?:ANTES-REV|POOL-ANTES):([0-9a-f-]{36})\]/gi)];
+  const v=marks.length?vehicleById(marks[marks.length-1][1]):null;
+  return v&&norm(m.revezamento_tipo_viatura||String(m.grupo_revezamento||'').slice(0,3))===vehicleType(v)?v:null;
+}
+function rotationDriverFrom(v){
+  return v?activeTeamRows().find(m=>rotationOriginVehicle(m)?.id===v.id)||null:null;
+}
+// Ao ir do FIXO para o revezamento, anota a viatura de origem (e fecha marcas antigas).
+function rotationOriginPatch(m){
+  const v=vehicleById(m?.viatura_id);
+  if(!v||isRotationMember(m)||teamRoleKey(m)!=='driver'||!isAnapolisVehicle(v))return {};
+  const old=String(m.observacao||'').replace(/\[POOL-ANTES:/gi,'[POOL-FEITO:').replace(/\[ANTES-REV:/gi,'[REV-FEITO:');
+  return {observacao:(old?old+'\n':'')+rotationStamp()+' Fixo em '+(v.nome||v.codigo)+' → revezamento [ANTES-REV:'+v.id+']'};
+}
+function seatModeHtml(m,disabled,extra=''){
+  const rot=isRotationMember(m),off=disabled?' disabled':'';
+  const b=(mode,label,on)=>'<button type="button"'+off+' class="'+(on?'active':'')+'" aria-pressed="'+on+'" data-seat-member="'+esc(m.id)+'" data-seat-mode="'+mode+'">'+label+'</button>';
+  return '<div class="exp-seg" role="group" aria-label="Situação do condutor">'+b('FIXO','FIXO',!rot)+b('REVEZAMENTO','REVEZAR',rot)+extra+'</div>';
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-seat-mode]');
+  if(!b||b.disabled)return;
+  e.preventDefault();e.stopPropagation();
+  const m=activeTeamRows().find(x=>x.id===b.dataset.seatMember),fix=b.dataset.seatMode==='FIXO';
+  if(!m)return alert('A escala mudou. Clique em ATUALIZAR e tente de novo.');
+  if(fix!==isRotationMember(m))return;
+  const key=fix?rotationGroupKeyOf(m):bulkRotationGroup(m);
+  if(key)await applyGroupRotation(key,fix,m.id);
+},true);
 function expressRowState(r){
   const v=vehicleByCode(r.codigo_viatura);
   const active=activeTeamRows();
+  const isPermutaRow=m=>norm(m.tipo_alteracao_escala)==='PERMUTA';
+  const movedAway=m=>{const o=m&&!isPermutaRow(m)?rotationOriginVehicle(m):null;return !!o&&o.id!==v?.id;};
+  const loose=titularLooseRotation(r,v),from=rotationDriverFrom(v);
   const current=(v?currentByRole(v.id,'driver'):null)||active.find(m=>
     teamRoleKey(m)==='driver'&&isRotationMember(m)&&
-    expressReferenceOwnsMember(r,v,m)
-  )||titularLooseRotation(r,v)||null;
+    expressReferenceOwnsMember(r,v,m)&&!movedAway(m)
+  )||(movedAway(loose)?null:loose)||(from&&!isPermutaRow(from)?from:null)||null;
 
   if(!r.profissional_id)return {state:'unresolved',label:'NÃO CADASTRADO',v,current};
 
@@ -6478,7 +6514,10 @@ function expressRowState(r){
     const moved=norm(current.tipo_alteracao_escala)==='TROCA_VIATURA'||
       (current.profissional_id!==r.profissional_id&&isServingInShift(r.profissional_id));
     if(moved&&!isRotationMember(current))return {state:'fixed',label:'TROCA DE VIATURA',v,current};
-    if(isRotationMember(current))return {state:'rotation',label:'REVEZAMENTO',v,current};
+    if(isRotationMember(current)){
+      const seat=!expressMemberOwnsSeat(r,v,current);
+      return {state:'rotation',label:seat&&norm(current.tipo_alteracao_escala)==='EXTRA'?'EXTRA • REVEZAMENTO':'REVEZAMENTO',v,current,seat};
+    }
     return {state:'fixed',label:'FIXO',v,current};
   }
 
@@ -6524,13 +6563,13 @@ function expressCard(r){
       :'<button type="button" class="'+(isFixed?'active':'')+'" aria-pressed="'+isFixed+'" title="'+(isFixed?'Fixo nesta viatura':'Escalar o titular fixo nesta viatura')+'" data-exp-fixed="'+r.id+'">FIXO</button>'+
        '<button type="button" class="'+(st.state==='rotation'?'active':'')+'" data-exp-rotation="'+r.id+'">REVEZAR</button>')+
     '<button type="button" class="absent '+(st.state==='absent'?'active':'')+'" data-exp-absent="'+r.id+'">AUSENTE</button></div>';
-  const seg=editable?seg0:seg0.replace(/<button type="button"/g,'<button type="button" disabled');
+  const seg=st.seat?seatModeHtml(current,!editable):editable?seg0:seg0.replace(/<button type="button"/g,'<button type="button" disabled');
   const more=open?expressMoreMenuHtml([
-    '<button type="button" class="exp-permuta" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> PERMUTA</button>',
+    st.seat?'':'<button type="button" class="exp-permuta" data-exp-swap="'+r.id+'"><span aria-hidden="true">⇄</span> PERMUTA</button>',
     current&&anapolisSeat?'<button type="button" data-exp-late="'+esc(current.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
     current&&anapolisSeat?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(anyExitScheduled(current)?'is-set':'')+(fixedExitInfo(current)?.due?' is-due':'')+'" title="'+esc(anyExitScheduled(current)?anyExitLabel(current):'Programar saída')+'"><span aria-hidden="true">⏱</span> '+(anyExitScheduled(current)?'Saída '+esc(earlyExitTimeLabel(current)):'Saída')+'</button>':'',
     current?'<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>':'',
-    current&&v&&r.profissional_id?'<button type="button" data-exp-edit="'+esc(r.id)+'"><span aria-hidden="true">✎</span> Editar</button>':'',
+    current&&v&&r.profissional_id&&!st.seat?'<button type="button" data-exp-edit="'+esc(r.id)+'"><span aria-hidden="true">✎</span> Editar</button>':'',
     current?'<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>':''
   ]):'';
   return '<article class="express-driver-card '+(v&&vehicleType(v).includes('USA')?'kind-usa ':'')+st.state+(current&&st.state!=='absent'?' is-scaled':'')+(needsDecision?' needs-decision':'')+'"'+(v?' data-exp-vehicle="'+esc(v.id)+'"':'')+'>'+
@@ -6559,7 +6598,8 @@ async function expressQuickPermutaMode(rowId,mode){
     viatura_id:isRotation?null:v.id,
     viatura_snapshot:isRotation?null:v.nome,
     grupo_revezamento:isRotation?type+'_CONDUTOR':null,
-    revezamento_tipo_viatura:isRotation?type:null
+    revezamento_tipo_viatura:isRotation?type:null,
+    ...(isRotation?rotationOriginPatch(old):{})
   };
   let ok=false;
   try{
@@ -6580,18 +6620,33 @@ function vacantScaleVehicles(type){
   return vehicles.filter(v=>isAnapolisVehicle(v)&&vehicleType(v)===type&&!withRow.has(v.id))
     .sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}));
 }
+function vacantSeatDriver(v){
+  return activeTeamRows().find(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver')||rotationDriverFrom(v);
+}
 function expressVacantCard(v){
-  const current=activeTeamRows().find(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver');
-  const name=current?displayName(current.profissionais)||current.nome_snapshot:'';
-  const open=isOperator()&&norm(currentPlantao?.status)==='ABERTO';
+  const current=vacantSeatDriver(v);
+  const previsto=current?null:team.find(m=>norm(m.status)==='PREVISTO'&&teamRoleKey(m)==='driver'&&(m.viatura_id===v.id||rotationOriginVehicle(m)?.id===v.id))||null;
+  const person=current||previsto,rot=!!current&&isRotationMember(current);
+  const name=person?displayName(person.profissionais)||person.nome_snapshot:'';
+  const open=isOperator()&&norm(currentPlantao?.status)==='ABERTO',editable=canEditQuiet();
+  const permuta=norm(current?.tipo_alteracao_escala)==='PERMUTA';
+  const badge=previsto?'⏳ AINDA NÃO CHEGOU':current?(permuta?'PERMUTA':'EXTRA')+(rot?' • REVEZAMENTO':''):'SEM CONDUTOR';
+  const exitSet=current&&anyExitScheduled(current);
   const more=open&&current?expressMoreMenuHtml([
+    editable?'<button type="button" data-exp-late="'+esc(current.id)+'"><span aria-hidden="true">⏳</span> Não chegou</button>':'',
+    editable?'<button type="button" data-exp-exit="'+esc(current.id)+'" class="'+(exitSet?'is-set':'')+'"><span aria-hidden="true">⏱</span> '+(exitSet?'Saída '+esc(earlyExitTimeLabel(current)):'Saída')+'</button>':'',
     '<button type="button" data-individual-occ="'+esc(current.id)+'">+ Nº ocorrência</button>',
-    '<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(v.id)+'">Desescalar</button>']):'';
-  return '<article class="express-driver-card '+(vehicleType(v).includes('USA')?'kind-usa ':'')+'vacant'+(current?' has-driver is-scaled':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
+    '<button type="button" class="danger" data-unassign-member="'+esc(current.id)+'" data-unassign-vehicle="'+esc(current.viatura_id||'')+'">Desescalar</button>']):'';
+  const assign=label=>'<button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+label+'</button>';
+  const actions=previsto
+    ?(editable?'<div class="express-late-box is-only-btn"><button type="button" class="crew-arrived-btn" data-arrived="'+esc(previsto.id)+'">✓ CHEGOU</button></div>':'')
+    :current?seatModeHtml(current,!editable,!rot&&open?assign('TROCAR'):'')
+    :open?'<div class="exp-seg single">'+assign('+ ESCALAR CONDUTOR')+'</div>':'';
+  return '<article class="express-driver-card '+(vehicleType(v).includes('USA')?'kind-usa ':'')+(previsto?'previsto':rot?'rotation':'vacant')+(current?' has-driver is-scaled':'')+'" data-exp-vehicle="'+esc(v.id)+'">'+
     '<div class="express-driver-top"><div class="express-vtr">'+esc(v.nome||v.codigo)+'</div>'+
-      '<div class="express-driver-tools"><span class="express-row-badge vacant">'+(current?'EXTRA':'SEM CONDUTOR')+'</span></div></div>'+
-    '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(name||'—')+'</strong>'+expressOccCountHtml(current)+'</div>'+
-    (open?'<div class="exp-seg single"><button type="button" class="vacant-assign" data-exp-vacant="'+esc(v.id)+'">'+(current?'TROCAR CONDUTOR':'+ ESCALAR CONDUTOR')+'</button></div>':'')+more+
+      '<div class="express-driver-tools"><span class="express-row-badge '+(previsto?'previsto':rot?'rotation':'vacant')+'">'+badge+'</span></div></div>'+
+    '<div class="exp-person'+(current?'':' muted')+'"><strong>'+esc(name||'—')+'</strong>'+expressOccCountHtml(current)+(current?exitBadgeHtml(current):'')+'</div>'+
+    actions+more+
   '</article>';
 }
 function renderExpressDrivers(){
@@ -6601,7 +6656,7 @@ function renderExpressDrivers(){
     const ready=list.filter(r=>['fixed','rotation','permuta'].includes(expressRowState(r).state)).length;
     const groupBtns=groupRotationButtonsHtml(type+'_CONDUTOR');
     const vacant=vacantScaleVehicles(type);
-    const vacantReady=vacant.filter(v=>activeTeamRows().some(m=>m.viatura_id===v.id&&teamRoleKey(m)==='driver')).length;
+    const vacantReady=vacant.filter(vacantSeatDriver).length;
     const total=list.length+vacant.length;
     return '<section class="express-vehicle-section" data-exp-type="'+type+'"><div class="express-vehicle-section-head"><div><h3>'+title+'</h3></div>'+(groupBtns?'<span class="group-rotation-actions">'+groupBtns+'</span>':'')+'<span>'+(ready+vacantReady)+' de '+total+' escalados</span></div><div class="express-driver-grid">'+(total?[...list.map(r=>({code:r.codigo_viatura,html:expressCard(r)})),...vacant.map(v=>({code:v.codigo||v.nome,html:expressVacantCard(v)}))]
       // v60q: viatura sem titular entra na ordem do prefixo (USB 01 antes da USB 02), não no fim.
@@ -6707,9 +6762,10 @@ async function expressUseFixedLocal(rowId){
   try{
     const st=expressRowState(r);
     const now=new Date().toISOString();
-    if(st.current&&isRotationMember(st.current)&&expressMemberOwnsSeat(r,v,st.current)){
-      await assignProfessionalToVehicle(st.current.profissional_id,v.id,'Condutor','AJUSTE_FIXACAO',true,
-        preservePermutaMetadata(st.current,driverScaleMetadata({...r,...activeScaleReference()},'FIXO')));
+    const own=st.current||titularLooseRotation(r,v);
+    if(own&&isRotationMember(own)&&expressMemberOwnsSeat(r,v,own)){
+      await assignProfessionalToVehicle(own.profissional_id,v.id,'Condutor','AJUSTE_FIXACAO',true,
+        preservePermutaMetadata(own,driverScaleMetadata({...r,...activeScaleReference()},'FIXO')));
       markOperationalDirty();await loadAll(selectedDate());await loadExpressScale();await refreshBookProjection();return;
     }
     const titularEmOutroPosto=activeTeamRows().find(m=>
@@ -7402,7 +7458,7 @@ async function putProfessionalInRotation(pro,group,funcao,driverMetadata=null){
   await closePrevistoRows(m=>m.profissional_id===pro.id,now);
   const existing=activeTeamRows().find(m=>m.profissional_id===pro.id);
   if(existing){
-      const {error}=await supabase.from('equipe_plantao').update({funcao,tipo_escala:'REVEZAMENTO',grupo_revezamento:group,viatura_id:null,viatura_snapshot:null,revezamento_tipo_viatura:group.startsWith('USA')?'USA':'USB',origem_escala:'ESCALA_EXPRESSA',...preservePermutaMetadata(existing,driverMetadata)}).eq('id',existing.id).eq('status','ATIVO');
+      const {error}=await supabase.from('equipe_plantao').update({funcao,tipo_escala:'REVEZAMENTO',grupo_revezamento:group,viatura_id:null,viatura_snapshot:null,revezamento_tipo_viatura:group.startsWith('USA')?'USA':'USB',origem_escala:'ESCALA_EXPRESSA',...rotationOriginPatch(existing),...preservePermutaMetadata(existing,driverMetadata)}).eq('id',existing.id).eq('status','ATIVO');
       if(error)throw error;
       markOperationalDirty();
       return;
@@ -7971,6 +8027,7 @@ async function confirmAssignLocal(){
           origem_escala:'EDICAO_EQUIPE',
           status:'ATIVO',
           saiu_em:null,
+          ...rotationOriginPatch(team.find(m=>m.id===editRow.id)),
           ...driverMetadata
         }).eq('id',editRow.id);
         if(error)throw error;
@@ -10571,16 +10628,16 @@ function sameSeatRole(m,key){
   return r==='nurse';
 }
 let groupRotationBusy=false;
-async function applyGroupRotation(key,restore){
+async function applyGroupRotation(key,restore,onlyId=null){
   if(groupRotationBusy)return;
   groupRotationBusy=true;
-  try{return await applyGroupRotationInner(key,restore);}finally{groupRotationBusy=false;}
+  try{return await applyGroupRotationInner(key,restore,onlyId);}finally{groupRotationBusy=false;}
 }
-async function applyGroupRotationInner(key,restore){
+async function applyGroupRotationInner(key,restore,onlyId=null){
   if(!canEditOpenShift())return;
   const busy=busyVehicleByPerson();
   const label=GROUP_ROTATION_LABELS[key]||key;
-  const rows=restore?groupRestorableRows(key):groupFixedRows(key);
+  const rows=(restore?groupRestorableRows(key):groupFixedRows(key)).filter(m=>!onlyId||m.id===onlyId);
   const free=restore?rows.filter(m=>!busy.has(m.profissional_id)):rows,held=restore?rows.filter(m=>busy.has(m.profissional_id)):[];
   const name=m=>displayName(m.profissionais)||m.nome_snapshot||'—';
   const plan=[],blocked=[];
@@ -10599,7 +10656,7 @@ async function applyGroupRotationInner(key,restore){
       (busy.has(m.profissional_id)?'  — EM OCORRÊNCIA: entra na fila quando voltar, já contando esta ocorrência':'')).join('\n')+
     (held.length?'\n\nFicam como estão (em ocorrência): '+held.map(name).join(', '):'')+
     (blocked.length?'\n\nNão voltam agora: '+blocked.join(', '):'')+'\n\nConfirma?';
-  if(!await uiAsk(text))return;
+  if(!onlyId&&!await uiAsk(text))return;
   const type=key.slice(0,3);
   try{
     await offline.userAction(restore?'Voltar ao normal ('+label+')':'Todos em revezamento ('+label+')',async()=>{
@@ -10620,7 +10677,8 @@ async function applyGroupRotationInner(key,restore){
   }catch(e){alert('Não foi possível concluir: '+(e.message||e)+'\n\nAtualize a escala e confira.');}
   markOperationalDirty();
   await loadAll(selectedDate());await loadExpressScale();
-  if(restore&&key.endsWith('_CONDUTOR'))await autoOffDriversPool(true);
+  if(restore&&key.endsWith('_CONDUTOR'))await autoOffDriversPool(!onlyId);
+  if(restore&&onlyId)await settleNoDriver().catch(error=>alert(error.message||error));
   await refreshBookProjection().catch(()=>{});
 }
 // v60w: condutores de USA e USB de volta ao normal → modo extraordinário desliga sozinho.
