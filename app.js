@@ -850,8 +850,23 @@ function startOperationalShiftMonitor(){
   },30000);
 }
 
-async function openPage(id, options={}){
-  const teamView=id==='team'&&options.teamView==='roster'?'roster':'edit';
+// v79: menu principal (Painel, Escalar, Livro) e submenu de consultas.
+function markActiveTab(id){
+  $$('.tab').forEach(tab=>{
+    const on=tab.dataset.page===id;
+    tab.classList.toggle('active',on);
+    if(on)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
+  });
+}
+// O resumo das equipes mora no HISTÓRICO, com os mesmos totais no topo.
+let historyView='occurrences';
+function showHistoryView(view){
+  historyView=view==='team'?'team':'occurrences';
+  $('#historyTeamView').hidden=historyView!=='team';
+  $('#historyOccView').hidden=historyView==='team';
+  $$('[data-history-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.historyView===historyView)));
+}
+async function openPage(id){
   const current=document.querySelector('.page.active')?.id||'';
   if(current && current!==id){
     if(current==='team'){
@@ -868,29 +883,13 @@ async function openPage(id, options={}){
       if(!await confirmUnsavedRisk({includeInternal:true,includeBook:true,action:'sair do LIVRO'}))return false;
     }
   }
-  // Equipe do Dia mostra a relação já escalada, sem apagar rascunhos
-  // nem recarregar a escala quando a navegação continua na mesma página.
-  if(id==='team'&&teamView==='roster'&&activeTeamScope()==='internal'){
-    if(await showTeamScope('operational')===false)return false;
-  }
   [...document.querySelectorAll('.page')].forEach(x=>x.classList.remove('active'));
-  [...document.querySelectorAll('.tab')].forEach(x=>x.classList.remove('active'));
   $('#'+id)?.classList.add('active');
-  const tabSelector=id==='team'
-    ? '.tab[data-page="team"][data-team-view="'+teamView+'"]'
-    : '.tab[data-page="'+id+'"]';
-  document.querySelector(tabSelector)?.classList.add('active');
-  if(id==='history') renderHistory();
+  markActiveTab(id);
+  if(id==='history'){renderHistory();showHistoryView(historyView);}
   if(id==='kmcalc') initKmCalc();
   if(id==='team'){
-    $('#teamOperationalPanel')?.classList.toggle('roster-only',teamView==='roster');
-    const navigateToTeamSection=()=>{
-      if(teamView==='roster'){
-        $('.team-preview-wrap')?.scrollIntoView({behavior:'smooth',block:'start'});
-      }else{
-        $('#team')?.scrollIntoView({behavior:'smooth',block:'start'});
-      }
-    };
+    const navigateToTeamSection=()=>$('#team')?.scrollIntoView({behavior:'smooth',block:'start'});
     if(current==='team'){
       renderTeamPreview();
       navigateToTeamSection();
@@ -3493,7 +3492,7 @@ function renderTeamPreview(){
   try{updateNursingServingCounts();}catch{}
   const active=activeTeamRows();
   const individualByProfessional=individualOccurrencesByProfessional(currentPlantao?.id);
-  $('#teamShiftRosterCount').textContent=active.length+' escalado(s)';
+  $('#teamShiftRosterCount').textContent=active.length||'';
   const an=active.filter(m=>!m.viatura_id||isAnapolisVehicle(vehicleById(m.viatura_id)));
   const rg=active.filter(m=>m.viatura_id&&!isAnapolisVehicle(vehicleById(m.viatura_id)));
   const displayPersons=arr=>arr.map(m=>rosterPersonHtml(m,individualByProfessional.get(m.profissional_id))).join('');
@@ -3606,16 +3605,7 @@ function renderTeamPreview(){
   const sharedBlock=[...rotationGroups.entries()].sort(([a],[b])=>a.localeCompare(b,'pt-BR')).map(([label,list])=>
     '<section class="rq-section rq-rotation"><header><b>REVEZAMENTO '+esc(label)+'</b><span>'+list.length+' na fila</span></header>'+
     '<div class="rq-rotation-list">'+list.map(memberRow).join('')+'</div></section>').join('');
-  const allOcc=occurrences;
-  const kpi=(n,l,c)=>'<div class="rq-top-kpi '+c+'"><strong>'+n+'</strong><span>'+l+'</span></div>';
   const quick='<div class="roster-quick-dashboard rq">'+
-    '<div class="rq-top">'+
-      kpi(active.length,'profissionais escalados','k1')+
-      kpi(vehicles.length,'viaturas','k2')+
-      kpi(allOcc.filter(o=>norm(o.status)==='FINALIZADA').length,'ocorrências finalizadas','k3')+
-      kpi(allOcc.filter(o=>!['FINALIZADA','QTA'].includes(norm(o.status))&&!norm(o.status).includes('CANCEL')).length,'em andamento','k4')+
-      kpi(allOcc.filter(o=>norm(o.status)==='QTA').length,'QTA','k5')+
-    '</div>'+
     '<div class="rq-legend"><span><i class="ok"></i>Finalizada</span><span><i class="live"></i>Em andamento</span><span><i class="qta"></i>QTA / cancelada</span>'+
       '<span class="rq-legend-note">Clique no número para abrir a ocorrência. O número ao lado do nome = ocorrências finalizadas com participação.</span></div>'+
     ['USA','USB','MOTO','OUTRAS VIATURAS'].map(type=>quickVehicles(type==='MOTO'?'MOTOLÂNCIA':type==='USA'?'USA — SUPORTE AVANÇADO':type==='USB'?'USB — SUPORTE BÁSICO':type,anVehicles.filter(v=>type==='MOTO'?vehicleType(v).includes('MOTO'):type==='OUTRAS VIATURAS'?!['USA','USB'].includes(vehicleType(v))&&!vehicleType(v).includes('MOTO'):vehicleType(v)===type))).join('')+sharedBlock+
@@ -3704,6 +3694,7 @@ function renderHistory(){
   const finalized=occurrences.filter(o=>norm(o.status)==='FINALIZADA');
   const active=occurrences.filter(o=>!['FINALIZADA','CANCELADA','QTA'].includes(norm(o.status)));
   const qta=occurrences.filter(o=>norm(o.status)==='QTA');
+  $('#historyOccCount').textContent=occurrences.length||'';
   const qtd=finalized.map(o=>o.qth_nao_informado?null:qthElapsedMinutes(o)).filter(n=>n!==null);
   const average=qtd.length?fmtMinutes(Math.round(qtd.reduce((a,b)=>a+b,0)/qtd.length)):'Não calculável';
   overview.innerHTML=[
@@ -3783,8 +3774,6 @@ function renderHistory(){
   bindOccurrenceActions($('#history'));
 }
 
-// v63: "Lançar ocorrência manual" fica no HISTÓRICO (o quadro do Painel repetia o histórico).
-(()=>{const b=document.getElementById('manualOccBtn'),head=document.querySelector('#history .section-history>.head');if(b&&head)head.appendChild(b);})();
 function bindVehicleActions(root){
   bindSummaryEditors(root);
   root.querySelectorAll('[data-team-card]').forEach(card=>{
@@ -4435,7 +4424,7 @@ function teamTargetForVehicle(v){
 async function goToTeamForVehicle(vId,{review=false}={}){
   closeCardTeamMenu();
   if(!isOperator())return;
-  if(await openPage('team',{teamView:'edit'})===false)return;
+  if(await openPage('team')===false)return;
   if(activeTeamScope()!=='operational'&&await showTeamScope('operational')===false)return;
   const v=vehicleById(vId);
   let target=null;
@@ -9034,9 +9023,8 @@ function resolveShiftClosingPending(key){
   if(item.draft){$('#'+item.draft)?.querySelector('input,select,textarea,button')?.focus();return;}
   // Navigate to the existing fields without reloading or discarding their draft values.
   $$('.page').forEach(page=>page.classList.toggle('active',page.id===item.page));
-  $$('.tab').forEach(tab=>tab.classList.toggle('active',tab.dataset.page===item.page&&(item.page!=='team'||tab.dataset.teamView==='edit')));
+  markActiveTab(item.page);
   if(item.page==='team'){
-    $('#teamOperationalPanel')?.classList.remove('roster-only');
     $('#teamOperationalPanel')?.classList.toggle('hidden',item.scope==='internal');
     $('#teamInternalPanel')?.classList.toggle('hidden',item.scope!=='internal');
     $$('.scale-scope-btn').forEach(button=>button.classList.toggle('active',button.dataset.teamScope===item.scope));
@@ -10146,13 +10134,8 @@ $('#offlineArchive').onclick=async()=>{
   if(navigator.onLine)await offline.prepare();
   await loadAll(selectedDate(),currentPlantao?.turno);
 };
-$('#destShortcut').onclick=async()=>{
-  if(document.querySelector('.page.active')?.id!=='base'&&await openPage('base')===false)return;
-  const box=$('#destinationsPanel');box.open=true;
-  box.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
-  box.querySelector('summary')?.focus({preventScroll:true});
-};
-$$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page,{teamView:b.dataset.teamView}));
+$$('.tab').forEach(b=>b.onclick=()=>openPage(b.dataset.page));
+$$('[data-history-view]').forEach(b=>b.onclick=()=>showHistoryView(b.dataset.historyView));
 
 /* ---------- v65: calcular km da transferência (autonomia da viatura) ---------- */
 const KM_LIMIT=500,KM_WARN=450;

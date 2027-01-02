@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-78">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-79">
 </head>
 <body>
 
@@ -79,14 +79,18 @@
 
 
 
-  <nav class="tabs" aria-label="Navegação principal">
-    <button class="tab active" data-page="base">PAINEL OPERACIONAL</button>
-    <button type="button" class="tab-shortcut" id="destShortcut">DESTINOS <span id="destShortcutCount"></span></button>
-    <button class="tab" data-page="team" data-team-view="edit">MONTAR OU ALTERAR EQUIPE DO DIA <span id="teamUnassigned" class="team-unassigned" hidden>NÃO ESCALADO</span></button>
-    <button class="tab book-tab" data-page="book">LIVRO</button>
-    <button class="tab" data-page="team" data-team-view="roster">RESUMO DA EQUIPE</button>
-    <button class="tab" data-page="history">HISTÓRICO</button>
-    <button class="tab" data-page="kmcalc">CALCULAR KM</button>
+  <nav class="app-nav" aria-label="Navegação principal">
+    <div class="tabs tabs-main">
+      <button type="button" class="tab active" data-page="base" aria-current="page">PAINEL OPERACIONAL</button>
+      <button type="button" class="tab" data-page="team" data-team-view="edit">ESCALAR EQUIPE DO DIA <span id="teamUnassigned" class="team-unassigned" hidden>NÃO ESCALADO</span></button>
+      <button type="button" class="tab book-tab" data-page="book">LIVRO</button>
+    </div>
+    <div class="tabs tabs-sub" role="group" aria-label="Consultas">
+      <button type="button" class="tab" data-page="destinations">DESTINOS <span id="destShortcutCount" class="tab-count"></span></button>
+      <button type="button" class="tab" data-page="kmcalc">CALCULADOR DE KM</button>
+      <button type="button" class="tab" data-page="support">BASES DE APOIO</button>
+      <button type="button" class="tab" data-page="history">HISTÓRICO</button>
+    </div>
   </nav>
 
   <main>
@@ -153,20 +157,6 @@
         </div>
         <div id="regionalOverview" class="regional-overview"></div>
         <div id="regionalGrid" class="regional-grid"></div>
-      </section>
-
-      <details id="destinationsPanel" class="section destinations-panel" open>
-        <summary><h2>Ocorrências atendidas e destinos</h2><span id="destSummary" class="dest-summary"></span></summary>
-        <div class="destinations-body">
-          <button class="btn primary" id="manualOccBtn" type="button">LANÇAR OCORRÊNCIA MANUAL</button>
-          <section class="dest-group"><h3>ANÁPOLIS <small id="destAnapolisCount">0</small></h3><div id="destAnapolis"></div></section>
-          <section class="dest-group"><h3>DESCENTRALIZADAS <small id="destRegionalCount">0</small></h3><div id="destRegional"></div></section>
-          <section id="destUnassignedWrap" class="dest-group hidden"><h3>SEM VIATURA <small id="destUnassignedCount">0</small></h3><div id="destUnassigned"></div></section>
-        </div>
-      </details>
-
-      <section class="section cockpit-coverage-guide" aria-label="Guia para consulta de cobertura entre bases">
-        <details class="regional-coverage-details"><summary>Guia de cobertura • SAMU e Bombeiros — abrir</summary><section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section></details>
       </section>
     </section>
 
@@ -275,17 +265,6 @@
             <button id="clearTeamSearchBtn" class="btn">Limpar</button>
           </div>
           <div id="teamSearchResults" class="team-search-results"></div>
-        </div>
-
-        <div class="team-preview-wrap">
-          <div class="head">
-            <div>
-              <h2>Equipe escalada</h2>
-              <p>Editar, desescalar ou lançar ocorrência individual de cada profissional.</p>
-            </div>
-            <span id="teamShiftRosterCount" class="count-badge">0 escalado(s)</span>
-          </div>
-          <div id="teamPreview"></div>
         </div>
 
         <section id="regionalQuickScale" class="regional-quick-scale" aria-label="Escala e acionamento das bases descentralizadas">
@@ -447,12 +426,18 @@
         <div class="head">
           <div>
             <h2>Histórico do plantão</h2>
-            <p>Se algum dado foi lançado errado, use EDITAR. A exclusão exige confirmação.</p>
           </div>
+          <button class="btn primary" id="manualOccBtn" type="button">LANÇAR OCORRÊNCIA MANUAL</button>
         </div>
+        <div id="historyOverview" class="history-overview"></div>
+        <div class="history-switch" role="group" aria-label="Ver histórico por">
+          <button type="button" data-history-view="occurrences" aria-pressed="true">OCORRÊNCIAS <span id="historyOccCount" class="tab-count"></span></button>
+          <button type="button" data-history-view="team" aria-pressed="false">EQUIPES <span id="teamShiftRosterCount" class="tab-count"></span></button>
+        </div>
+        <div id="historyTeamView" class="team-preview-wrap" hidden><div id="teamPreview"></div></div>
+        <div id="historyOccView">
 
         <div class="history-context-note">Os tempos dependem dos horários informados pelo rádio-operador e pelas equipes. Falhas de comunicação, rádio ou registro podem causar lacunas e diferenças entre o horário real e o registrado.</div>
-        <div id="historyOverview" class="history-overview"></div>
         <div id="historyCards" class="history-groups"></div>
         <details class="history-advanced">
           <summary>CONSULTAR TABELA COMPLETA — TODOS OS CAMPOS E HORÁRIOS</summary>
@@ -468,6 +453,25 @@
           </table>
           </div>
         </details>
+        </div>
+      </section>
+    </section>
+
+    <section id="destinations" class="page">
+      <section id="destinationsPanel" class="section destinations-panel" aria-labelledby="destTitle">
+        <div class="destinations-head"><h2 id="destTitle">Destinos</h2><span id="destSummary" class="dest-summary"></span></div>
+        <div class="destinations-body">
+          <section class="dest-group"><h3>ANÁPOLIS <small id="destAnapolisCount">0</small></h3><div id="destAnapolis"></div></section>
+          <section class="dest-group"><h3>DESCENTRALIZADAS <small id="destRegionalCount">0</small></h3><div id="destRegional"></div></section>
+          <section id="destUnassignedWrap" class="dest-group hidden"><h3>SEM VIATURA <small id="destUnassignedCount">0</small></h3><div id="destUnassigned"></div></section>
+        </div>
+      </section>
+    </section>
+
+    <section id="support" class="page">
+      <section class="section cockpit-coverage-guide" aria-labelledby="supportTitle">
+        <h2 id="supportTitle" class="support-title">Bases de apoio</h2>
+        <section id="regionalCoverage" class="regional-coverage" aria-label="Guia de cobertura entre bases"></section>
       </section>
     </section>
 
@@ -1052,6 +1056,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-78"></script>
+<script type="module" src="./app.js?v=20261130-offline-79"></script>
 </body>
 </html>
