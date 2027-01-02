@@ -2335,7 +2335,7 @@ function compareManualRank(a,b){
 function manualQueueItems(group){
  const cfg=MANUAL_GROUPS[group];if(!cfg)return [];
  if(!cfg.role){
-  const list=cfg.type==='USA'?availableUsaTeams():availableUsbTeams();
+  const list=(cfg.type==='USA'?availableUsaTeams(true):availableUsbTeams()).filter(x=>isQrvReady(x.v));
   // v60l: mostrar quem está na viatura, não só o prefixo.
   const ROLE_ORDER={driver:0,tech:1,nurse:2,doctor:3};
   const SHORT={driver:'COND.',tech:'TÉC.',nurse:'ENF.',doctor:'MÉD.'};
@@ -2552,12 +2552,13 @@ function fixedCrewForVehicleRotation(v){
   return {v,driver,nurse,tech,doctor,complete:true,
     base:vehicleBaseMinutes(v),occ:vehicleOccurrenceCount(v),score:vehicleWeightedCount(v),rest:vehicleEffortRestMinutes(v)};
 }
-function availableUsaTeams(){
+// partial: aceita USA com só parte da equipe fixa (ex.: condutor fixo e enfermeiro da fila).
+function availableUsaTeams(partial=false){
   const crit=currentRotationCriterion();
   const eligible=vehicles.filter(v=>
     isAnapolisVehicle(v)&&vehicleType(v)==='USA'&&
     v.participa_revezamento!==false&&vehicleAvailableForRotation(v)
-  ).map(fixedCrewForVehicleRotation).filter(Boolean);
+  ).map(v=>partial?fixedUsbCrewForVehicleRotation(v):fixedCrewForVehicleRotation(v)).filter(Boolean);
   // Antes da primeira ocorrência da frota deste tipo, USA 01 / 02 / 06
   // e USB 01 / 02 / 03 ... ficam na sequência dos prefixos.
   const firstRound=eligible.length>0&&eligible.every(x=>x.occ===0&&!latestReturnForVehicle(x.v));
@@ -2756,7 +2757,7 @@ function usbPairOccurrenceCount({driver,tech}){
 /* v76: equipe fixa também reveza, por viatura. Mostra a ordem das viaturas aptas (mesma ordem
    já usada no sistema: critério do revezamento, descanso e ordem manual) e quem está em cada uma. */
 function fixedVehicleQueue(type){
-  const teams=(type==='USA'?availableUsaTeams():availableUsbTeams()).filter(x=>isQrvReady(x.v));
+  const teams=(type==='USA'?availableUsaTeams(true):availableUsbTeams()).filter(x=>isQrvReady(x.v));
   const out=vehicles.filter(v=>isAnapolisVehicle(v)&&vehicleType(v)===type&&v.participa_revezamento!==false&&
     ['occurrence','returning'].includes(statusInfo(v).key))
     .sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}));
@@ -2792,7 +2793,12 @@ function rotationPanelGroup(type){
     : [['driver','Condutores'],['tech','Técnicos / Enfermeiros']];
   const queues=roles.map(([role,title])=>compactRotationQueue(role,type,title));
   const hasRotation=roles.some(([role])=>rotationMembersForDisplay(role,type).length+rotationMembersForDisplay(role,type,previstoRows()).length>0);
-  return rotationPanelWrap(type,hasRotation,hasRotation?queues.join(''):fixedVehicleQueue(type));
+  // v77: USA com equipe mista mostra a ordem das viaturas e, abaixo, a fila de quem reveza.
+  const someFixed=type==='USA'&&activeTeamRows().some(m=>{
+    const v=vehicleById(m.viatura_id);
+    return v&&isAnapolisVehicle(v)&&vehicleType(v)==='USA'&&!isRotationMember(m)&&['driver','nurse'].includes(teamRoleKey(m));
+  });
+  return rotationPanelWrap(type,hasRotation,(!hasRotation||someFixed?fixedVehicleQueue(type):'')+(hasRotation?queues.join(''):''));
 }
 function renderRotation(){
   const root=$('#priority');
