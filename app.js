@@ -5282,95 +5282,102 @@ function updateDispatchCrewStatus(){
 }
 /* ---------- Importação do texto copiado da central de regulação ---------- */
 const regulationImportFieldIds = {
+  logradouro:'occImportLogradouro',complemento:'occImportComplemento',bairro:'occBairro',
+  municipio:'occImportMunicipio',referencia:'occImportReferencia',
   paciente:'occImportPaciente',idade:'occImportIdade',sexo:'occImportSexo',
   historico:'occImportHistorico',medicoRegulador:'occImportMedico',
-  dataHoraAvaliacao:'occImportData',municipio:'occImportMunicipio',
-  logradouro:'occImportLogradouro',complemento:'occImportComplemento',
-  referencia:'occImportReferencia',observacaoOrigem:'occImportObservacao'
+  dataHoraAvaliacao:'occImportData',observacaoOrigem:'occImportObservacao'
 };
-let regulationImportLoaded = false;
-let regulationAutoAddress = '';
-let regulationAutoBairro = '';
+const regulationFieldNames = {
+  logradouro:'Logradouro',complemento:'Complemento',bairro:'Bairro',municipio:'Município',
+  referencia:'Ponto de referência',paciente:'Paciente',idade:'Idade',sexo:'Sexo',
+  historico:'Histórico médico',medicoRegulador:'Médico regulador',
+  dataHoraAvaliacao:'Horário da avaliação',observacaoOrigem:'Observação da regulação'
+};
+const regulationAddressKeys = ['logradouro','complemento','bairro','referencia'];
+let regulationImportLoaded = false, regulationLastText = '';
 
-// Campos que só existem com o texto da regulação lido (paciente, médico, município…).
+// v73: todos os campos ficam sempre à vista; "has-import" só recolhe a caixa do texto colado.
 function showImportedFields(on) {
   $('#occModal').classList.toggle('has-import', on);
 }
+// Marca na hora o que não veio no texto colado; some quando o rádio preenche.
+function paintImportMissing() {
+  const keys = Object.keys(regulationImportFieldIds), missing = [];
+  for (const key of keys) {
+    const field = $('#' + regulationImportFieldIds[key]);
+    const empty = regulationImportLoaded && !field.value.trim();
+    field.classList.toggle('import-missing', empty);
+    if (empty) missing.push(regulationFieldNames[key]);
+  }
+  $('#occImportMissing').textContent = missing.length ? 'FALTA: ' + missing.join(', ') : '';
+  if (!regulationImportLoaded) return;
+  $('#occImportStatus').className = 'ok';
+  $('#occImportStatus').textContent = '✓ ' + (keys.length - missing.length) + ' de ' + keys.length + ' campos preenchidos';
+}
 function resetRegulationImport() {
-  if ($('#occEndereco').value && $('#occEndereco').value === regulationAutoAddress) $('#occEndereco').value = '';
-  if ($('#occBairro').value && $('#occBairro').value === regulationAutoBairro) $('#occBairro').value = '';
-  regulationAutoAddress = '';
-  regulationAutoBairro = '';
   regulationImportLoaded = false;
+  regulationLastText = '';
   $('#occImportRaw').value = '';
   Object.values(regulationImportFieldIds).forEach(id => { $('#' + id).value = ''; });
   showImportedFields(false);
   $('#occImportWarnings').textContent = '';
   $('#occImportStatus').className = '';
   $('#occImportStatus').textContent = '';
-  renderDuplicateAddressWarning();
+  paintImportMissing();
+  syncRegulationAddress();
 }
 function readRegulationImport() {
-  if (!regulationImportLoaded) return null;
   const data = {};
   for (const [key, id] of Object.entries(regulationImportFieldIds)) {
     data[key] = $('#' + id).value.trim();
   }
-  data.bairro = $('#occBairro').value.trim();
-  return data;
+  // Sem texto colado: só vale como dado da regulação se algo além do endereço foi digitado.
+  const typed = Object.keys(data).some(key => data[key] && !regulationAddressKeys.includes(key));
+  return regulationImportLoaded || typed ? data : null;
 }
+// O endereço gravado é sempre a junção dos campos que o rádio está vendo.
 function syncRegulationAddress() {
-  if (!regulationImportLoaded) return;
-  const proposed = formatImportedAddress(readRegulationImport());
-  const field = $('#occEndereco');
-  if (!field.value.trim() || field.value === regulationAutoAddress) {
-    field.value = proposed;
-    regulationAutoAddress = proposed;
-  }
+  const value = key => $('#' + regulationImportFieldIds[key]).value.trim();
+  $('#occEndereco').value = formatImportedAddress({logradouro:value('logradouro'),complemento:value('complemento'),referencia:value('referencia')});
   renderDuplicateAddressWarning();
 }
 function importRegulationText() {
   const raw = $('#occImportRaw').value;
   if (!raw.trim()) {
-    resetRegulationImport();
+    $('#occImportStatus').className = '';
+    $('#occImportStatus').textContent = '';
     return;
   }
+  if (regulationImportLoaded && raw === regulationLastText) return; // mesmo texto de novo: não desfaz correções
   const parsed = parseRegulationClipboard(raw);
   const status = $('#occImportStatus');
-  status.className = parsed.valid ? 'ok' : 'warn';
   if (!parsed.valid) {
-    if (regulationImportLoaded) {
-      if ($('#occEndereco').value === regulationAutoAddress) $('#occEndereco').value = '';
-      if ($('#occBairro').value === regulationAutoBairro) $('#occBairro').value = '';
-    }
-    regulationImportLoaded = false;
-    regulationAutoAddress = '';
-    regulationAutoBairro = '';
-    showImportedFields(false);
-    status.textContent = parsed.warnings[0] || 'Texto não reconhecido. Copie Avaliação Médica e Localização da Ocorrência.';
+    status.className = 'warn';
+    status.textContent = 'Texto não reconhecido. Copie Avaliação Médica e Localização da Ocorrência.';
     return;
   }
+  const kept = [];
   for (const [key, id] of Object.entries(regulationImportFieldIds)) {
-    $('#' + id).value = parsed.data[key] || '';
-  }
-  const bairroField = $('#occBairro');
-  if (parsed.data.bairro && (!bairroField.value.trim() || bairroField.value === regulationAutoBairro)) {
-    bairroField.value = parsed.data.bairro;
-    regulationAutoBairro = parsed.data.bairro;
-  } else if (parsed.data.bairro && bairroField.value !== parsed.data.bairro) {
-    parsed.warnings.push('Bairro já preenchido manualmente: confira a diferença com o texto copiado.');
+    const field = $('#' + id), text = String(parsed.data[key] || '').trim();
+    // "." ou "-" no sistema da regulação é campo vazio.
+    const value = /[\p{L}\p{N}]/u.test(text) ? text : '';
+    if (regulationImportLoaded) field.value = value;
+    else if (!field.value.trim()) field.value = value;
+    else if (value && field.value.trim() !== value) kept.push(regulationFieldNames[key]);
   }
   regulationImportLoaded = true;
+  regulationLastText = raw;
   syncRegulationAddress();
-  const proposedAddress = formatImportedAddress(parsed.data);
-  if (proposedAddress && $('#occEndereco').value !== proposedAddress) {
-    parsed.warnings.push('Endereço já preenchido manualmente: confira se corresponde à regulação.');
-  }
   showImportedFields(true);
-  status.textContent = '✓ ' + parsed.recognized + ' campos lidos';
-  $('#occImportWarnings').textContent = parsed.warnings.length ? 'CONFERIR: ' + parsed.warnings.join(' ') : '';
-  // A caixa do texto recolhe: o cursor vai para o próximo campo vazio.
-  [$('#occNumber'), $('#occNature')].find(i => !i.value.trim())?.focus();
+  paintImportMissing();
+  // O que falta já aparece em FALTA; aqui só o que precisa de conferência.
+  const warnings = parsed.warnings.filter(text => !/não identificad/i.test(text));
+  if (kept.length) warnings.push('já digitado e diferente do texto colado: ' + kept.join(', ') + '.');
+  $('#occImportWarnings').textContent = warnings.length ? 'CONFERIR: ' + warnings.join(' ') : '';
+  // A caixa do texto recolhe: cursor no próximo campo vazio, sem rolar para longe do local.
+  [$('#occNumber'), $('#occNature')].find(i => !i.value.trim())?.focus({preventScroll:true});
+  $('#occModal .dispatch-dialog').scrollTop = 0;
 }
 let duplicateAddressRows=null,duplicateAddressSignature='',duplicateAddressApproval='';
 let duplicateAddressLive=false,duplicateAddressRequest=0;
@@ -5420,7 +5427,7 @@ async function refreshDuplicateAddressCheck(){
   }else duplicateAddressRows=null;
   renderDuplicateAddressWarning();
 }
-for(const id of ['occEndereco','occBairro','occImportMunicipio']){
+for(const id of ['occBairro','occImportMunicipio']){
   $('#'+id).addEventListener('input',renderDuplicateAddressWarning);
 }
 $('#occVehicleSelect').addEventListener('change',renderDuplicateAddressWarning);
@@ -5462,7 +5469,6 @@ function openOccurrenceModal(vId=null){
   renderDuplicateAddressWarning();
   refreshDuplicateAddressCheck();
   renderDispatchCrewPanel();
-  $('#occMoreObs').open=false;
   openModal('occModal');
   // Não rouba o cursor de quem já começou a preencher outro campo da janela.
   setTimeout(()=>{if(!document.activeElement?.matches('#occModal input,#occModal select,#occModal textarea'))$('#occImportRaw').focus();},40);
@@ -10360,7 +10366,9 @@ $('#saveOcc').onclick=async()=>actionFailed(await saveOccurrence());$('#occVehic
 $('#occImportRaw').addEventListener('input', importRegulationText);
 $('#occImportClearBtn').onclick=resetRegulationImport;
 ['occImportLogradouro','occImportComplemento','occImportReferencia'].forEach(id =>
-  $('#' + id).addEventListener('input',syncRegulationAddress));$('#saveTeam').onclick=saveQuickTeam;$('#saveOccEdit').onclick=saveOccurrenceEdit;
+  $('#' + id).addEventListener('input',syncRegulationAddress));
+Object.values(regulationImportFieldIds).forEach(id => $('#' + id).addEventListener('input',paintImportMissing));
+$('#saveTeam').onclick=saveQuickTeam;$('#saveOccEdit').onclick=saveOccurrenceEdit;
 $('#occNumberCorrectForm').onsubmit=async e=>{e.preventDefault();await saveNumberCorrection()};
 $('#occCrewCorrectForm').onsubmit=async e=>{e.preventDefault();await saveOccurrenceCrewCorrection()};
 $$('input[name="occEffortWeight"]').forEach(r=>r.onchange=refreshEffortArrival);

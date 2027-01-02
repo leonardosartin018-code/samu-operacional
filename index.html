@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./styles.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./offline.css?v=20261130-offline-58">
   <link rel="stylesheet" href="./operator-theme.css?v=20261130-offline-58">
-  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-72">
+  <link rel="stylesheet" href="./operator-clarity.css?v=20261130-offline-73">
 </head>
 <body>
 
@@ -582,11 +582,27 @@
     </div>
     <div class="dispatch-sections">
       <section class="dispatch-section dispatch-import">
-        <div class="dispatch-section-heading"><label for="occImportRaw"><i>1</i> COLAR DA REGULAÇÃO</label>
+        <div class="dispatch-section-heading"><label for="occImportRaw"><i>1</i> COLAR DA REGULAÇÃO E LOCAL</label>
           <span id="occImportStatus" role="status" aria-live="polite"></span>
           <button id="occImportClearBtn" type="button" class="dispatch-clear">LIMPAR</button></div>
         <textarea id="occImportRaw" rows="2" spellcheck="false" placeholder="Ctrl + V"></textarea>
+        <p id="occImportMissing" class="dispatch-import-missing" role="status"></p>
         <p id="occImportWarnings" class="dispatch-import-warnings"></p>
+        <div class="dispatch-grid">
+          <label class="w8">Logradouro<input id="occImportLogradouro" autocomplete="off"></label>
+          <label class="w4">Complemento<input id="occImportComplemento" autocomplete="off"></label>
+          <label class="w4">Bairro<input id="occBairro" autocomplete="off"></label>
+          <label class="w4">Município<input id="occImportMunicipio" autocomplete="off"></label>
+          <label class="w4">Ponto de referência<input id="occImportReferencia" autocomplete="off"></label>
+          <input id="occEndereco" type="hidden">
+          <section id="duplicateAddressWarning" class="duplicate-address-warning w12 hidden" aria-labelledby="duplicateAddressTitle">
+            <strong id="duplicateAddressTitle">JÁ HÁ ATENDIMENTO NESTE ENDEREÇO</strong>
+            <div id="duplicateAddressMatches" aria-live="polite"></div>
+            <label class="duplicate-address-consent"><input id="duplicateAddressApproved" type="checkbox"> Enviar outra viatura para este local</label>
+            <label>Motivo (opcional)<input id="duplicateAddressReason" maxlength="300" placeholder="Apoio, múltiplas vítimas…"></label>
+          </section>
+          <small id="duplicateAddressScope" class="duplicate-address-scope w12"></small>
+        </div>
       </section>
       <section class="dispatch-section dispatch-basics">
         <div class="dispatch-section-heading"><b><i>2</i> OCORRÊNCIA</b></div>
@@ -595,45 +611,19 @@
           <label class="w9">Natureza<input id="occNature" autocomplete="off"></label>
           <label class="w6 dispatch-vehicle-field">Viatura<select id="occVehicleSelect"></select></label>
           <label class="w6 dispatch-start-field">Saída<input id="occStart" type="datetime-local"></label>
-          <label class="w6 import-only">Paciente<input id="occImportPaciente" autocomplete="off"></label>
-          <label class="w3 import-only">Idade<input id="occImportIdade" autocomplete="off"></label>
-          <label class="w3 import-only">Sexo<input id="occImportSexo" autocomplete="off"></label>
-          <label class="w6 import-only">Médico regulador<textarea id="occImportMedico" rows="1" spellcheck="false"></textarea></label>
-          <label class="w6 import-only">Horário da avaliação<textarea id="occImportData" rows="1" spellcheck="false"></textarea></label>
-        </div>
-      </section>
-      <section class="dispatch-section dispatch-location">
-        <div class="dispatch-section-heading"><b><i>3</i> LOCAL</b></div>
-        <div class="dispatch-grid">
-          <label class="w6 import-only">Município<input id="occImportMunicipio" autocomplete="off"></label>
-          <label class="w6 grow">Bairro<input id="occBairro" autocomplete="off"></label>
-          <label class="w12">Endereço / referência<input id="occEndereco" autocomplete="off"></label>
-          <section id="duplicateAddressWarning" class="duplicate-address-warning w12 hidden" aria-labelledby="duplicateAddressTitle">
-            <strong id="duplicateAddressTitle">JÁ HÁ ATENDIMENTO NESTE ENDEREÇO</strong>
-            <div id="duplicateAddressMatches" aria-live="polite"></div>
-            <label class="duplicate-address-consent"><input id="duplicateAddressApproved" type="checkbox"> Enviar outra viatura para este local</label>
-            <label>Motivo (opcional)<input id="duplicateAddressReason" maxlength="300" placeholder="Apoio, múltiplas vítimas…"></label>
-          </section>
-          <small id="duplicateAddressScope" class="duplicate-address-scope w12"></small>
-          <details id="occMoreObs" class="w12 dispatch-more"><summary>+ Observação e destino</summary>
-            <div class="dispatch-grid">
-              <label class="w12">Observação<textarea id="occObs" rows="2"></textarea></label>
-              <label class="w12">Destino, se já souber<input id="occDestino" autocomplete="off"></label>
-            </div>
-          </details>
-          <details id="occImportReview" class="w12 dispatch-more import-only"><summary>+ Histórico e dados lidos da regulação</summary>
-            <div class="dispatch-grid">
-              <label class="w12">Histórico médico<textarea id="occImportHistorico" rows="4"></textarea></label>
-              <label class="w12">Observação da regulação<textarea id="occImportObservacao" rows="2"></textarea></label>
-              <label class="w6">Logradouro<input id="occImportLogradouro" autocomplete="off"></label>
-              <label class="w6">Complemento<input id="occImportComplemento" autocomplete="off"></label>
-              <label class="w12">Ponto de referência<input id="occImportReferencia" autocomplete="off"></label>
-            </div>
-          </details>
+          <label class="w6">Paciente<input id="occImportPaciente" autocomplete="off"></label>
+          <label class="w3">Idade<input id="occImportIdade" autocomplete="off"></label>
+          <label class="w3">Sexo<input id="occImportSexo" autocomplete="off"></label>
+          <label class="w12">Histórico médico<textarea id="occImportHistorico" rows="2"></textarea></label>
+          <label class="w6">Médico regulador<textarea id="occImportMedico" rows="1" spellcheck="false"></textarea></label>
+          <label class="w6">Horário da avaliação<textarea id="occImportData" rows="1" spellcheck="false"></textarea></label>
+          <label class="w12">Observação da regulação<textarea id="occImportObservacao" rows="1"></textarea></label>
+          <label class="w6">Observação do rádio<textarea id="occObs" rows="1"></textarea></label>
+          <label class="w6">Destino<input id="occDestino" autocomplete="off"></label>
         </div>
       </section>
       <section id="dispatchCrewPanel" class="dispatch-section dispatch-crew-panel hidden">
-        <div class="dispatch-section-heading"><b><i>4</i> EQUIPE</b></div>
+        <div class="dispatch-section-heading"><b><i>3</i> EQUIPE</b></div>
         <div id="dispatchCrewFields" class="dispatch-crew-grid"></div>
         <p id="dispatchCrewWarning" class="hidden"></p>
       </section>
@@ -1062,6 +1052,6 @@
 <script src="./vendor/jspdf-2.5.2.js"></script>
 <script src="./vendor/jspdf-autotable-3.8.4.js"></script>
 <script src="./vendor/html2canvas-1.4.1.js"></script>
-<script type="module" src="./app.js?v=20261130-offline-72"></script>
+<script type="module" src="./app.js?v=20261130-offline-73"></script>
 </body>
 </html>
