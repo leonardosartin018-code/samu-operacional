@@ -47,7 +47,7 @@ test('considera o último retorno finalizado quando há várias ocorrências',()
 });
 
 test('registro administrativo exige motivo para peso especial',()=>{
-  assert.throws(()=>effortAdjustmentNote({weight:2,reason:'   '}));
+  assert.match(effortAdjustmentNote({weight:2,reason:'   '}),/Peso 2[\s\S]*Motivo: não informado/);
   const note=effortAdjustmentNote({weight:2,reason:'Transferência intermunicipal',operator:'OPERADOR',time:'15/11/2026 19:30'});
   assert.match(note,/Peso 2/);
   assert.match(note,/30 min/);

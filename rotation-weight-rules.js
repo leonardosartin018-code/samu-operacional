@@ -32,11 +32,11 @@ export function effortAdjustmentNote({weight,reason,operator,time}) {
   const w=occurrenceEffortWeight(weight);
   if(w===1)return '';
   const explanation=String(reason||'').trim().replace(/[\r\n]+/g,' ');
-  if(!explanation)throw new Error('Informe o motivo do peso especial.');
+  // v78: motivo é opcional, a pedido do Leonardo.
   if(explanation.length>180)throw new Error('A justificativa deve ter no máximo 180 caracteres.');
   return '[REVEZAMENTO — PESO ESPECIAL] Peso '+w+
     ' (1 ocorrência real, '+w+' pontos na fila); descanso sugerido: '+
-    effortRestMinutes(w)+' min. Motivo: '+explanation+
+    effortRestMinutes(w)+' min. Motivo: '+(explanation||'não informado')+
     '. Registrado por '+String(operator||'operador').trim()+
     ' em '+String(time||'horário não informado')+'.';
 }

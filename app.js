@@ -14,7 +14,7 @@ import { createSamuPdfArchive, downloadSamuFile } from './samu-report-download.j
 import { buildSamuCompleteReport } from './samu-report-structure.js?v=20261217-enxuto';
 import { classifyOccurrence, summarizeAgravos } from './agravos-classifier.js?v=20261217-agravos2';
 import { searchNaturezas, VIOLENCIA_DOMESTICA_TAG } from './naturezas-samu.js?v=20261217-nat';
-import { occurrenceEffortWeight, effortRestMinutes, weightedCompletedScore, restTimeRemaining, lastCompletedOccurrence, effortAdjustmentNote } from './rotation-weight-rules.js?v=20261115-91-peso-descanso';
+import { occurrenceEffortWeight, effortRestMinutes, weightedCompletedScore, restTimeRemaining, lastCompletedOccurrence, effortAdjustmentNote } from './rotation-weight-rules.js?v=20261115-92-motivo-opcional';
 import { createOfflineClient } from './offline-client.js';
 import { prepareOfflineShell } from './offline-shell.js';
 import { renderOfflineStatus } from './offline-ui.js';
@@ -6041,7 +6041,6 @@ async function confirmEffortArrivalLocal(){
   if(!pendingEffortArrival||!isOperator())return;
   const weight=occurrenceEffortWeight(document.querySelector('input[name="occEffortWeight"]:checked')?.value);
   const reason=$('#occEffortReason').value.trim();
-  if(weight>1&&!reason)return alert('Informe o motivo do peso especial para registrar no histórico.');
   const btn=$('#confirmOccEffortBtn');
   if(btn.disabled)return;
   btn.disabled=true;
