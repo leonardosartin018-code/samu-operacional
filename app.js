@@ -2753,12 +2753,34 @@ function usbPairOccurrenceCount({driver,tech}){
     driverOccurrences.has(m.ocorrencia_id)).map(m=>m.ocorrencia_id));
   return occurrences.filter(o=>together.has(o.id)&&norm(o.status)==='FINALIZADA').length;
 }
-/* v67: com revezamento a fila fica sempre à mostra; sem revezamento, só a linha EQUIPE FIXA. */
+/* v76: equipe fixa também reveza, por viatura. Mostra a ordem das viaturas aptas (mesma ordem
+   já usada no sistema: critério do revezamento, descanso e ordem manual) e quem está em cada uma. */
+function fixedVehicleQueue(type){
+  const teams=(type==='USA'?availableUsaTeams():availableUsbTeams()).filter(x=>isQrvReady(x.v));
+  const out=vehicles.filter(v=>isAnapolisVehicle(v)&&vehicleType(v)===type&&v.participa_revezamento!==false&&
+    ['occurrence','returning'].includes(statusInfo(v).key))
+    .sort((a,b)=>String(a.nome).localeCompare(String(b.nome),'pt-BR',{numeric:true}));
+  if(!teams.length&&!out.length)return '';
+  const name=v=>esc(v.nome||v.codigo);
+  const crew=x=>'<small class="rotation-vehicle-crew">'+[x.driver,x.nurse||x.tech].filter(Boolean).map(m=>esc(priorityPersonName(m))).join(' / ')+'</small>';
+  const metrics=x=>rotationWaitMetrics(x.base,x.occ,x.score,x.rest);
+  const manual=teams.some(x=>manualRankVehicle(x.v)!==null),first=teams[0];
+  return '<div class="rotation-people-card role-driver rotation-vehicles-card">'+
+    '<div class="rotation-role-band"><span>VIATURAS</span><em>'+teams.length+(teams.length===1?' livre':' livres')+(manual?' • ordem manual':'')+'</em>'+
+    (isOperator()&&teams.length>1?'<button type="button" class="manual-order-btn" data-manual-order="'+type+'_VIATURA" aria-label="Personalizar a ordem das '+type+'">↕ ORDEM</button>':'')+'</div>'+
+    (first?'<div class="rotation-person-next"><span class="rotation-next-tag">DA VEZ</span><strong>'+name(first.v)+'</strong>'+crew(first)+metrics(first)+'</div>'
+      :'<p class="rotation-none-free">SEM '+type+' LIVRE</p>')+
+    '<div class="rotation-person-order">'+
+      teams.slice(1).map((x,i)=>'<div class="rotation-person-row"><span>'+(i+2)+'.</span><div class="rotation-wait-person"><b>'+name(x.v)+'</b>'+crew(x)+metrics(x)+'</div></div>').join('')+
+      out.map(v=>'<div class="rotation-person-row is-busy"><span>–</span><div class="rotation-wait-person"><b>'+name(v)+'</b></div><em>'+esc(statusInfo(v).label)+'</em></div>').join('')+
+    '</div></div>';
+}
+/* v67: com revezamento de pessoas mostra só quem reveza; v76: com equipe fixa mostra a fila das viaturas. */
 function rotationPanelWrap(type,hasRotation,content){
   return '<section data-rotation-panel="'+type+'" class="rotation-panel-group rotation-panel-'+type.toLowerCase()+(hasRotation?' has-rotation':' no-rotation')+'">'+
     '<div class="rotation-panel-heading rotation-panel-toggle"><b class="rotation-type-chip">'+type+'</b>'+
       '<span class="rotation-mode-tag">'+(hasRotation?'EM REVEZAMENTO':'EQUIPE FIXA')+'</span></div>'+
-    (hasRotation?'<div class="rotation-panel-content">'+content+'</div>':'')+'</section>';
+    (content?'<div class="rotation-panel-content">'+content+'</div>':'')+'</section>';
 }
 function rotationPanelGroup(type){
   if(type==='USB'){
@@ -2770,7 +2792,7 @@ function rotationPanelGroup(type){
     : [['driver','Condutores'],['tech','Técnicos / Enfermeiros']];
   const queues=roles.map(([role,title])=>compactRotationQueue(role,type,title));
   const hasRotation=roles.some(([role])=>rotationMembersForDisplay(role,type).length+rotationMembersForDisplay(role,type,previstoRows()).length>0);
-  return rotationPanelWrap(type,hasRotation,queues.join(''));
+  return rotationPanelWrap(type,hasRotation,hasRotation?queues.join(''):fixedVehicleQueue(type));
 }
 function renderRotation(){
   const root=$('#priority');
