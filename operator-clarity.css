@@ -1368,3 +1368,14 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 /* v76: fila das viaturas de equipe fixa */
 .cockpit-rotation .rotation-vehicles-card .rotation-vehicle-crew{display:block;margin:2px 0;color:#1e293b!important;font-size:13px!important;font-weight:800;line-height:1.3}
 #priority .rotation-panel-group.no-rotation:has(.rotation-panel-content){padding:10px}
+
+/* v80: ocorrência já atendida, lançada pelo card */
+.vehicle-card .late-occ-btn{width:100%;min-height:40px;margin-top:8px;padding:6px 8px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#1e3a52;font:inherit;font-size:13px;font-weight:800;cursor:pointer}
+.vehicle-card .late-occ-btn:hover{background:#eaf2f8;border-color:#245f80}
+.vehicle-card .late-occ-btn:focus-visible{outline:3px solid #0369a1;outline-offset:2px}
+.dialog.late-occ{max-width:560px}
+.late-occ-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:12px}
+.late-occ-fields label{display:grid;gap:5px;color:#334155;font-size:13px;font-weight:800}
+.late-occ-fields :is(input:not([type=checkbox]),select){width:100%;min-height:48px;padding:8px 10px;border:2px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a;font:inherit;font-size:17px;font-weight:800}
+.late-occ-fields .late-occ-check{grid-template-columns:22px 1fr;align-items:center;font-size:16px}.late-occ-check input{width:20px;height:20px}
+.late-occ-error{min-height:20px;margin:10px 0 0;color:#b91c1c;font-size:15px;font-weight:800}

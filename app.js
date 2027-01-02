@@ -1826,6 +1826,7 @@ function vehicleCardHtml(v){
       (isOperator()&&open?'<button type="button" class="crew-arrived-btn" data-arrived="'+esc(late.id)+'">✓ CHEGOU</button>':'')+'</div>':'')+
     crewGridHtml(v)+
     occurrenceInfoHtml(v,o)+(primary?'<div class="card-primary">'+primary+'</div>':'')+
+    (!o&&open&&isOperator()?'<button type="button" class="late-occ-btn" data-late-occ="'+esc(v.id)+'">LANÇAR OCORRÊNCIA MANUAL</button>':'')+
   '</article>';
 }
 // v75: QRV só conta viatura apta (equipe completa), a mesma regra do selo "QRV · APTA".
@@ -3801,6 +3802,7 @@ function bindVehicleActions(root){
   root.querySelectorAll('[data-act="victim-destination"]').forEach(b=>b.onclick=()=>openVictimDestination(b.dataset.o));
   root.querySelectorAll('[data-act="qta"]').forEach(b=>b.onclick=async()=>actionFailed(await setOccurrenceQta(b.dataset.o,b.dataset.v)));
   root.querySelectorAll('[data-act="return"]').forEach(b=>b.onclick=async()=>actionFailed(await setReturning(b.dataset.o,b.dataset.v)));
+  root.querySelectorAll('[data-late-occ]').forEach(b=>b.onclick=()=>openLateOccurrence(b.dataset.lateOcc));
   root.querySelectorAll('[data-undo-step]').forEach(b=>b.onclick=()=>undoStepFromMenu(b.dataset.undoStep,b.dataset.o));
   root.querySelectorAll('[data-act="arrive"]').forEach(b=>b.onclick=()=>openEffortArrivalModal(b.dataset.o,b.dataset.v));
   root.querySelectorAll('[data-act="edit-team"]').forEach(b=>b.onclick=()=>openOccurrenceCrewCorrection(b.dataset.o||activeOccurrence(vehicleById(b.dataset.v))?.id));
@@ -6404,6 +6406,7 @@ async function deleteOccurrenceLocal(id){
     const {error:ev}=await supabase.from('viaturas').update({status_atual:'BASE'}).eq('id',o.viatura_id);
     if(ev)return alert('Viatura não voltou para a base: '+ev.message);
   }
+  try{await revertLateOccurrenceCredit(o);}catch(e){return alert('Não foi possível excluir: '+(e.message||e));}
   const {error}=await supabase.from('ocorrencias').delete().eq('id',id);
   if(error)alert(error.message);else await loadAll(selectedDate());
 }
@@ -8145,6 +8148,91 @@ async function unassignMemberLocal(id,expectedVehicleId=null){
     markOperationalDirty();
     await loadAll(selectedDate());await loadExpressScale();await refreshBookProjection();
   }catch(error){alert('Não foi possível desescalar: '+error.message);}
+}
+
+/* ---------- v80: ocorrência já atendida, lançada depois pelo card ----------
+   Entra FINALIZADA: não empenha a viatura nem avisa a equipe no Telegram. */
+const LATE_OCC_MARK='LANÇADA DEPOIS DO ATENDIMENTO';
+let lateOccVehicleId=null;
+function lateOccCrewOptions(v,role){
+  const here=vehicleMembers(v).filter(m=>dispatchRoleMatch(m,role,v));
+  const others=activeTeamRows().filter(m=>dispatchRoleMatch(m,role,v)&&!here.includes(m)&&
+    (isRotationMember(m)?isAnapolisVehicle(v):vehicleById(m.viatura_id)?.base_id===v.base_id))
+    .sort((a,b)=>Number(isRotationMember(b))-Number(isRotationMember(a))||priorityPersonName(a).localeCompare(priorityPersonName(b),'pt-BR'));
+  return {here,others};
+}
+function openLateOccurrence(vid){
+  const v=vehicleById(vid);if(!v||!canEditOpenShift())return;
+  lateOccVehicleId=vid;
+  $('#lateOccTitle').textContent=v.nome||v.codigo;
+  $('#lateOccNumber').value='';$('#lateOccError').textContent='';
+  $('#lateOccTime').value=datetimeLocal(new Date().toISOString()).slice(11,16);
+  const roles=dispatchSlotRoles(v),option=(m,selected)=>'<option value="'+esc(m.id)+'"'+(selected?' selected':'')+'>'+esc(priorityPersonName(m))+'</option>';
+  $('#lateOccCrew').innerHTML=roles.length?roles.map(role=>{
+    const {here,others}=lateOccCrewOptions(v,role);
+    return '<label>'+esc(dispatchRoleName(role))+'<select data-late-role="'+role+'"><option value="">NÃO INFORMAR</option>'+
+      here.map((m,i)=>option(m,!i)).join('')+others.map(m=>option(m,false)).join('')+'</select></label>';
+  }).join(''):vehicleMembers(v).map(m=>'<label class="late-occ-check"><input type="checkbox" data-late-member="'+esc(m.id)+'" checked>'+esc(priorityPersonName(m))+'</label>').join('');
+  openModal('lateOccModal');
+  setTimeout(()=>$('#lateOccNumber').focus(),40);
+}
+// Hora digitada vira a última vez que o relógio marcou essa hora (plantão da noite passa da meia-noite).
+function lateOccMoment(time){
+  const [h,m]=String(time||'').split(':').map(Number);
+  if(!Number.isInteger(h)||!Number.isInteger(m))return null;
+  const d=new Date();d.setHours(h,m,0,0);
+  if(d.getTime()>Date.now())d.setDate(d.getDate()-1);
+  return Date.now()-d.getTime()>14*3600000?null:d.toISOString();
+}
+async function saveLateOccurrence(){
+  const v=vehicleById(lateOccVehicleId),fail=(text,el)=>{$('#lateOccError').textContent=text;el?.focus();};
+  if(!v||!canEditOpenShift()||$('#saveLateOccBtn').disabled)return;
+  const numero=$('#lateOccNumber').value.trim(),at=lateOccMoment($('#lateOccTime').value);
+  if(!numero)return fail('Informe o número da ocorrência.',$('#lateOccNumber'));
+  if(!at)return fail('Confira a hora em que voltou à base.',$('#lateOccTime'));
+  const ids=[...document.querySelectorAll('#lateOccCrew [data-late-role]')].map(el=>el.value)
+    .concat([...document.querySelectorAll('#lateOccCrew [data-late-member]:checked')].map(el=>el.dataset.lateMember)).filter(Boolean);
+  const same=occurrences.filter(o=>norm(o.numero)===norm(numero)&&norm(o.status)!=='CANCELADA');
+  if(same.some(o=>o.viatura_id===v.id))return fail('O Nº '+numero+' já está lançado na '+(v.nome||v.codigo)+'.',$('#lateOccNumber'));
+  $('#lateOccError').textContent='';$('#saveLateOccBtn').disabled=true;
+  try{
+    if(same.length&&!await uiConfirm('O Nº '+numero+' já está lançado em: '+same.map(o=>vehicleById(o.viatura_id)?.nome||o.viatura_snapshot||'lançamento individual').join(', ')+'.\n\nLançar também na '+(v.nome||v.codigo)+'?'))return;
+    await offline.userAction('Lançar ocorrência já atendida',()=>saveLateOccurrenceLocal(v,numero,at,ids));
+  }catch(e){fail('Não foi possível lançar: '+(e.message||e));}
+  finally{$('#saveLateOccBtn').disabled=false;}
+}
+async function saveLateOccurrenceLocal(v,numero,at,ids){
+  const check=r=>{if(r.error)throw r.error;return r.data;};
+  const crew=ids.length?check(await supabase.from('equipe_plantao').select('*').eq('plantao_id',currentPlantao.id).in('id',ids)):[];
+  if(crew.length!==ids.length)throw new Error('A escala mudou. Abra o lançamento de novo.');
+  const o=check(await supabase.from('ocorrencias').insert({
+    plantao_id:currentPlantao.id,viatura_id:v.id,viatura_snapshot:v.nome||null,base_snapshot:v.bases?.nome||null,numero,
+    status:'FINALIZADA',qth_nao_informado:true,retorno_base_em:at,finalizado_em:at,data_ocorrencia:currentPlantao.data_plantao,
+    observacao:LATE_OCC_MARK,criado_por:profile?.nome||null,finalizado_por:profile?.nome||null,peso_ocorrencia:1,creditou_revezamento:true
+  }).select().single());
+  const later=old=>Date.parse(old||'')>Date.parse(at)?old:at;
+  if(crew.length)check(await supabase.from('equipe_ocorrencia').insert(crew.map(m=>({
+    ocorrencia_id:o.id,profissional_id:m.profissional_id,funcao:m.funcao,nome_snapshot:m.nome_snapshot||null,
+    viatura_id:v.id,viatura_snapshot:v.nome||null,tipo_escala_no_momento:m.tipo_escala}))));
+  for(const m of crew)check(await supabase.from('equipe_plantao').update({
+    ocorrencias_validas:Number(m.ocorrencias_validas||0)+1,pontuacao_revezamento:Number(m.pontuacao_revezamento||0)+1,
+    ultima_ocorrencia_em:later(m.ultima_ocorrencia_em),ultimo_retorno_em:later(m.ultimo_retorno_em)}).eq('id',m.id));
+  closeModal('lateOccModal');
+  await loadAll(selectedDate());
+  setSync('Ocorrência '+numero+' lançada na '+(v.nome||v.codigo)+'.','ok');
+}
+// Excluir um lançamento desses devolve a contagem e o lugar na fila de quem foi creditado.
+async function revertLateOccurrenceCredit(o){
+  if(!String(o.observacao||'').includes(LATE_OCC_MARK)||o.plantao_id!==currentPlantao?.id)return;
+  for(const link of occurrenceMembers(o.id)){
+    const m=activeTeamRows().find(x=>x.profissional_id===link.profissional_id);if(!m)continue;
+    const mine=new Set(occurrenceTeam.filter(x=>x.profissional_id===m.profissional_id&&x.ocorrencia_id!==o.id).map(x=>x.ocorrencia_id));
+    const before=occurrences.filter(x=>mine.has(x.id)).map(x=>x.retorno_base_em||x.finalizado_em).filter(Boolean).sort((a,b)=>Date.parse(b)-Date.parse(a))[0]||null;
+    const patch={ocorrencias_validas:Math.max(0,Number(m.ocorrencias_validas||0)-1),pontuacao_revezamento:Math.max(0,Number(m.pontuacao_revezamento||0)-1)};
+    if(Date.parse(m.ultimo_retorno_em)===Date.parse(o.retorno_base_em))Object.assign(patch,{ultimo_retorno_em:before,ultima_ocorrencia_em:before});
+    const {error}=await supabase.from('equipe_plantao').update(patch).eq('id',m.id);
+    if(error)throw error;
+  }
 }
 
 /* ---------- individual occurrence ---------- */
@@ -10449,6 +10537,7 @@ $('#teamSearch').oninput=e=>renderTeamSearch(e.target.value);$('#clearTeamSearch
 $('#assignRole').onchange=()=>{configureAssignModes($('#assignRole').value);$('#assignMode').value='FIXO';$('#assignVehicleWrap').classList.remove('hidden');};
 $('#assignMode').onchange=()=>$('#assignVehicleWrap').classList.toggle('hidden',$('#assignMode').value!=='FIXO');
 $('#confirmAssignBtn').onclick=confirmAssign;$('#saveIndividualOccBtn').onclick=saveIndividualOccurrence;
+$('#lateOccForm').onsubmit=e=>{e.preventDefault();saveLateOccurrence();};
 $('#regRole').onchange=renderRegistry;$('#registerProfessionalBtn').onclick=registerProfessional;
 $$('.scale-scope-btn').forEach(b=>b.onclick=()=>showTeamScope(b.dataset.teamScope));
 $('#internalReloadBtn').onclick=async()=>{
