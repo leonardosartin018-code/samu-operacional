@@ -1829,16 +1829,18 @@ function vehicleCardHtml(v){
     occurrenceInfoHtml(v,o)+(primary?'<div class="card-primary">'+primary+'</div>':'')+
   '</article>';
 }
+// v75: QRV só conta viatura apta (equipe completa), a mesma regra do selo "QRV · APTA".
+function isQrvReady(v){return statusInfo(v).key==='base'&&crewCompleteness(v).state==='complete';}
 function operationalGroup(title,cls,list){
   return '<div class="vehicle-operational-group lane-'+cls+'">'+
-    '<div class="vehicle-group-head"><b>'+esc(title)+'</b><em>'+list.length+'</em></div>'+
+    '<div class="vehicle-group-head"><b>'+esc(title)+'</b><em>'+(cls==='base'?list.filter(isQrvReady).length:list.length)+'</em></div>'+
     (cls==='base'?qrvSplitHtml(list):'<div class="vehicle-row lane-row">'+list.map(v=>vehicleCardHtml(v)).join('')+'</div>')+'</div>';
 }
 function qrvSplitHtml(list){
   const kind=v=>vehicleType(v).includes('USA')?'USA':vehicleType(v).includes('USB')?'USB':'OUTRAS';
   return ['USA','USB','OUTRAS'].map(k=>[k,list.filter(v=>kind(v)===k)]).filter(([,l])=>l.length).map(([k,l])=>
     '<section class="qrv-block qrv-'+k.toLowerCase()+'" aria-label="'+k+' em QRV">'+
-      '<div class="qrv-head"><b>'+k+' QRV <em>'+String(l.length).padStart(2,'0')+'</em></b></div>'+
+      '<div class="qrv-head"><b>'+k+' QRV <em>'+String(l.filter(isQrvReady).length).padStart(2,'0')+'</em></b></div>'+
       '<div class="vehicle-row lane-row">'+l.map(v=>vehicleCardHtml(v)).join('')+'</div></section>').join('');
 }
 function renderFleet(){
