@@ -1338,3 +1338,12 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 #vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head>div{align-items:center!important}
 #vehicles .vehicle-operational-group.vehicle-operational-group .vehicle-group-head em{display:inline-grid!important;place-items:center;box-sizing:border-box;min-width:36px!important;height:32px!important;padding:0 10px!important;border:0!important;border-radius:8px!important;color:#fff!important;font-size:21px!important;font-weight:900!important;line-height:1!important;letter-spacing:0!important;font-variant-numeric:tabular-nums;opacity:1!important}
 #vehicles .vehicle-operational-group.vehicle-operational-group.lane-returning .vehicle-group-head em{color:#1c1300!important}
+
+/* v71: NA BASE / QRV dividido em USA e USB */
+#vehicles .qrv-block{--qrv:#64748b;margin:0;padding:0}
+#vehicles .qrv-usa{--qrv:#c62828}#vehicles .qrv-usb{--qrv:#1d5fbf}
+#vehicles .qrv-block+.qrv-block{margin-top:20px}
+#vehicles .qrv-head{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+#vehicles .qrv-head::after{content:"";flex:1;height:2px;background:var(--qrv);opacity:.35}
+#vehicles .qrv-head b{padding:5px 14px;border-radius:6px;background:var(--qrv);color:#fff;font-size:17px;font-weight:900;line-height:1.2}
+#vehicles .qrv-head em{color:var(--qrv);font-style:normal;font-size:21px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}

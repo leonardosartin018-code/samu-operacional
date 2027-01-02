@@ -1832,7 +1832,14 @@ function vehicleCardHtml(v){
 function operationalGroup(title,cls,list){
   return '<div class="vehicle-operational-group lane-'+cls+'">'+
     '<div class="vehicle-group-head"><b>'+esc(title)+'</b><em>'+list.length+'</em></div>'+
-    '<div class="vehicle-row lane-row">'+list.map(v=>vehicleCardHtml(v)).join('')+'</div></div>';
+    (cls==='base'?qrvSplitHtml(list):'<div class="vehicle-row lane-row">'+list.map(v=>vehicleCardHtml(v)).join('')+'</div>')+'</div>';
+}
+function qrvSplitHtml(list){
+  const kind=v=>vehicleType(v).includes('USA')?'USA':vehicleType(v).includes('USB')?'USB':'OUTRAS';
+  return ['USA','USB','OUTRAS'].map(k=>[k,list.filter(v=>kind(v)===k)]).filter(([,l])=>l.length).map(([k,l])=>
+    '<section class="qrv-block qrv-'+k.toLowerCase()+'" aria-label="'+k+' em QRV">'+
+      '<div class="qrv-head"><b>'+k+'</b><em>'+l.length+'</em></div>'+
+      '<div class="vehicle-row lane-row">'+l.map(v=>vehicleCardHtml(v)).join('')+'</div></section>').join('');
 }
 function renderFleet(){
   const all=vehicles.filter(isAnapolisVehicle),isMoto=v=>vehicleType(v).includes('MOTO');
