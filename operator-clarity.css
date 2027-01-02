@@ -1380,3 +1380,32 @@ button.crew-permuta-badge.is-pending{border:1px dashed #c0392b;color:#a3261b;bac
 .late-occ-fields :is(input:not([type=checkbox]),select){width:100%;min-height:48px;padding:8px 10px;border:2px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a;font:inherit;font-size:17px;font-weight:800}
 .late-occ-fields .late-occ-check{grid-template-columns:22px 1fr;align-items:center;font-size:16px}.late-occ-check input{width:20px;height:20px}
 .late-occ-error{min-height:20px;margin:10px 0 0;color:#b91c1c;font-size:15px;font-weight:800}
+
+/* ---------- v82: menu com uma cor e um ícone por função ---------- */
+.app-nav{border-color:#b6c6d1;background:#fff;box-shadow:0 1px 3px rgba(18,49,67,.12)}
+.app-nav .tabs-main{gap:10px;padding:10px}
+.app-nav .tabs-sub{gap:10px;padding:10px;background:#eef3f6}
+.app-nav .tab[data-page=base]{--c:#1f5f86;--t:#e6f0f7}
+.app-nav .tab[data-page=team]{--c:#17703d;--t:#e5f4ea}
+.app-nav .tab[data-page=book]{--c:#8f2f5b;--t:#f9eaf1}
+.app-nav .tab[data-page=destinations]{--c:#0b6b70;--t:#e2f4f4}
+.app-nav .tab[data-page=kmcalc]{--c:#3f48a6;--t:#eaecfa}
+.app-nav .tab[data-page=support]{--c:#56650f;--t:#f1f5dc}
+.app-nav .tab[data-page=history]{--c:#465466;--t:#e9edf2}
+.app-nav .tabs .tab.tab[data-page]{display:flex;align-items:center;justify-content:center;gap:10px;border:2px solid var(--c);border-radius:10px;background:var(--t);color:var(--c);box-shadow:0 2px 0 var(--c);cursor:pointer;filter:none;transition:background-color .12s,color .12s,transform .08s}
+.app-nav .tabs-sub .tab.tab[data-page]{min-height:46px;border-width:1px;background:#fff;font-weight:850;box-shadow:0 1px 0 var(--c)}
+.nav-ico{flex:none;width:34px;height:34px;padding:7px;border-radius:8px;background:var(--c);color:#fff;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.tabs-sub .nav-ico{width:28px;height:28px;padding:5px;border-radius:7px}
+.app-nav .tab-count:not(:empty){margin-left:0;background:var(--c)}
+.app-nav .tabs .tab.tab[data-page]:not(.active):hover{background:color-mix(in srgb,var(--c) 20%,#fff)}
+.app-nav .tabs .tab.tab[data-page]:active{transform:translateY(1px)}
+.app-nav .tabs .tab.tab[data-page].active{background:var(--c);color:#fff;box-shadow:0 2px 0 var(--c)}
+.app-nav .tab.active .nav-ico,.app-nav .tab.active .tab-count:not(:empty){background:#fff;color:var(--c)}
+.app-nav .tabs .tab.tab[data-page]:focus-visible{outline:3px solid #0f172a;outline-offset:2px}
+@media(max-width:760px){
+  .app-nav .tabs-main,.app-nav .tabs-sub{gap:8px;padding:8px}
+  .app-nav .tabs-main .tab.tab[data-page]{flex-direction:column;gap:5px;min-height:84px;padding:8px 4px}
+  .app-nav .tabs-sub .tab.tab[data-page]{justify-content:flex-start;gap:8px;padding:6px 8px;font-size:.8rem;text-align:left}
+}
+@media(prefers-reduced-motion:reduce){.app-nav .tabs .tab.tab[data-page]{transition:none}}
+@media(min-width:1000px){.app-nav .team-unassigned{flex:none;margin:0;white-space:nowrap}}
